@@ -2,12 +2,7 @@ import { z } from "zod"
 
 import { type ModelInfo } from "../model.js"
 import { providerIdentifiers } from "../provider-identifiers.js"
-import {
-	API_MODEL_ID_FIELD,
-	apiModelIdProviderModelShape,
-	createModelIdAccessor,
-	createProviderDefinition,
-} from "./common.js"
+import { API_MODEL_ID_FIELD, apiModelIdProviderModelShape, createProviderDefinition } from "./common.js"
 
 // https://ai.google.dev/gemini-api/docs/models/gemini
 export type GeminiModelId = keyof typeof geminiModels
@@ -199,6 +194,7 @@ export const geminiModels = {
 		],
 	},
 	"gemini-3-pro-preview": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -273,6 +269,7 @@ export const geminiModels = {
 
 	// 2.5 Pro models
 	"gemini-2.5-pro": {
+		deprecated: true,
 		releaseDate: "2025-06-17",
 		maxTokens: 64_000,
 		contextWindow: 1_048_576,
@@ -302,6 +299,7 @@ export const geminiModels = {
 		],
 	},
 	"gemini-2.5-pro-preview-06-05": {
+		deprecated: true,
 		releaseDate: "2025-06-05",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -330,6 +328,7 @@ export const geminiModels = {
 		],
 	},
 	"gemini-2.5-pro-preview-05-06": {
+		deprecated: true,
 		releaseDate: "2025-05-06",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -356,6 +355,7 @@ export const geminiModels = {
 		],
 	},
 	"gemini-2.5-pro-preview-03-25": {
+		deprecated: true,
 		releaseDate: "2025-03-25",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -399,6 +399,7 @@ export const geminiModels = {
 		supportsReasoningBudget: true,
 	},
 	"gemini-2.5-flash-preview-09-2025": {
+		deprecated: true,
 		releaseDate: "2025-09-25",
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
@@ -413,6 +414,7 @@ export const geminiModels = {
 		supportsReasoningBudget: true,
 	},
 	"gemini-2.5-flash": {
+		deprecated: true,
 		releaseDate: "2025-06-17",
 		maxTokens: 64_000,
 		contextWindow: 1_048_576,
@@ -442,6 +444,7 @@ export const geminiModels = {
 		maxThinkingTokens: 24_576,
 	},
 	"gemini-2.5-flash-lite-preview-09-2025": {
+		deprecated: true,
 		releaseDate: "2025-09-25",
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
@@ -457,10 +460,37 @@ export const geminiModels = {
 	},
 } as const satisfies Record<string, ModelInfo>
 
+// Resolve retired public IDs before selecting request parameters or usage rates.
+// https://aistudio.google.com/docs/deprecations
+const geminiModelReplacements = new Map<string, GeminiModelId>([
+	["gemini-3-pro-preview", "gemini-3.1-pro-preview"],
+	["gemini-2.5-pro", "gemini-3.8-flash"],
+	["gemini-2.5-pro-preview-06-05", "gemini-3.8-flash"],
+	["gemini-2.5-pro-preview-05-06", "gemini-3.8-flash"],
+	["gemini-2.5-pro-preview-03-25", "gemini-3.8-flash"],
+	["gemini-2.5-flash-preview-09-2025", "gemini-3.6-flash"],
+	["gemini-2.5-flash", "gemini-3.5-flash-lite"],
+	["gemini-2.5-flash-lite-preview-09-2025", "gemini-3.1-flash-lite"],
+])
+
+export function getGeminiModelId({
+	apiModelId,
+	googleGeminiBaseUrl,
+}: {
+	apiModelId?: string
+	googleGeminiBaseUrl?: string
+}) {
+	const baseUrl = googleGeminiBaseUrl?.replace(/\/+$/, "")
+	if (apiModelId && (!baseUrl || baseUrl === "https://generativelanguage.googleapis.com")) {
+		return geminiModelReplacements.get(apiModelId) ?? apiModelId
+	}
+	return apiModelId
+}
+
 export const geminiProviderDefinition = createProviderDefinition({
 	apiProvider: providerIdentifiers.gemini,
 	modelIdKey: API_MODEL_ID_FIELD,
-	getModelId: createModelIdAccessor(API_MODEL_ID_FIELD),
+	getModelId: getGeminiModelId,
 	getDefaultModelId: () => geminiDefaultModelId,
 	schema: {
 		...apiModelIdProviderModelShape,

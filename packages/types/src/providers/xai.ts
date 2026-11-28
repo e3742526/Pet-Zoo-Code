@@ -22,8 +22,15 @@ export const xaiModels = {
 		supportsPromptCache: true,
 		inputPrice: 2.0,
 		outputPrice: 6.0,
-		cacheWritesPrice: 0.5,
-		cacheReadsPrice: 0.5,
+		cacheReadsPrice: 0.3,
+		// xAI applies long-context prices from 200,000 input tokens, inclusive.
+		// The shared cost calculator uses an exclusive threshold.
+		longContextPricing: {
+			thresholdTokens: 199_999,
+			inputPriceMultiplier: 2,
+			outputPriceMultiplier: 2,
+			cacheReadsPriceMultiplier: 2,
+		},
 		description:
 			"xAI's flagship Grok 4.5 model with 500K context, configurable reasoning (low/medium/high), and agentic tool calling via Responses API.",
 		supportsReasoningEffort: ["low", "medium", "high"],

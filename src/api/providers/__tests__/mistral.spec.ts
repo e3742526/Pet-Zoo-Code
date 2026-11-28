@@ -135,15 +135,18 @@ describe("MistralHandler", () => {
 					messages: expect.any(Array),
 					maxTokens: expect.any(Number),
 					temperature: 0,
-					// Tools are now always present (minimum 6 from ALWAYS_AVAILABLE_TOOLS)
-					tools: expect.any(Array),
-					toolChoice: "any",
 				}),
 				expect.objectContaining({ fetchOptions: { signal: expect.any(AbortSignal) } }),
 			)
 
 			expect(result.value).toBeDefined()
 			expect(result.done).toBe(false)
+		})
+
+		it("omits maxTokens when the cap is disabled", async () => {
+			const uncappedHandler = new MistralHandler({ ...mockOptions, includeMaxTokens: false })
+			await collectStream(uncappedHandler.createMessage(systemPrompt, messages))
+			expect(mockCreate.mock.lastCall?.[0]).not.toHaveProperty("maxTokens")
 		})
 
 		it("should handle streaming response correctly", async () => {
@@ -747,13 +750,13 @@ describe("MistralHandler", () => {
 							}),
 						}),
 					]),
-					toolChoice: "any",
+					toolChoice: "auto",
 				}),
 				expect.objectContaining({ fetchOptions: { signal: expect.any(AbortSignal) } }),
 			)
 		})
 
-		it("should always include tools in request (tools are always present after PR #10841)", async () => {
+		it("omits tools and tool choice for a text-only request", async () => {
 			const metadata: ApiHandlerCreateMessageMetadata = {
 				taskId: "test-task",
 			}
@@ -761,14 +764,8 @@ describe("MistralHandler", () => {
 			const iterator = handler.createMessage(systemPrompt, messages, metadata)
 			await iterator.next()
 
-			// Tools are now always present (minimum 6 from ALWAYS_AVAILABLE_TOOLS)
-			expect(mockCreate).toHaveBeenCalledWith(
-				expect.objectContaining({
-					tools: expect.any(Array),
-					toolChoice: "any",
-				}),
-				expect.objectContaining({ fetchOptions: { signal: expect.any(AbortSignal) } }),
-			)
+			expect(mockCreate.mock.lastCall?.[0]).not.toHaveProperty("tools")
+			expect(mockCreate.mock.lastCall?.[0]).not.toHaveProperty("toolChoice")
 		})
 
 		it("should handle tool calls in streaming response", async () => {
@@ -890,23 +887,66 @@ describe("MistralHandler", () => {
 			})
 		})
 
-		it("should always set toolChoice to 'any' when tools are provided", async () => {
-			// Even if tool_choice is provided in metadata, we override it to "any"
-			const metadata: ApiHandlerCreateMessageMetadata = {
-				taskId: "test-task",
-				tools: mockTools,
-				tool_choice: "auto", // This should be ignored
-			}
+		it.each([
+			"auto",
+			"none",
+			"required",
+			{ type: "function", function: { name: "get_weather" } },
+		] satisfies NonNullable<ApiHandlerCreateMessageMetadata["tool_choice"]>[])(
+			"forwards tool choice %j",
+			async (toolChoice) => {
+				const metadata: ApiHandlerCreateMessageMetadata = {
+					taskId: "test-task",
+					tools: mockTools,
+					tool_choice: toolChoice,
+				}
 
-			const iterator = handler.createMessage(systemPrompt, messages, metadata)
-			await iterator.next()
+				const iterator = handler.createMessage(systemPrompt, messages, metadata)
+				await iterator.next()
 
-			expect(mockCreate).toHaveBeenCalledWith(
-				expect.objectContaining({
-					toolChoice: "any",
-				}),
-				expect.objectContaining({ fetchOptions: { signal: expect.any(AbortSignal) } }),
+				expect(mockCreate).toHaveBeenCalledWith(
+					expect.objectContaining({
+						toolChoice,
+					}),
+					expect.objectContaining({ fetchOptions: { signal: expect.any(AbortSignal) } }),
+				)
+			},
+		)
+
+		it("restricts the request to the allowed functions", async () => {
+			await collectStream(
+				handler.createMessage(
+					systemPrompt,
+					messages,
+					makeCreateMessageMetadata({
+						tools: [...mockTools, { type: "function", function: { name: "get_time" } }],
+						tool_choice: {
+							type: "allowed_tools",
+							allowed_tools: {
+								mode: "required",
+								tools: [{ type: "function", function: { name: "get_weather" } }],
+							},
+						},
+					}),
+				),
 			)
+			expect(mockCreate.mock.lastCall?.[0]).toMatchObject({
+				toolChoice: "required",
+				tools: [{ function: { name: "get_weather" } }],
+			})
+		})
+
+		it("rejects required tool choice when no function is available", async () => {
+			await expect(
+				collectStream(
+					handler.createMessage(
+						systemPrompt,
+						messages,
+						makeCreateMessageMetadata({ tool_choice: "required" }),
+					),
+				),
+			).rejects.toThrow("Mistral requires at least one function tool")
+			expect(mockCreate).not.toHaveBeenCalled()
 		})
 	})
 

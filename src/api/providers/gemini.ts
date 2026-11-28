@@ -12,6 +12,7 @@ import {
 	type GeminiModelId,
 	geminiDefaultModelId,
 	geminiModels,
+	getGeminiModelId,
 	ApiProviderError,
 } from "@roo-code/types"
 import { TelemetryService } from "@roo-code/telemetry"
@@ -592,7 +593,7 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			TelemetryService.instance.captureException(apiError)
 
 			if (error instanceof Error) {
-				throw new Error(t("common:errors.gemini.generate_stream", { error: error.message }))
+				throw new Error(t("common:errors.gemini.generate_stream", { error: error.message }), { cause: error })
 			}
 
 			throw error
@@ -600,7 +601,7 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 	}
 
 	override getModel() {
-		const modelId = this.options.apiModelId
+		const modelId = getGeminiModelId(this.options)
 		let id: string
 		let info: ModelInfo
 

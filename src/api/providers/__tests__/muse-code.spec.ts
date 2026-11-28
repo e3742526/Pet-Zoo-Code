@@ -185,6 +185,16 @@ describe.skipIf(process.platform === "win32")("MuseCodeHandler", () => {
 		expect(await cli.records()).toHaveLength(1)
 	})
 
+	it("preserves the server failure code from the Muse terminal event", async () => {
+		const reason = "server_error: The model failed to generate a response. (request id: test, response: resp_test)"
+		await cli.script({ lines: [started, terminal("failed", reason)], exitCode: 1 })
+
+		await expect(collectStream(handler().createMessage("S", messages))).rejects.toMatchObject({
+			cause: { code: "server_error" },
+			message: expect.stringContaining(reason),
+		})
+	})
+
 	it.each([true, false])("only releases deferred tools when the CLI turn succeeds (%s)", async (succeeds) => {
 		await cli.script({
 			lines: [

@@ -2089,6 +2089,7 @@ describe("History resume delegation - parent metadata transitions", () => {
 				userMessageContent: [],
 				consecutiveMistakeCount: 0,
 				emitFinalTokenUsageUpdate: vi.fn(),
+				notifyProviderFallbackCompleted: vi.fn<Task["notifyProviderFallbackCompleted"]>(),
 				flushTelemetryInstallment: vi.fn(),
 				waitForCurrentAssistantMessagePersistence: vi.fn().mockResolvedValue(true),
 			} as unknown as import("../core/task/Task").Task

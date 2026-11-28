@@ -1,4 +1,4 @@
-import { type ModelInfo, type VertexModelId, vertexDefaultModelId, vertexModels } from "@roo-code/types"
+import { type ModelInfo, getVertexModelId, isVertexModelId, vertexModels } from "@roo-code/types"
 
 import type { ApiHandlerOptions } from "../../shared/api"
 
@@ -13,8 +13,10 @@ export class VertexHandler extends GeminiHandler implements SingleCompletionHand
 	}
 
 	override getModel() {
-		const modelId = this.options.apiModelId
-		const id = modelId && modelId in vertexModels ? (modelId as VertexModelId) : vertexDefaultModelId
+		const id = getVertexModelId(this.options)
+		if (!id || !isVertexModelId(id) || id.startsWith("claude")) {
+			throw new Error("Select a supported Gemini or other non-Claude model for Vertex AI.")
+		}
 		let info: ModelInfo = vertexModels[id]
 		const params = getModelParams({
 			format: "gemini",

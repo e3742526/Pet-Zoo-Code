@@ -2,12 +2,7 @@ import { z } from "zod"
 
 import { type ModelInfo } from "../model.js"
 import { providerIdentifiers } from "../provider-identifiers.js"
-import {
-	API_MODEL_ID_FIELD,
-	apiModelIdProviderModelShape,
-	createModelIdAccessor,
-	createProviderDefinition,
-} from "./common.js"
+import { API_MODEL_ID_FIELD, apiModelIdProviderModelShape, createProviderDefinition } from "./common.js"
 
 // https://docs.anthropic.com/en/docs/about-claude/models
 // https://platform.claude.com/docs/en/about-claude/pricing
@@ -16,7 +11,7 @@ import {
 // on all active Claude models, so each one advertises both TTL classes. The 5m class
 // is the vendor default and is never emitted explicitly (ADR-0006 I3).
 export type AnthropicModelId = keyof typeof anthropicModels
-export const anthropicDefaultModelId: AnthropicModelId = "claude-sonnet-4-5"
+export const anthropicDefaultModelId: AnthropicModelId = "claude-sonnet-5-5"
 export const ANTHROPIC_API_PROTOCOL = "anthropic"
 
 export const anthropicModels = {
@@ -83,6 +78,7 @@ export const anthropicModels = {
 		description: "Claude Sonnet 5.5 is the best combination of speed and intelligence for everyday tasks.",
 	},
 	"claude-sonnet-4-5": {
+		deprecated: true,
 		releaseDate: "2025-09-29",
 		maxTokens: 64_000, // Overridden to 8k if `enableReasoningEffort` is false.
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
@@ -438,10 +434,28 @@ export const anthropicModels = {
 
 export const ANTHROPIC_DEFAULT_MAX_TOKENS = 8192
 
+export function getAnthropicModelId({
+	apiModelId,
+	anthropicBaseUrl,
+}: {
+	apiModelId?: string
+	anthropicBaseUrl?: string
+}) {
+	// A custom gateway can still serve the old ID. Only migrate the public API route.
+	const baseUrl = anthropicBaseUrl?.replace(/\/+$/, "")
+	if (
+		(!baseUrl || baseUrl === "https://api.anthropic.com") &&
+		(apiModelId === "claude-sonnet-4-5" || apiModelId === "claude-sonnet-4-5-20250929")
+	) {
+		return anthropicDefaultModelId
+	}
+	return apiModelId
+}
+
 export const anthropicProviderDefinition = createProviderDefinition({
 	apiProvider: providerIdentifiers.anthropic,
 	modelIdKey: API_MODEL_ID_FIELD,
-	getModelId: createModelIdAccessor(API_MODEL_ID_FIELD),
+	getModelId: getAnthropicModelId,
 	getDefaultModelId: () => anthropicDefaultModelId,
 	schema: {
 		...apiModelIdProviderModelShape,

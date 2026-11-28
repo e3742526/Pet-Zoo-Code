@@ -147,13 +147,16 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 	const extensionState = useExtensionState()
 	const { currentApiConfigName, listApiConfigMeta, uriScheme, settingsImportedAt, mode } = extensionState
-	const quotaFallbackProfiles = (listApiConfigMeta ?? []).filter(
+	const taskFallbackProfiles = (listApiConfigMeta ?? []).filter(
 		({ id, name, apiProvider }) =>
 			id &&
 			name !== currentApiConfigName &&
 			apiProvider &&
-			apiProvider !== providerIdentifiers.museCode &&
+			apiProvider !== providerIdentifiers.geminiCli &&
 			!isRetiredProvider(apiProvider),
+	)
+	const quotaFallbackProfiles = taskFallbackProfiles.filter(
+		({ apiProvider }) => apiProvider !== providerIdentifiers.museCode,
 	)
 
 	const [isDiscardDialogShow, setDiscardDialogShow] = useState(false)
@@ -194,6 +197,10 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 		[settingsDraft, providerDraft],
 	)
 	const quotaFallbackId = cachedState.apiConfiguration.museCodeQuotaFallbackProfileId ?? ""
+	const taskFallbackId = cachedState.apiConfiguration.taskFallbackProfileId ?? ""
+	const hasTaskFallback = taskFallbackProfiles.some(({ id }) => id === taskFallbackId)
+	const taskFallbackControlId = useId()
+	const taskFallbackNotificationId = useId()
 	const hasQuotaFallback = quotaFallbackProfiles.some(({ id }) => id === quotaFallbackId)
 	const quotaFallbackControlId = useId()
 	const nativeRouteControlId = useId()
@@ -395,9 +402,15 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 		if (isSettingValid && !pendingSaveId) {
 			const nativeRouteChanged =
 				cachedState.apiConfiguration.nativeAgentAuth !== extensionState.apiConfiguration.nativeAgentAuth
-			const saveId = displayChanged || nativeRouteChanged ? nextSaveRequestId() : undefined
+			const fallbackChanged =
+				cachedState.apiConfiguration.taskFallbackProfileId !==
+					extensionState.apiConfiguration.taskFallbackProfileId ||
+				cachedState.apiConfiguration.taskFallbackNotification !==
+					extensionState.apiConfiguration.taskFallbackNotification
+			const profileRequiresAck = nativeRouteChanged || fallbackChanged
+			const saveId = displayChanged || profileRequiresAck ? nextSaveRequestId() : undefined
 			const displaySaveId = displayChanged ? saveId : undefined
-			const profileSaveId = nativeRouteChanged && saveId ? `${saveId}-profile` : undefined
+			const profileSaveId = profileRequiresAck && saveId ? `${saveId}-profile` : undefined
 			const savedSettings = captureSettingsSave()
 			const savedProvider = captureProviderSave()
 			if (saveId) {
@@ -844,6 +857,73 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 									errorMessage={errorMessage}
 									setErrorMessage={setErrorMessage}
 								/>
+								{cachedState.apiConfiguration.apiProvider &&
+									!isRetiredProvider(cachedState.apiConfiguration.apiProvider) && (
+										<div className="flex flex-col gap-1">
+											<label htmlFor={taskFallbackControlId} className="font-medium">
+												{t("settings:providers.taskFallback.label")}
+											</label>
+											<select
+												id={taskFallbackControlId}
+												aria-describedby={`${taskFallbackControlId}-description`}
+												className="w-full rounded border border-vscode-input-border bg-vscode-input-background px-2 py-1 text-vscode-input-foreground"
+												value={taskFallbackId}
+												onChange={(event) =>
+													setApiConfigurationField(
+														"taskFallbackProfileId",
+														event.target.value || undefined,
+													)
+												}>
+												<option value="">{t("settings:providers.taskFallback.off")}</option>
+												{taskFallbackId && !hasTaskFallback && (
+													<option value={taskFallbackId}>
+														{t("settings:providers.taskFallback.unavailable")}
+													</option>
+												)}
+												{taskFallbackProfiles.map(
+													({ id, name, apiProvider: provider, modelId }) => (
+														<option key={id} value={id}>
+															{[name, provider, modelId].filter(Boolean).join(" · ")}
+														</option>
+													),
+												)}
+											</select>
+											<span
+												id={`${taskFallbackControlId}-description`}
+												className="text-sm text-vscode-descriptionForeground">
+												{t("settings:providers.taskFallback.description")}
+											</span>
+											{hasTaskFallback && (
+												<>
+													<label htmlFor={taskFallbackNotificationId}>
+														{t("settings:providers.taskFallback.notification")}
+													</label>
+													<select
+														id={taskFallbackNotificationId}
+														className="w-full rounded border border-vscode-input-border bg-vscode-input-background px-2 py-1 text-vscode-input-foreground"
+														value={
+															cachedState.apiConfiguration.taskFallbackNotification ??
+															"onSwitch"
+														}
+														onChange={(event) =>
+															setApiConfigurationField(
+																"taskFallbackNotification",
+																event.target.value === "onCompletion"
+																	? "onCompletion"
+																	: "onSwitch",
+															)
+														}>
+														<option value="onSwitch">
+															{t("settings:providers.taskFallback.onSwitch")}
+														</option>
+														<option value="onCompletion">
+															{t("settings:providers.taskFallback.onCompletion")}
+														</option>
+													</select>
+												</>
+											)}
+										</div>
+									)}
 								{(cachedState.apiConfiguration.apiProvider === providerIdentifiers.anthropic ||
 									cachedState.apiConfiguration.apiProvider === providerIdentifiers.openaiCodex ||
 									cachedState.apiConfiguration.apiProvider === providerIdentifiers.openaiNative) && (

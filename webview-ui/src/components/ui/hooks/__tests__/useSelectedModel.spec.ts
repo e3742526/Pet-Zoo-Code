@@ -741,6 +741,30 @@ describe("useSelectedModel", () => {
 		})
 	})
 
+	it.each([
+		[{ apiProvider: providerIdentifiers.anthropic, apiModelId: "claude-sonnet-4-5" }, "claude-sonnet-5-5"],
+		[
+			{
+				apiProvider: providerIdentifiers.vertex,
+				apiModelId: "claude-sonnet-4-5@20250929",
+				vertexRegion: "us-east5",
+			},
+			"claude-sonnet-4-6",
+		],
+		[{ apiProvider: providerIdentifiers.gemini, apiModelId: "gemini-2.5-flash" }, "gemini-3.5-flash-lite"],
+		[
+			{
+				apiProvider: providerIdentifiers.gemini,
+				apiModelId: "gemini-2.5-flash",
+				googleGeminiBaseUrl: "https://proxy.example.com",
+			},
+			"gemini-2.5-flash",
+		],
+	] as const)("shows the model used by the adapter for %j", (settings, expectedId) => {
+		const { result } = renderHook(() => useSelectedModel(settings), { wrapper: createWrapper() })
+		expect(result.current.id).toBe(expectedId)
+	})
+
 	describe("anthropic provider with 1M context", () => {
 		beforeEach(() => {
 			mockUseRouterModels.mockReturnValue({
@@ -788,7 +812,7 @@ describe("useSelectedModel", () => {
 			expect(result.current.info?.outputPrice).toBe(37.5)
 		})
 
-		it.each([providerIdentifiers.anthropic, providerIdentifiers.geminiCli, providerIdentifiers.fakeAi] as const)(
+		it.each([providerIdentifiers.anthropic, providerIdentifiers.fakeAi] as const)(
 			"should explicitly resolve configured models for %s",
 			(apiProvider) => {
 				const apiConfiguration: ProviderSettings = {
@@ -804,6 +828,15 @@ describe("useSelectedModel", () => {
 				expect(result.current.info).toEqual(anthropicModels["claude-sonnet-4-6"])
 			},
 		)
+	})
+
+	it("keeps the saved Gemini CLI ID visible without attaching Anthropic model info", () => {
+		const { result } = renderHook(
+			() => useSelectedModel({ apiProvider: providerIdentifiers.geminiCli, apiModelId: "claude-sonnet-4-6" }),
+			{ wrapper: createWrapper() },
+		)
+		expect(result.current.id).toBe("claude-sonnet-4-6")
+		expect(result.current.info).toBeUndefined()
 	})
 
 	describe("bedrock provider with 1M context", () => {

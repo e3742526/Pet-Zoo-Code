@@ -39,3 +39,27 @@ export function getEffectiveTaskApiConfiguration(
 ): ProviderSettings {
 	return handoffExecutionContext?.apiConfiguration ?? apiConfiguration
 }
+
+/** A profile lookup can commit only for the same live attempt that started it. */
+export function canCommitTaskProviderFallback({
+	failedConfiguration,
+	currentConfiguration,
+	startGeneration,
+	currentGeneration,
+	inactive,
+	alreadySwitched,
+}: {
+	failedConfiguration: ProviderSettings
+	currentConfiguration: ProviderSettings
+	startGeneration: number
+	currentGeneration: number
+	inactive: boolean
+	alreadySwitched: boolean
+}): boolean {
+	return (
+		!inactive &&
+		!alreadySwitched &&
+		failedConfiguration === currentConfiguration &&
+		startGeneration === currentGeneration
+	)
+}

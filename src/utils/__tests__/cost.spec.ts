@@ -1,6 +1,6 @@
 // npx vitest utils/__tests__/cost.spec.ts
 
-import { OpenAiServiceTier, type ModelInfo } from "@roo-code/types"
+import { OpenAiServiceTier, xaiModels, type ModelInfo } from "@roo-code/types"
 
 import { calculateApiCostAnthropic, calculateApiCostOpenAI } from "../../shared/cost"
 
@@ -115,6 +115,14 @@ describe("Cost Utility", () => {
 	})
 
 	describe("calculateApiCostOpenAI", () => {
+		it.each([
+			[199_999, 0.235998],
+			[200_000, 0.472],
+		])("prices Grok 4.5 with %i input tokens, including 100,000 cached tokens", (inputTokens, expectedCost) => {
+			const result = calculateApiCostOpenAI(xaiModels["grok-4.5"], inputTokens, 1_000, undefined, 100_000)
+			expect(result.totalCost).toBeCloseTo(expectedCost, 9)
+		})
+
 		const mockModelInfo: ModelInfo = {
 			maxTokens: 8192,
 			contextWindow: 200_000,

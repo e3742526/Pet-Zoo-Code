@@ -113,32 +113,49 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
-		const { id: model, info, maxTokens, temperature } = this.getModel()
-
-		// Build request options
-		const requestOptions: {
-			model: string
-			messages: ReturnType<typeof convertToMistralMessages>
-			maxTokens: number
-			temperature: number
-			tools?: MistralTool[]
-			toolChoice?: "auto" | "none" | "any" | "required" | { type: "function"; function: { name: string } }
-		} = {
-			model,
-			messages: [{ role: "system", content: systemPrompt }, ...convertToMistralMessages(messages)],
-			maxTokens: maxTokens ?? info.maxTokens,
-			temperature,
-		}
-
-		requestOptions.tools = this.convertToolsForMistral(metadata?.tools ?? [])
-		// Always use "any" to require tool use
-		requestOptions.toolChoice = "any"
-
-		// Temporary debug log for QA
-		// console.log("[MISTRAL DEBUG] Raw API request body:", requestOptions)
+		const { id: model, maxTokens, temperature } = this.getModel()
 
 		// Fast-fail if the request was already aborted before building.
 		throwIfAborted(metadata?.abortSignal)
+
+		const requestOptions: Parameters<Mistral["chat"]["stream"]>[0] = {
+			model,
+			messages: [{ role: "system", content: systemPrompt }, ...convertToMistralMessages(messages)],
+			...(maxTokens !== undefined && { maxTokens }),
+			temperature,
+		}
+
+		let tools = this.convertToolsForMistral(metadata?.tools ?? [])
+		let toolChoice = metadata?.tool_choice
+		if (typeof toolChoice === "object" && toolChoice.type === "allowed_tools") {
+			const allowedToolNames = new Set(
+				toolChoice.allowed_tools.tools.flatMap((tool) =>
+					"function" in tool &&
+					typeof tool.function === "object" &&
+					tool.function &&
+					"name" in tool.function &&
+					typeof tool.function.name === "string"
+						? [tool.function.name]
+						: [],
+				),
+			)
+			tools = tools.filter((tool) => allowedToolNames.has(tool.function.name))
+			toolChoice = toolChoice.allowed_tools.mode
+		}
+
+		if (typeof toolChoice === "object" && toolChoice.type !== "function") {
+			throw new Error("Mistral tool choice supports function tools only.")
+		}
+		if (typeof toolChoice === "object" && !tools.some((tool) => tool.function.name === toolChoice.function.name)) {
+			throw new Error("The selected Mistral function is missing from the request tools.")
+		}
+		if (toolChoice === "required" && tools.length === 0) {
+			throw new Error("Mistral requires at least one function tool for required tool choice.")
+		}
+		if (tools.length > 0) {
+			requestOptions.tools = tools
+			requestOptions.toolChoice = toolChoice ?? "auto"
+		}
 
 		// The request-local controller is the provider-owned abort handle; the
 		// fetch signal merges it with the external Task signal (AbortSignal.any
@@ -238,7 +255,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			const apiError = new ApiProviderError(errorMessage, this.providerName, model, "createMessage")
 			TelemetryService.instance.captureException(apiError)
-			throw new Error(`Mistral completion error: ${errorMessage}`)
+			throw new Error(`Mistral completion error: ${errorMessage}`, { cause: error })
 		}
 	}
 

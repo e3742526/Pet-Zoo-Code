@@ -72,9 +72,10 @@ import { vscode } from "@/utils/vscode"
 const base = { contextWindow: 1000, supportsPromptCache: false }
 
 describe("ModelSelector", () => {
+	const selectedAnthropicModel = "claude-sonnet-5"
 	const anthropicConfig: ProviderSettings = {
 		apiProvider: providerIdentifiers.anthropic,
-		apiModelId: "claude-sonnet-4-5",
+		apiModelId: selectedAnthropicModel,
 	}
 
 	beforeEach(() => {
@@ -89,7 +90,7 @@ describe("ModelSelector", () => {
 	test("shows the currently selected model on the trigger for a static-model provider", () => {
 		render(<ModelSelector apiConfiguration={anthropicConfig} title="Select model" />)
 
-		expect(screen.getByTestId("model-selector-trigger")).toHaveTextContent("claude-sonnet-4-5")
+		expect(screen.getByTestId("model-selector-trigger")).toHaveTextContent(selectedAnthropicModel)
 	})
 
 	test("uses the bundled list when the profile has no provider", () => {
@@ -300,7 +301,7 @@ describe("ModelSelector", () => {
 		render(<ModelSelector apiConfiguration={anthropicConfig} title="Select model" />)
 
 		fireEvent.click(screen.getByTestId("model-selector-trigger"))
-		fireEvent.change(screen.getByTestId("model-search-input"), { target: { value: "claude-sonnet-4-5" } })
+		fireEvent.change(screen.getByTestId("model-search-input"), { target: { value: selectedAnthropicModel } })
 		const items = screen.getAllByTestId("model-selector-item")
 		const active = items.find((el) => el.querySelector(".lucide-check"))!
 		fireEvent.click(active)

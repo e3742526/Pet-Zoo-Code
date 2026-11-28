@@ -58,6 +58,7 @@ export const MUSE_RESTRICTION_FLAGS = [
 const MAX_BUILT_IN_TOOL_RETRIES = 1
 const SUBSCRIPTION_QUOTA_REASON =
 	/^(?:API error 429(?: \[request_id=[^\]\r\n]+\])?: )?Subscription (?:quota exhausted|limit reached)\b/i
+const SERVER_FAILURE_REASON = /^server_error(?:\s*:|$)/i
 
 export class MuseCodeHandler extends CliSubscriptionHandler {
 	protected readonly providerId = providerIdentifiers.museCode
@@ -157,8 +158,13 @@ export class MuseCodeHandler extends CliSubscriptionHandler {
 			const diagnostic = [reducer.errors, item.stderr, ...item.nonJsonLines].filter(Boolean).join("\n")
 			const message = formatCliFailure(LABEL, summary, diagnostic, COMMANDS)
 			// Use the CLI's terminal reason. Stderr and non-JSON output can echo prompt text.
-			if (terminal?.terminal === "failed" && SUBSCRIPTION_QUOTA_REASON.test(terminal.reason ?? "")) {
-				throw new ProviderQuotaExhaustedError(message)
+			if (terminal?.terminal === "failed" && terminal.reason) {
+				if (SUBSCRIPTION_QUOTA_REASON.test(terminal.reason)) {
+					throw new ProviderQuotaExhaustedError(message)
+				}
+				if (SERVER_FAILURE_REASON.test(terminal.reason)) {
+					throw new Error(message, { cause: { code: "server_error" } })
+				}
 			}
 			throw new Error(message)
 		}

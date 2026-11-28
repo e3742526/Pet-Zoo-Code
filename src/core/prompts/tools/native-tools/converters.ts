@@ -59,6 +59,7 @@ export function convertOpenAIToolsToAnthropic(tools: OpenAI.Chat.ChatCompletionT
  *
  * @param toolChoice - OpenAI tool_choice parameter
  * @param parallelToolCalls - When true (default), allows parallel tool calls. When false, disables parallel tool calls.
+ * @param modelId - Applies model-specific restrictions to forced tool use.
  * @returns Anthropic ToolChoice or undefined if tools should be omitted
  *
  * @example
@@ -73,10 +74,13 @@ export function convertOpenAIToolsToAnthropic(tools: OpenAI.Chat.ChatCompletionT
 export function convertOpenAIToolChoiceToAnthropic(
 	toolChoice: OpenAI.Chat.ChatCompletionCreateParams["tool_choice"],
 	parallelToolCalls?: boolean,
+	modelId?: string,
 ): Anthropic.Messages.MessageCreateParams["tool_choice"] | undefined {
 	// Parallel tool calls are enabled by default. When parallelToolCalls is explicitly false,
 	// we disable parallel tool use to ensure one tool call at a time.
 	const disableParallelToolUse = parallelToolCalls === false
+	// Sonnet 5.5 rejects forced tool choice. Preserve automatic choice and explicit opt-out.
+	const supportsForcedToolChoice = modelId !== "claude-sonnet-5-5"
 
 	if (!toolChoice) {
 		// Default to auto with parallel tool use control
@@ -90,14 +94,17 @@ export function convertOpenAIToolChoiceToAnthropic(
 			case "auto":
 				return { type: "auto", disable_parallel_tool_use: disableParallelToolUse }
 			case "required":
-				return { type: "any", disable_parallel_tool_use: disableParallelToolUse }
+				return {
+					type: supportsForcedToolChoice ? "any" : "auto",
+					disable_parallel_tool_use: disableParallelToolUse,
+				}
 			default:
 				return { type: "auto", disable_parallel_tool_use: disableParallelToolUse }
 		}
 	}
 
 	// Handle object form { type: "function", function: { name: string } }
-	if (typeof toolChoice === "object" && "function" in toolChoice) {
+	if (supportsForcedToolChoice && typeof toolChoice === "object" && "function" in toolChoice) {
 		return {
 			type: "tool",
 			name: toolChoice.function.name,

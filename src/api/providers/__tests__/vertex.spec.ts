@@ -47,7 +47,7 @@ describe("VertexHandler", () => {
 		const mockGetGenerativeModel = vitest.fn()
 
 		handler = new VertexHandler({
-			apiModelId: "gemini-1.5-pro-001",
+			apiModelId: "gemini-3.1-pro-preview",
 			vertexProjectId: "test-project",
 			vertexRegion: "us-central1",
 		})
@@ -119,7 +119,7 @@ describe("VertexHandler", () => {
 			// Verify the call to generateContent
 			expect(handler["client"].models.generateContent).toHaveBeenCalledWith(
 				expect.objectContaining({
-					model: expect.any(String),
+					model: "gemini-3.1-pro-preview",
 					contents: [{ role: "user", parts: [{ text: "Test prompt" }] }],
 					config: expect.objectContaining({
 						temperature: 1,

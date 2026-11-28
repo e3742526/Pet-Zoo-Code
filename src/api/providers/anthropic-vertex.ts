@@ -4,7 +4,8 @@ import { GoogleAuth } from "google-auth-library"
 
 import {
 	type ModelInfo,
-	type VertexModelId,
+	getVertexModelId,
+	isVertexModelId,
 	vertexDefaultModelId,
 	vertexModels,
 	ANTHROPIC_DEFAULT_MAX_TOKENS,
@@ -87,7 +88,7 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 
 		const nativeToolParams = {
 			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),
-			tool_choice: convertOpenAIToolChoiceToAnthropic(metadata?.tool_choice, metadata?.parallelToolCalls),
+			tool_choice: convertOpenAIToolChoiceToAnthropic(metadata?.tool_choice, metadata?.parallelToolCalls, id),
 		}
 
 		// Bridge the external abort signal from request metadata into a per-request
@@ -258,8 +259,10 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 	}
 
 	getModel() {
-		const modelId = this.options.apiModelId
-		const id = modelId && modelId in vertexModels ? (modelId as VertexModelId) : vertexDefaultModelId
+		const id = getVertexModelId(this.options) ?? vertexDefaultModelId
+		if (!isVertexModelId(id) || !id.startsWith("claude")) {
+			throw new Error(`Select a supported Claude model for Vertex AI. Received "${id}".`)
+		}
 		let info: ModelInfo = vertexModels[id]
 
 		// Check if 1M context beta should be enabled for supported models

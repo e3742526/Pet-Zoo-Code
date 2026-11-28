@@ -50,7 +50,7 @@ export interface OutputInterceptorOptions {
  * interceptor.write('Test 1 passed\n');
  *
  * // Finalize and get the result
- * const result = interceptor.finalize();
+ * const result = await interceptor.finalize();
  * // result.preview contains head + [omitted] + tail for display
  * // result.artifactPath contains path to full output if truncated
  * ```

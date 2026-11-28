@@ -1,5 +1,7 @@
 # Workflow, Dataflow, and Process Audit Report
 
+**Follow-up at `246a61830`.** The host now returns the terminal preview setting. The MCP manager also replaces a disposed hub, and the IPC server closes its sockets on shutdown. For current findings on command lifetime, saved output, native transcripts, and IPC, see the [process ownership audit](docs/process-ownership-audit-2026-11-28.md).
+
 **Scope:** Code-only static audit of `src/`, `webview-ui/src/`, `apps/cli/src/`, and `packages/`.  
 **Goal:** Verify that every button, input, command, and flag starts a real process, that every process has a valid end and cleanup path, and that all wired processes are used.
 

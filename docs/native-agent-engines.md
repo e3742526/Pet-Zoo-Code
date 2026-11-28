@@ -25,6 +25,8 @@ The setting applies to new tasks for the selected profile. To disable native ses
 
 **Continue with Codex**, **Continue with Claude Agent**, and **Continue with Dory** open a handoff review for a new linked task. Dory stops the old run before it prepares the handoff. Review the objective, base revision, and current checkout status. Add the checks and results you want the next engine to know. Select **Start linked task** when the target model and connection are correct. You can open the source and destination tasks from their history links.
 
+Dory compares the Git revision, status, and tracked diff again when you start the linked task. Git status lists untracked files by name. Edits within an existing untracked file can pass this check. Review those files directly.
+
 Use **Review changes** to check the original and current checkout status and tracked Git changes. Where the checkpoint service can capture a snapshot, **Export recovery files** saves a ZIP of the pre-task files outside the checkout. Review the files and copy back only what you need. Then use a linked continuation with an updated handoff so the next agent has the corrected file state. The archive follows Dory's checkpoint exclusions. It contains file contents and does not record index staging.
 
 If a process stops while a command might still be running, Dory keeps a checkout reservation. Stop the remaining process and check the checkout before starting another task there. On macOS or Linux, the reservation directory is in the extension host's temporary directory under `dory-agent-writers-*`. Each reservation's `owner.json` identifies the checkout. Remove a stale reservation only after you confirm the old task and its child processes have stopped.
@@ -41,8 +43,10 @@ If a process stops while a command might still be running, Dory keeps a checkout
 | MCP and delegation            | Codex can use its native configuration. Claude uses strict MCP configuration and disables subagent and plan-mode tools in this integration. Dory MCP and its task-delegation tools are separate. |
 | Questions                     | Claude Agent can request answers through its native user-input tool. The stable Codex connection supports its command and file approval requests.                                                |
 | Resume and checkpoints        | A task resumes its saved native thread or session. Dory's per-tool checkpoint rewind and native conversation forking are unavailable in these controls.                                          |
-| Usage                         | Native usage shown in the task comes from the runtime. Dory does not calculate a charge from those counters.                                                                                     |
+| Usage                         | The open task shows the most recent runtime token counts. Dory does not save those counts to task history or calculate a charge from them.                                                       |
 | Other model calls             | Native tasks use a local title derived from the prompt. Prompt enhancement is unavailable. The source-control commit-message command uses its own configured provider.                           |
+
+The Dory transcript keeps up to 250 rows and up to 32,000 UTF-16 code units per row. The Markdown export uses the saved rows.
 
 ## Verify and maintain
 

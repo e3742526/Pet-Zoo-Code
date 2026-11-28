@@ -32,7 +32,7 @@ import { openClaude, supportedClaudeImage } from "./claude"
 import { engineForProvider, resolveAgentConnection } from "./eligibility"
 import { executionHost, fingerprint, NativeDisconnectedError, NativeShutdownError, workspaceIdentity } from "./process"
 import { captureRecoveryPoint, exportRecoveryPoint, reviewWorkspace } from "./workspaceRecovery"
-import type { AgentRoute, NativeRuntime } from "./runtime"
+import { canResume, type AgentRoute, type NativeRuntime } from "./runtime"
 import { deferred } from "./deferred"
 
 type NativeRun = {
@@ -332,7 +332,7 @@ export class NativeAgentController {
 				if (existing) {
 					if (
 						existing.accountScope !== runtime.identity.accountScope ||
-						existing.runtime !== runtime.identity.version
+						!canResume(existing.runtime, runtime.identity)
 					) {
 						throw new Error("The runtime version or account differs from the saved session.")
 					}

@@ -1,11 +1,8 @@
-import type { ChildProcessWithoutNullStreams } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { setTimeout as delay } from "node:timers/promises"
 import { z } from "zod"
-import type { SDKUserMessage, Options } from "@anthropic-ai/claude-agent-sdk/core"
 
+import { ClaudeTransport, type ClaudeMessage } from "./claudeTransport"
 import {
-	closeNativeProcess,
 	fingerprint,
 	installedRuntime,
 	nativeEnvironment,
@@ -15,10 +12,11 @@ import {
 	spawnNative,
 } from "./process"
 import type { AgentRoute, NativeOutput, NativeRuntime } from "./runtime"
-import { deferred } from "./deferred"
 
 const VERSION = "2.1.284"
-const SDK_VERSION = "0.3.284"
+/** Identity recorded by sessions that Dory started through Claude Agent SDK 0.3.284 with the same CLI. */
+const SDK_IDENTITY = `${VERSION} / SDK 0.3.284`
+const DISALLOWED_TOOLS = ["EnterPlanMode", "ExitPlanMode", "Agent", "Task"]
 const statusSchema = z.object({
 	loggedIn: z.boolean(),
 	authMethod: z.string(),
@@ -36,7 +34,59 @@ const questionsSchema = z
 	)
 	.min(1)
 	.max(5)
+const initializeSchema = z.object({
+	account: z.object({
+		email: z.string().optional(),
+		apiKeySource: z.string().optional(),
+		apiProvider: z.string().optional(),
+	}),
+	models: z.array(z.object({ value: z.string(), resolvedModel: z.string().optional() })),
+})
+const permissionSchema = z.object({
+	subtype: z.literal("can_use_tool"),
+	tool_name: z.string(),
+	input: z.record(z.string(), z.unknown()),
+	tool_use_id: z.string().optional(),
+})
+const sessionSchema = z.object({ session_id: z.string() })
+const initEventSchema = z.object({
+	cwd: z.string(),
+	claude_code_version: z.string(),
+	permissionMode: z.string(),
+	model: z.string(),
+	apiKeySource: z.string(),
+})
+const streamEventSchema = z.object({
+	parent_tool_use_id: z.string().nullish(),
+	event: z.object({
+		type: z.string(),
+		delta: z.object({ type: z.string(), text: z.string().optional() }).optional(),
+	}),
+})
+const blockSchema = z.object({
+	type: z.string(),
+	text: z.string().optional(),
+	id: z.string().optional(),
+	tool_use_id: z.string().optional(),
+	name: z.string().optional(),
+	input: z.unknown().optional(),
+})
+const userEventSchema = z.object({ message: z.object({ content: z.union([z.string(), z.array(blockSchema)]) }) })
+const assistantEventSchema = z.object({
+	uuid: z.string(),
+	parent_tool_use_id: z.string().nullish(),
+	error: z.string().optional(),
+	message: z.object({ content: z.array(blockSchema) }),
+})
+const resultEventSchema = z.object({
+	subtype: z.string(),
+	is_error: z.boolean(),
+	usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }).optional(),
+})
+const toolDetailSchema = z.object({ command: z.string().optional(), file_path: z.string().optional() })
 const imagePattern = /^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/
+
+type Decision = { behavior: "allow"; updatedInput: Record<string, unknown> } | { behavior: "deny"; message: string }
 
 export function supportedClaudeImage(image: string): boolean {
 	return imagePattern.test(image)
@@ -52,11 +102,44 @@ function imageBlock(image: string): {
 	return { type: "image", source: { type: "base64", media_type: mediaType, data: match[2] } }
 }
 
+/** Arguments for one stream-json Claude Code process. They match what Claude Agent SDK 0.3.284 sent. */
+export function claudeArguments(model: string, id: string, resume: boolean): string[] {
+	return [
+		"--output-format",
+		"stream-json",
+		"--verbose",
+		"--input-format",
+		"stream-json",
+		"--model",
+		model,
+		"--permission-prompt-tool",
+		"stdio",
+		resume ? `--resume=${id}` : `--session-id=${id}`,
+		"--disallowedTools",
+		DISALLOWED_TOOLS.join(","),
+		"--setting-sources=project",
+		"--strict-mcp-config",
+		"--permission-mode",
+		"default",
+		"--include-partial-messages",
+		"--settings",
+		JSON.stringify({ disableAllHooks: true }),
+	]
+}
+
+function parsed<T>(schema: z.ZodType<T>, message: ClaudeMessage): T {
+	const result = schema.safeParse(message)
+	if (!result.success) throw new Error("Claude Code returned an unexpected message.")
+	return result.data
+}
+
 export async function openClaude(route: AgentRoute, nativeId?: string): Promise<NativeRuntime> {
 	const executable = await installedRuntime("claude", VERSION)
 	const env = nativeEnvironment()
 	env.ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 	env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+	// A background task reports through a turn the CLI starts on its own, after Dory has ended the run.
+	env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = "1"
 	env.DISABLE_TELEMETRY = "1"
 	if (route.apiKey) env.ANTHROPIC_API_KEY = route.apiKey
 
@@ -81,16 +164,20 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 	}
 
 	const id = nativeId ?? randomUUID()
-	const input = deferred<SDKUserMessage | undefined>()
-	const endInput = deferred<void>()
-	const controller = new AbortController()
-	const children = new Set<ChildProcessWithoutNullStreams>()
+	const transport = new ClaudeTransport(
+		spawnNative(executable, claudeArguments(route.model, id, nativeId !== undefined), route.cwd, env),
+	)
 	const commandsInProgress = new Set<string>()
 	let startedBackgroundCommand = false
 	let output: NativeOutput | undefined
 	let closed: Promise<void> | undefined
 	let stopping = false
-	const canUseTool: NonNullable<Options["canUseTool"]> = async (tool, parameters, { signal }) => {
+
+	async function canUseTool(
+		tool: string,
+		parameters: Record<string, unknown>,
+		signal: AbortSignal,
+	): Promise<Decision> {
 		const deny = { behavior: "deny", message: "Dory did not approve this operation." } as const
 		if (!output || signal.aborted || stopping) return deny
 		if (tool === "AskUserQuestion") {
@@ -115,52 +202,16 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 			: deny
 	}
 
-	async function* messages() {
-		const entry = await input.promise
-		if (entry) {
-			yield entry
-			await endInput.promise
-		}
+	transport.onControl = async (request, signal) => {
+		const permission = permissionSchema.parse(request)
+		const decision = await canUseTool(permission.tool_name, permission.input, signal)
+		return { ...decision, toolUseID: permission.tool_use_id }
 	}
 
-	const { query } = await import("@anthropic-ai/claude-agent-sdk/core")
-	const stream = query({
-		prompt: messages(),
-		options: {
-			cwd: route.cwd,
-			pathToClaudeCodeExecutable: executable,
-			env,
-			model: route.model,
-			...(nativeId ? { resume: nativeId } : { sessionId: id }),
-			abortController: controller,
-			systemPrompt: { type: "preset", preset: "claude_code" },
-			settingSources: ["project"],
-			settings: { disableAllHooks: true },
-			strictMcpConfig: true,
-			mcpServers: {},
-			permissionMode: "default",
-			allowDangerouslySkipPermissions: false,
-			disallowedTools: ["EnterPlanMode", "ExitPlanMode", "Agent", "Task"],
-			includePartialMessages: true,
-			persistSession: true,
-			canUseTool,
-			spawnClaudeCodeProcess(options) {
-				const child = spawnNative(options.command, options.args, options.cwd ?? route.cwd, options.env)
-				children.add(child)
-				child.stderr.resume()
-				options.signal.addEventListener("abort", () => child.kill("SIGTERM"), { once: true })
-				return child
-			},
-		},
-	})
 	function close() {
 		closed ??= (async () => {
 			stopping = true
-			input.resolve(undefined)
-			endInput.resolve()
-			stream.close()
-			controller.abort()
-			await Promise.all([...children].map(closeNativeProcess))
+			await transport.close()
 			if (commandsInProgress.size || startedBackgroundCommand) {
 				throw new NativeShutdownError("Claude Code exited with unverified command activity.")
 			}
@@ -169,13 +220,13 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 	}
 
 	try {
-		const init = await Promise.race([
-			stream.initializationResult(),
-			delay(10_000, undefined, { ref: false }).then(() => {
-				throw new Error("The Claude Agent runtime did not initialize.")
-			}),
-		])
-		const account = init.account
+		const init = initializeSchema.safeParse(
+			await transport
+				.request({ subtype: "initialize" })
+				.catch(() => Promise.reject(new Error("The Claude Agent runtime did not initialize."))),
+		)
+		if (!init.success) throw new Error("The Claude Agent runtime did not initialize.")
+		const account = init.data.account
 		if (
 			account.apiProvider !== "firstParty" ||
 			(route.route === "api-key"
@@ -198,41 +249,43 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 				throw new Error("The Claude Code account changed during setup.")
 			}
 		}
-		if (!init.models.some((model) => model.resolvedModel === route.model || model.value === route.model)) {
+		if (!init.data.models.some((model) => model.resolvedModel === route.model || model.value === route.model)) {
 			throw new Error("Claude Code does not list this model. Select a model available in Claude Code.")
 		}
 		return {
-			identity: { accountScope, version: `${VERSION} / SDK ${SDK_VERSION}`, images: true },
+			identity: { accountScope, version: VERSION, compatibleVersions: [SDK_IDENTITY], images: true },
 			async run(expectedId, text, images, sink, bind) {
 				if (expectedId !== nativeId) throw new Error("The Claude session changed.")
 				if (stopping) return "interrupted"
 				output = sink
 				await bind(id)
 				if (stopping) return "interrupted"
-				const content: Exclude<SDKUserMessage["message"]["content"], string> = [
-					...(text ? [{ type: "text" as const, text }] : []),
-					...images.map(imageBlock),
-				]
-				input.resolve({
+				transport.send({
 					type: "user",
 					session_id: id,
 					parent_tool_use_id: null,
-					message: { role: "user", content },
+					message: {
+						role: "user",
+						content: [...(text ? [{ type: "text", text }] : []), ...images.map(imageBlock)],
+					},
 				})
 				let partialId: string | undefined
 				let messageNumber = 0
 				let confirmed = false
 				try {
-					for await (const event of stream) {
+					for await (const event of transport.messages()) {
 						if (stopping) return "interrupted"
-						if (event.session_id !== id) throw new Error("Claude Code returned a different session ID.")
+						if (!["system", "stream_event", "user", "assistant", "result"].includes(event.type)) continue
+						if (parsed(sessionSchema, event).session_id !== id)
+							throw new Error("Claude Code returned a different session ID.")
 						if (event.type === "system" && event.subtype === "init") {
+							const init = parsed(initEventSchema, event)
 							if (
-								event.cwd !== route.cwd ||
-								event.claude_code_version !== VERSION ||
-								event.permissionMode !== "default" ||
-								event.model !== route.model ||
-								event.apiKeySource !== (route.route === "api-key" ? "ANTHROPIC_API_KEY" : "none")
+								init.cwd !== route.cwd ||
+								init.claude_code_version !== VERSION ||
+								init.permissionMode !== "default" ||
+								init.model !== route.model ||
+								init.apiKeySource !== (route.route === "api-key" ? "ANTHROPIC_API_KEY" : "none")
 							) {
 								throw new Error(
 									"Claude Code returned a different model, workspace, or execution configuration.",
@@ -244,26 +297,36 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 							}
 						} else if (!confirmed) {
 							if (event.type === "result") throw new Error("Claude Code could not start the turn.")
-						} else if (event.type === "stream_event" && !event.parent_tool_use_id) {
-							if (event.event.type === "message_start") partialId = `${id}-${++messageNumber}`
+						} else if (event.type === "stream_event") {
+							const stream = parsed(streamEventSchema, event)
+							if (stream.parent_tool_use_id) continue
+							if (stream.event.type === "message_start") partialId = `${id}-${++messageNumber}`
+							const delta = stream.event.delta
 							if (
-								event.event.type === "content_block_delta" &&
-								event.event.delta.type === "text_delta" &&
+								stream.event.type === "content_block_delta" &&
+								delta?.type === "text_delta" &&
+								delta.text !== undefined &&
 								partialId
 							) {
-								sink.row({ id: partialId, kind: "assistant", text: event.event.delta.text }, true)
+								sink.row({ id: partialId, kind: "assistant", text: delta.text }, true)
 							}
-						} else if (event.type === "user" && Array.isArray(event.message.content)) {
-							for (const block of event.message.content) {
-								if (block.type === "tool_result") commandsInProgress.delete(block.tool_use_id)
+						} else if (event.type === "user") {
+							const { content } = parsed(userEventSchema, event).message
+							if (Array.isArray(content)) {
+								for (const block of content) {
+									if (block.type === "tool_result" && block.tool_use_id)
+										commandsInProgress.delete(block.tool_use_id)
+								}
 							}
-						} else if (event.type === "assistant" && !event.parent_tool_use_id) {
-							if (event.error)
-								throw new Error(`Claude Code reported ${event.error.replaceAll("_", " ")}.`)
+						} else if (event.type === "assistant") {
+							const assistant = parsed(assistantEventSchema, event)
+							if (assistant.parent_tool_use_id) continue
+							if (assistant.error)
+								throw new Error(`Claude Code reported ${assistant.error.replaceAll("_", " ")}.`)
 							const visible: string[] = []
-							for (const block of event.message.content) {
-								if (block.type === "text") visible.push(block.text)
-								if (block.type === "tool_use") {
+							for (const block of assistant.message.content) {
+								if (block.type === "text" && block.text !== undefined) visible.push(block.text)
+								if (block.type === "tool_use" && block.id && block.name) {
 									if (block.name === "Bash") {
 										commandsInProgress.add(block.id)
 										if (
@@ -273,9 +336,7 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 											startedBackgroundCommand = true
 										}
 									}
-									const args = z
-										.object({ command: z.string().optional(), file_path: z.string().optional() })
-										.safeParse(block.input)
+									const args = toolDetailSchema.safeParse(block.input)
 									const detail = args.success ? (args.data.command ?? args.data.file_path) : undefined
 									sink.row({
 										id: block.id,
@@ -285,12 +346,17 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 								}
 							}
 							if (visible.length > 0)
-								sink.row({ id: partialId ?? event.uuid, kind: "assistant", text: visible.join("\n") })
+								sink.row({
+									id: partialId ?? assistant.uuid,
+									kind: "assistant",
+									text: visible.join("\n"),
+								})
 							partialId = undefined
 						} else if (event.type === "result") {
-							sink.usage(event.usage.input_tokens, event.usage.output_tokens)
-							if (event.subtype === "success" && !event.is_error) return "completed"
-							throw new Error(`Claude Agent ended this turn with ${event.subtype.replaceAll("_", " ")}.`)
+							const result = parsed(resultEventSchema, event)
+							if (result.usage) sink.usage(result.usage.input_tokens, result.usage.output_tokens)
+							if (result.subtype === "success" && !result.is_error) return "completed"
+							throw new Error(`Claude Agent ended this turn with ${result.subtype.replaceAll("_", " ")}.`)
 						}
 					}
 				} catch (error) {
@@ -302,7 +368,7 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 			},
 			async stop() {
 				stopping = true
-				await Promise.race([stream.interrupt().catch(() => {}), delay(2000, undefined, { ref: false })])
+				await transport.request({ subtype: "interrupt" }, 2000).catch(() => {})
 				await close()
 			},
 			close,

@@ -14,6 +14,8 @@ export type AgentRoute = {
 export type RuntimeIdentity = {
 	accountScope: string
 	version: string
+	/** Earlier identities of this same runtime whose saved sessions it can resume. */
+	compatibleVersions?: string[]
 	images: boolean
 }
 
@@ -36,4 +38,9 @@ export type NativeRuntime = {
 	) => Promise<"completed" | "interrupted">
 	stop: () => Promise<void>
 	close: () => Promise<void>
+}
+
+/** Whether a runtime with this identity can resume a session saved under the `saved` runtime version. */
+export function canResume(saved: string, identity: RuntimeIdentity): boolean {
+	return saved === identity.version || (identity.compatibleVersions?.includes(saved) ?? false)
 }

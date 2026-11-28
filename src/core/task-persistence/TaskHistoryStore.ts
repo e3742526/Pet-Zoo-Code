@@ -170,7 +170,7 @@ export class TaskHistoryStore {
 	}
 
 	/**
-	 * Flush pending writes, clear watchers, release resources.
+	 * Stop the periodic scan and close the watcher. Writes already in progress settle separately.
 	 */
 	dispose(): void {
 		this.disposed = true

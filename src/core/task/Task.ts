@@ -148,7 +148,8 @@ import { mergeConsecutiveApiMessages } from "./mergeConsecutiveApiMessages"
 import { getMcpToolNameForHistory, normalizeMcpToolUseNames } from "./normalizeMcpToolUseNames"
 import { getContentForProvider, orderToolResultsFirst, prepareApiConversationMessage } from "./apiConversationHistory"
 import { shouldAddUserMessageToHistory } from "./messageCounting"
-import { type TaskExecutionContext } from "./providerHandoff"
+import { canCommitTaskProviderFallback, type TaskExecutionContext } from "./providerHandoff"
+import { isTaskProviderFailure, portableFailoverHistory } from "./taskProviderFailover"
 import { abort, abortReason, initialRunState, type Ask, type RunEvent, type RunState } from "./run-state/runState"
 import { applyRunEvent, type RunRejection } from "./run-state/runStateShadow"
 import {
@@ -253,6 +254,7 @@ interface ApiRequestOptions {
 	requestModelInfo?: ModelInfo
 	/** The configured alternate has one automatic attempt for this turn. */
 	quotaFallback?: boolean
+	allowProviderFallback?: boolean
 }
 
 export interface ToolExecutionContext {
@@ -725,6 +727,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	private readonly initialStatus?: "active" | "delegated" | "completed" | "interrupted"
 	private historyCreated: boolean
 	private fallbackHistoryProfile?: { previous: string | undefined; next: string; generation: number }
+	private taskProviderFallback?: {
+		profile: string
+		notifyOnCompletion: boolean
+		previousMessages: ReadonlySet<string | ApiMessage>
+	}
 	public attemptGeneration: number
 	private pendingAction?: PendingTaskAction
 
@@ -2527,22 +2534,38 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		this.toolRepetitionDetector.updateLimits(this.toolRepetitionSoftLimit, this.consecutiveMistakeLimit)
 	}
 
-	/** Switches this task to the alternate profile that the user selected on its Muse profile. */
-	private async switchToQuotaFallback(failedConfiguration: ProviderSettings): Promise<boolean> {
-		const fallbackId = failedConfiguration.museCodeQuotaFallbackProfileId
+	/** Change the request handler for this task after rechecking ownership and provider policy. */
+	private async switchToProviderFallback(failedConfiguration: ProviderSettings, quota: boolean): Promise<boolean> {
+		const fallbackId = quota
+			? failedConfiguration.museCodeQuotaFallbackProfileId
+			: failedConfiguration.taskFallbackProfileId
 		const provider = this.providerRef.deref()
-		if (!provider || failedConfiguration.apiProvider !== providerIdentifiers.museCode || !fallbackId) return false
+		if (
+			!provider ||
+			!fallbackId ||
+			this.taskProviderFallback ||
+			(quota && failedConfiguration.apiProvider !== providerIdentifiers.museCode)
+		)
+			return false
+		const generation = this.attemptGeneration
 
 		try {
 			const { name, id: _id, ...fallback } = await provider.providerSettingsManager.getProfile({ id: fallbackId })
 			const { organizationAllowList } = await provider.getState({ includeTaskHistory: false })
 			// Respect a cancellation or manual profile change while the saved profile was loading.
 			if (
-				this.abort ||
-				this.abandoned ||
-				this.apiConfiguration !== failedConfiguration ||
+				!canCommitTaskProviderFallback({
+					failedConfiguration,
+					currentConfiguration: this.apiConfiguration,
+					startGeneration: generation,
+					currentGeneration: this.attemptGeneration,
+					inactive: this.abort || this.abandoned,
+					alreadySwitched: !!this.taskProviderFallback,
+				}) ||
+				name === this._taskApiConfigName ||
 				!fallback.apiProvider ||
-				fallback.apiProvider === providerIdentifiers.museCode ||
+				fallback.apiProvider === providerIdentifiers.geminiCli ||
+				(quota && fallback.apiProvider === providerIdentifiers.museCode) ||
 				isRetiredProvider(fallback.apiProvider) ||
 				!ProfileValidator.isProfileAllowed(fallback, organizationAllowList)
 			) {
@@ -2556,12 +2579,33 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				generation: this.attemptGeneration,
 			}
 			this.setTaskApiConfigName(name)
-			void vscode.window.showInformationMessage(t("common:api.quotaFallback", { profile: name }))
+			const notifyOnCompletion = !quota && failedConfiguration.taskFallbackNotification === "onCompletion"
+			this.taskProviderFallback = {
+				profile: name,
+				notifyOnCompletion,
+				previousMessages: new Set(this.apiConversationHistory.map((message) => message.messageId ?? message)),
+			}
+			if (quota) {
+				void vscode.window.showInformationMessage(t("common:api.quotaFallback", { profile: name }))
+			} else if (!notifyOnCompletion) {
+				this.showProviderFallbackNotice("taskFallbackSwitched", name)
+			}
 			return true
 		} catch (error) {
-			console.warn(`[Task#${this.taskId}] Could not switch to the configured quota fallback:`, error)
+			console.warn(`[Task#${this.taskId}] Could not switch to the configured backup profile:`, error)
 			return false
 		}
+	}
+
+	private showProviderFallbackNotice(key: "taskFallbackSwitched" | "taskFallbackCompleted", profile: string): void {
+		void vscode.window.showInformationMessage(t(`common:api.${key}`, { task: this.taskNumber, profile }))
+	}
+
+	public notifyProviderFallbackCompleted(): void {
+		const fallback = this.taskProviderFallback
+		if (!fallback?.notifyOnCompletion) return
+		fallback.notifyOnCompletion = false
+		this.showProviderFallbackNotice("taskFallbackCompleted", fallback.profile)
 	}
 
 	/**
@@ -4277,6 +4321,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				this.cachedStreamingModel = this.api.getModel()
 				const streamModelInfo = this.cachedStreamingModel.info
 				const requestConfiguration = this.apiConfiguration
+				const allowProviderFallback = !!requestConfiguration.taskFallbackProfileId && !this.taskProviderFallback
 
 				// Yields only if the first chunk is successful, otherwise will
 				// allow the user to retry the request (most likely due to rate
@@ -4284,6 +4329,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				const stream = this.attemptApiRequest(currentItem.retryAttempt ?? 0, {
 					skipProviderRateLimit: true,
 					requestModelInfo: streamModelInfo,
+					...(allowProviderFallback && { allowProviderFallback: true }),
 					...(currentItem.quotaFallback ? { quotaFallback: true } : {}),
 				})
 				let assistantMessage = ""
@@ -4291,14 +4337,25 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				let assistantContentFromProvider: ApiStreamAssistantContentChunk | undefined
 				const pendingGroundingSources: GroundingSource[] = []
 				let streamStarted = false
+				let providerReadFailed = false
 				let assistantOutput: "none" | "text" | "other" | "tool" = "none"
 				this.isStreaming = true
 
 				try {
 					const iterator = stream[Symbol.asyncIterator]()
 
-					const nextChunkWithAbort = () =>
-						settleOnAbort(iterator.next(), this.currentRequestAbortController?.signal, "API")
+					const nextChunkWithAbort = async () => {
+						try {
+							return await settleOnAbort(
+								iterator.next(),
+								this.currentRequestAbortController?.signal,
+								"API",
+							)
+						} catch (error) {
+							providerReadFailed = true
+							throw error
+						}
+					}
 
 					let item = await nextChunkWithAbort()
 					streamStarted = !item.done
@@ -4805,6 +4862,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						const cancelReason: ClineApiReqCancelReason = this.abort ? "user_cancelled" : "streaming_failed"
 
 						const quotaExhausted = error instanceof ProviderQuotaExhaustedError
+						const canTryProviderFallback =
+							allowProviderFallback &&
+							providerReadFailed &&
+							assistantOutput === "none" &&
+							isTaskProviderFailure(error)
 						const rawErrorMessage = error.message ?? JSON.stringify(serializeError(error), null, 2)
 						const streamingFailedMessage = this.abort
 							? undefined
@@ -4817,7 +4879,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 							// A cancel can land during abortStream after cancelReason was computed; setAbortReason keeps the first reason.
 							this.setAbortReason("user_cancelled")
 							await this.abortTask()
-						} else if (!streamStarted && !quotaExhausted && !currentItem.quotaFallback) {
+						} else if (
+							!streamStarted &&
+							!quotaExhausted &&
+							!currentItem.quotaFallback &&
+							!canTryProviderFallback
+						) {
 							// The request generator already handles failures before the first chunk.
 							throw error
 						} else {
@@ -4826,14 +4893,18 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 								assistantOutput === "none" ||
 								(assistantOutput === "text" &&
 									requestConfiguration.museCodeQuotaFallbackAfterPartialReply === true)
-							const quotaFallback =
-								quotaExhausted &&
+							const fallbackSwitched =
 								!currentItem.quotaFallback &&
-								canReplayTurn &&
-								(await this.switchToQuotaFallback(requestConfiguration))
+								((quotaExhausted &&
+									canReplayTurn &&
+									(await this.switchToProviderFallback(requestConfiguration, true))) ||
+									(canTryProviderFallback &&
+										(await this.switchToProviderFallback(requestConfiguration, false))))
 							const retryAttempt = currentItem.retryAttempt ?? 0
 							// Ask before replaying a request whose tool calls may have reached the presenter.
 							const retryAutomatically =
+								!fallbackSwitched &&
+								!canTryProviderFallback &&
 								!quotaExhausted &&
 								!currentItem.quotaFallback &&
 								assistantOutput !== "tool" &&
@@ -4854,7 +4925,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 								break
 							}
 
-							if (!retryAutomatically && !quotaFallback) {
+							if (!retryAutomatically && !fallbackSwitched) {
 								const errorMessage = quotaExhausted
 									? `${rawErrorMessage}\n\n${t("common:api.quotaManualRetry")}`
 									: rawErrorMessage
@@ -4870,7 +4941,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 								includeFileDetails: false,
 								retryAttempt: retryAutomatically ? retryAttempt + 1 : 0,
 								reuseUserMessage: true,
-								quotaFallback: currentItem.quotaFallback || quotaFallback,
+								quotaFallback: currentItem.quotaFallback || fallbackSwitched,
 							})
 							continue
 						}
@@ -5985,9 +6056,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		// enabling accurate rewind operations while still sending condensed history to the API.
 		const effectiveHistory = getEffectiveApiHistory(this.apiConversationHistory)
 		const messagesSinceLastSummary = getMessagesSinceLastSummary(effectiveHistory)
+		const compatibleHistory = this.taskProviderFallback
+			? portableFailoverHistory(messagesSinceLastSummary, this.taskProviderFallback.previousMessages)
+			: messagesSinceLastSummary
 		// For API only: merge consecutive user messages (excludes summary messages per
 		// mergeConsecutiveApiMessages implementation) without mutating stored history.
-		const mergedForApi = mergeConsecutiveApiMessages(messagesSinceLastSummary, { roles: ["user"] })
+		const mergedForApi = mergeConsecutiveApiMessages(compatibleHistory, { roles: ["user"] })
 		const messagesWithoutImages = maybeRemoveImageBlocks(mergedForApi, this.api)
 		const cleanConversationHistory = this.buildCleanConversationHistory(
 			normalizeMcpToolUseNames(
@@ -6117,7 +6191,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			this.isWaitingForFirstChunk = false
 		} catch (error) {
 			this.isWaitingForFirstChunk = false
-			if (error instanceof ProviderQuotaExhaustedError || options.quotaFallback) {
+			if (
+				error instanceof ProviderQuotaExhaustedError ||
+				options.quotaFallback ||
+				(options.allowProviderFallback && isTaskProviderFailure(error))
+			) {
 				// Let the request loop rebuild model state or ask after the alternate's one attempt.
 				this.currentRequestAbortController = undefined
 				throw error

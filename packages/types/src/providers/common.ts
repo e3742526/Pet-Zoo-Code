@@ -28,6 +28,8 @@ const nullableOptional = <Schema extends z.ZodTypeAny>(schema: Schema) =>
 	>
 
 export const baseProviderSettingsShape = {
+	taskFallbackProfileId: z.string().min(1).optional(),
+	taskFallbackNotification: z.enum(["onSwitch", "onCompletion"]).optional(),
 	includeMaxTokens: z.boolean().optional(),
 	todoListEnabled: z.boolean().optional(),
 	modelTemperature: z.number().nullish(),

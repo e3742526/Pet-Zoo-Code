@@ -47,6 +47,25 @@ describe("GeminiHandler backend support", () => {
 		expect(promptConfig.tools).toBeUndefined()
 	})
 
+	it.each([
+		["gemini-2.5-pro", "gemini-3.8-flash"],
+		["gemini-2.5-flash", "gemini-3.5-flash-lite"],
+		["gemini-3-pro-preview", "gemini-3.1-pro-preview"],
+	])("uses the replacement for %s without legacy thinking budgets", async (apiModelId, replacement) => {
+		const handler = new GeminiHandler(
+			makeApiHandlerOptions({
+				apiModelId,
+				enableReasoningEffort: true,
+				modelMaxThinkingTokens: 12_345,
+			}),
+		)
+		const stub = vi.fn().mockResolvedValue((async function* () {})())
+		handler["client"].models.generateContentStream = stub
+		await handler.createMessage("System prompt", [{ role: "user", content: "Test Gemini migration" }]).next()
+		expect(stub).toHaveBeenCalledWith(expect.objectContaining({ model: replacement }))
+		expect(stub.mock.calls[0][0].config.thinkingConfig).not.toHaveProperty("thinkingBudget")
+	})
+
 	it("completePrompt should pass abort signal through to client via config.abortSignal", async () => {
 		const options = makeApiHandlerOptions()
 		const handler = new GeminiHandler(options)

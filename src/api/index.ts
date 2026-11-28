@@ -3,8 +3,11 @@ import OpenAI from "openai"
 
 import {
 	isRetiredProvider,
+	getVertexModelId,
+	isVertexModelId,
 	providerIdentifiers,
 	retiredProviderIdentifiers,
+	vertexDefaultModelId,
 	type ProviderSettings,
 	type ModelInfo,
 	type ModelRecord,
@@ -221,10 +224,16 @@ export function buildApiHandler(configuration: ProviderSettings): ApiHandler {
 			return new OpenRouterHandler(options)
 		case providerIdentifiers.bedrock:
 			return new AwsBedrockHandler(options)
-		case providerIdentifiers.vertex:
-			return options.apiModelId?.startsWith("claude")
-				? new AnthropicVertexHandler(options)
-				: new VertexHandler(options)
+		case providerIdentifiers.vertex: {
+			const apiModelId = getVertexModelId(options) ?? vertexDefaultModelId
+			if (!isVertexModelId(apiModelId)) {
+				throw new Error(`Unknown Vertex AI model "${apiModelId}". Select a model in your provider profile.`)
+			}
+			const vertexOptions = { ...options, apiModelId }
+			return apiModelId.startsWith("claude")
+				? new AnthropicVertexHandler(vertexOptions)
+				: new VertexHandler(vertexOptions)
+		}
 		case providerIdentifiers.openai:
 			return new OpenAiHandler(options)
 		case providerIdentifiers.ollama:
@@ -290,7 +299,9 @@ export function buildApiHandler(configuration: ProviderSettings): ApiHandler {
 		case providerIdentifiers.poe:
 			return new PoeHandler(options)
 		case providerIdentifiers.geminiCli:
-		// Intentionally falls through to the Anthropic handler pending a dedicated Gemini CLI handler implementation.
+			throw new Error(
+				"Zoo Code has no Gemini CLI adapter. Select Google Gemini or Google Antigravity in your provider profile.",
+			)
 		default:
 			return new AnthropicHandler(options)
 	}

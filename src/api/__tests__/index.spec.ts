@@ -16,7 +16,9 @@ const { inertClass } = vitest.hoisted(() => ({
 		if (typeof actual !== "function" || !actual.prototype) {
 			return actual
 		}
-		const Inert = class {}
+		const Inert = class {
+			constructor(readonly options: unknown) {}
+		}
 		Object.setPrototypeOf(Inert.prototype, actual.prototype)
 		return Inert
 	},
@@ -96,8 +98,6 @@ const expectedHandlers = {
 	[providerIdentifiers.ollama]: NativeOllamaHandler,
 	[providerIdentifiers.lmstudio]: LmStudioHandler,
 	[providerIdentifiers.gemini]: GeminiHandler,
-	// Gemini CLI currently relies on the factory's default Anthropic handler.
-	[providerIdentifiers.geminiCli]: AnthropicHandler,
 	[providerIdentifiers.openaiCodex]: OpenAiCodexHandler,
 	[providerIdentifiers.openaiNative]: OpenAiNativeHandler,
 	[providerIdentifiers.deepseek]: DeepSeekHandler,
@@ -126,10 +126,16 @@ const expectedHandlers = {
 	[providerIdentifiers.minimax]: MiniMaxHandler,
 	[providerIdentifiers.baseten]: BasetenHandler,
 	[providerIdentifiers.poe]: PoeHandler,
-} satisfies Record<Exclude<ProviderName, typeof providerIdentifiers.vertex>, HandlerConstructor>
+} satisfies Record<
+	Exclude<ProviderName, typeof providerIdentifiers.vertex | typeof providerIdentifiers.geminiCli>,
+	HandlerConstructor
+>
 
 const expectedHandlerEntries = Object.entries(expectedHandlers) as Array<
-	[Exclude<ProviderName, typeof providerIdentifiers.vertex>, HandlerConstructor]
+	[
+		Exclude<ProviderName, typeof providerIdentifiers.vertex | typeof providerIdentifiers.geminiCli>,
+		HandlerConstructor,
+	]
 >
 
 describe("disposeApiHandler", () => {
@@ -163,16 +169,32 @@ describe("buildApiHandler", () => {
 	})
 
 	it.each([
-		["an unspecified model", undefined, VertexHandler],
-		["non-Claude models", "non-claude-test-model", VertexHandler],
-		["Claude models", "claude-test-model", AnthropicVertexHandler],
-	] as const)("returns the expected Vertex handler for %s", (_description, apiModelId, Handler) => {
+		[undefined, AnthropicVertexHandler, "claude-sonnet-4-6"],
+		["", AnthropicVertexHandler, "claude-sonnet-4-6"],
+		["claude-sonnet-4-5@20250929", AnthropicVertexHandler, "claude-sonnet-4-6"],
+		["claude-sonnet-5-5", AnthropicVertexHandler, "claude-sonnet-5-5"],
+		["gemini-3.8-flash", VertexHandler, "gemini-3.8-flash"],
+		["gemini-2.5-pro", VertexHandler, "gemini-3.8-flash"],
+	] as const)("routes Vertex model %s and resolves its request model", (apiModelId, Handler, expectedModel) => {
 		const handler = buildApiHandler({
 			apiProvider: providerIdentifiers.vertex,
 			apiModelId,
 		})
 
 		expect(handler).toBeInstanceOf(Handler)
+		expect(handler.getModel().id).toBe(expectedModel)
+	})
+
+	it.each(["gemini-unlisted", "claude-unlisted", "__proto__"])("rejects unknown Vertex model %s", (apiModelId) => {
+		expect(() => buildApiHandler({ apiProvider: providerIdentifiers.vertex, apiModelId })).toThrow(
+			"Unknown Vertex AI model",
+		)
+	})
+
+	it.each([undefined, "gemini-3.8-flash"])("rejects a Gemini CLI profile with model %s", (apiModelId) => {
+		expect(() => buildApiHandler({ apiProvider: providerIdentifiers.geminiCli, apiModelId })).toThrow(
+			"Zoo Code has no Gemini CLI adapter",
+		)
 	})
 
 	it("preserves the dedicated removal error for the retired Roo provider", () => {

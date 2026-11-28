@@ -23,7 +23,7 @@ import {
 	openRouterDefaultModelId,
 	vscodeLlmDefaultModelId,
 } from "../providers/index.js"
-import { getProviderDefaultModelId } from "../provider-settings.js"
+import { getModelId, getProviderDefaultModelId, providerSettingsSchema } from "../provider-settings.js"
 
 const zaiApiLineCases = [
 	["china_coding", "china"],
@@ -92,10 +92,51 @@ describe("getProviderDefaultModelId", () => {
 		},
 	)
 
-	it.each([providerIdentifiers.anthropic, providerIdentifiers.geminiCli, providerIdentifiers.fakeAi])(
-		"preserves the Anthropic fallback for %s",
-		(provider) => {
-			expect(getProviderDefaultModelId(provider, {})).toBe(anthropicDefaultModelId)
-		},
-	)
+	it.each([
+		[providerIdentifiers.anthropic, "claude-sonnet-5-5"],
+		[providerIdentifiers.vertex, "claude-sonnet-4-6"],
+		[providerIdentifiers.geminiCli, ""],
+		[providerIdentifiers.fakeAi, anthropicDefaultModelId],
+	])("returns the intended default for %s", (provider, modelId) => {
+		expect(getProviderDefaultModelId(provider, {})).toBe(modelId)
+	})
+})
+
+describe("legacy model selections", () => {
+	it.each([
+		[
+			{
+				apiProvider: providerIdentifiers.anthropic,
+				apiModelId: "claude-sonnet-4-5-20250929",
+				anthropicBaseUrl: "https://api.anthropic.com/",
+			},
+			"claude-sonnet-5-5",
+		],
+		[
+			{
+				apiProvider: providerIdentifiers.anthropic,
+				apiModelId: "claude-sonnet-4-5",
+				anthropicBaseUrl: "https://proxy.example.com",
+			},
+			"claude-sonnet-4-5",
+		],
+		[{ apiProvider: providerIdentifiers.vertex, apiModelId: "claude-sonnet-4-5@20250929" }, "claude-sonnet-4-6"],
+		[{ apiProvider: providerIdentifiers.vertex, apiModelId: "gemini-2.5-flash" }, "gemini-3.8-flash"],
+		[{ apiProvider: providerIdentifiers.gemini, apiModelId: "gemini-2.5-flash" }, "gemini-3.5-flash-lite"],
+		[
+			{
+				apiProvider: providerIdentifiers.gemini,
+				apiModelId: "gemini-2.5-flash",
+				googleGeminiBaseUrl: "https://proxy.example.com",
+			},
+			"gemini-2.5-flash",
+		],
+		[
+			{ apiProvider: providerIdentifiers.openrouter, openRouterModelId: "anthropic/claude-sonnet-4.5" },
+			"anthropic/claude-sonnet-4.5",
+		],
+	])("resolves an existing profile %j to %s", (profile, expectedModel) => {
+		const parsed = providerSettingsSchema.parse(profile)
+		expect(getModelId(parsed)).toBe(expectedModel)
+	})
 })

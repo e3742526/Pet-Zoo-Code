@@ -1304,6 +1304,7 @@ describe("AnthropicHandler", () => {
 			const sonnetHandler = new AnthropicHandler({
 				apiKey: "test-api-key",
 				apiModelId: "claude-sonnet-4-5",
+				anthropicBaseUrl: "https://proxy.example.com",
 			})
 
 			mockCreate.mockImplementationOnce(async () =>
@@ -1536,10 +1537,11 @@ describe("AnthropicHandler", () => {
 			expect(result.temperature).toBe(0)
 		})
 
-		it("should handle Claude 4.5 Sonnet model correctly", () => {
+		it("preserves Claude Sonnet 4.5 on a custom gateway", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
 				apiModelId: "claude-sonnet-4-5",
+				anthropicBaseUrl: "https://proxy.example.com",
 			})
 			const model = handler.getModel()
 			expect(model.id).toBe("claude-sonnet-4-5")
@@ -1731,10 +1733,11 @@ describe("AnthropicHandler", () => {
 			expect(model.reasoningBudget).toBeUndefined()
 		})
 
-		it("should enable 1M context for Claude 4.5 Sonnet when beta flag is set", () => {
+		it("enables 1M context for Claude Sonnet 4.5 on a custom gateway when the beta flag is set", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
 				apiModelId: "claude-sonnet-4-5",
+				anthropicBaseUrl: "https://proxy.example.com",
 				anthropicBeta1MContext: true,
 			})
 			const model = handler.getModel()
@@ -1761,7 +1764,7 @@ describe("AnthropicHandler", () => {
 			// 1M-context 1h write billed 6.0 instead of the tier's 12.0 (50% under).
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
-				apiModelId: "claude-sonnet-4-5",
+				apiModelId: "claude-sonnet-4-6",
 				anthropicBeta1MContext: true,
 			})
 			const model = handler.getModel()
@@ -1774,7 +1777,7 @@ describe("AnthropicHandler", () => {
 		it("bills a 1M-context 1h cache write at the tier rate, not the 200K rate", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
-				apiModelId: "claude-sonnet-4-5",
+				apiModelId: "claude-sonnet-4-6",
 				anthropicBeta1MContext: true,
 			})
 			const model = handler.getModel()
@@ -1807,7 +1810,7 @@ describe("AnthropicHandler", () => {
 			expect(model.info.contextWindow).toBe(1000000)
 		})
 
-		it("should fall back to anthropicDefaultModelId's info when a custom model ID matches no known family", () => {
+		it("keeps legacy request defaults when a custom model ID matches no known family", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
 				apiModelId: "totally-unknown-custom-model",
@@ -1819,6 +1822,31 @@ describe("AnthropicHandler", () => {
 			expect(model.info.supportsReasoningBinary).toBeUndefined()
 		})
 	})
+
+	it.each([undefined, "claude-sonnet-4-5", "claude-sonnet-4-5-20250929"])(
+		"uses a Sonnet 5.5 request for direct model %s",
+		async (apiModelId) => {
+			const handler = new AnthropicHandler({ apiKey: "test-api-key", apiModelId, modelTemperature: 0.2 })
+			const messages = [{ role: "user" as const, content: "Test Sonnet migration" }]
+			await collectStream(
+				handler.createMessage(
+					"System prompt",
+					messages,
+					makeCreateMessageMetadata({ tool_choice: "required" }),
+				),
+			)
+
+			expect(mockCreate).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					model: "claude-sonnet-5-5",
+					temperature: undefined,
+					thinking: { type: "between_tools" },
+					tool_choice: { type: "auto", disable_parallel_tool_use: false },
+				}),
+				expect.any(Object),
+			)
+		},
+	)
 
 	describe("reasoning block filtering", () => {
 		const systemPrompt = "You are a helpful assistant."

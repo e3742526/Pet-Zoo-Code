@@ -15,9 +15,10 @@ not apply to the fork where it differs from this section.
 - **Accounts and cloud services**: Dory Code removes Zoo Code sign-in, billing,
   Zoo Gateway, and Roo Cloud. A saved Zoo Gateway profile cannot send requests.
 - **Model providers**: Your task prompts, files, and command output go to the
-  provider that your task uses. If Muse Code reaches its quota and you configured
-  a fallback profile, the fallback provider can receive the conversation history
-  for the retry. Each provider's privacy policy applies.
+  provider that your task uses. If you configure a backup profile, the backup
+  provider can receive the conversation history when the task switches to it.
+  This also applies to the Muse Code quota fallback. Each provider's privacy
+  policy applies.
 - **Commit messages**: Dory Code can send part or all of the staged diff to a
   provider to draft a message. It masks common secret formats before it sends a
   diff. Review the staged changes for other secrets before you draft.

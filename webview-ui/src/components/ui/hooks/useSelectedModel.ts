@@ -44,6 +44,9 @@ import {
 	isDynamicProvider,
 	isRetiredProvider,
 	getProviderDefaultModelId,
+	getAnthropicModelId,
+	getGeminiModelId,
+	getVertexModelId,
 	providerIdentifiers,
 	githubCopilotLanguageModel,
 	vscodeLlmBaselineModelInfo,
@@ -356,7 +359,7 @@ function getSelectedModel({
 			return { id, info: baseInfo }
 		}
 		case providerIdentifiers.vertex: {
-			const id = apiConfiguration.apiModelId ?? defaultModelId
+			const id = getVertexModelId(apiConfiguration) ?? defaultModelId
 			const baseInfo = vertexModels[id as keyof typeof vertexModels]
 
 			// Apply 1M context for supported Claude 4 models when enabled
@@ -379,7 +382,7 @@ function getSelectedModel({
 			return { id, info: baseInfo }
 		}
 		case providerIdentifiers.gemini: {
-			const id = apiConfiguration.apiModelId ?? defaultModelId
+			const id = getGeminiModelId(apiConfiguration) ?? defaultModelId
 			const info = geminiModels[id as keyof typeof geminiModels]
 			return { id, info }
 		}
@@ -612,10 +615,14 @@ function getSelectedModel({
 			const info = routerModels[providerIdentifiers.nanogpt]?.[id] ?? nanoGptDefaultModelInfo
 			return { id, info }
 		}
-		case providerIdentifiers.anthropic:
 		case providerIdentifiers.geminiCli:
+			return { id: apiConfiguration.apiModelId ?? defaultModelId, info: undefined }
+		case providerIdentifiers.anthropic:
 		case providerIdentifiers.fakeAi: {
-			const id = apiConfiguration.apiModelId ?? defaultModelId
+			const id =
+				(provider === providerIdentifiers.anthropic
+					? getAnthropicModelId(apiConfiguration)
+					: apiConfiguration.apiModelId) ?? defaultModelId
 			const baseInfo = anthropicModels[id as keyof typeof anthropicModels]
 
 			// Apply 1M context beta tier pricing for supported Claude 4 models

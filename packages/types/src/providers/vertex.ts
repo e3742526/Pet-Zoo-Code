@@ -2,17 +2,13 @@ import { z } from "zod"
 
 import { type ModelInfo } from "../model.js"
 import { providerIdentifiers } from "../provider-identifiers.js"
-import {
-	API_MODEL_ID_FIELD,
-	apiModelIdProviderModelShape,
-	createModelIdAccessor,
-	createProviderDefinition,
-} from "./common.js"
+import { API_MODEL_ID_FIELD, apiModelIdProviderModelShape, createProviderDefinition } from "./common.js"
 
 // https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/use-claude
 export type VertexModelId = keyof typeof vertexModels
 
-export const vertexDefaultModelId: VertexModelId = "claude-sonnet-4-5@20250929"
+// Sonnet 4.6 supports the same Vertex regions as Sonnet 4.5.
+export const vertexDefaultModelId: VertexModelId = "claude-sonnet-4-6"
 
 export const vertexModels = {
 	// Use thinking levels. Google does not support budgets or custom temperature for these models.
@@ -272,6 +268,7 @@ export const vertexModels = {
 		outputPrice: 0.6,
 	},
 	"gemini-2.5-flash": {
+		deprecated: true,
 		releaseDate: "2025-06-17",
 		maxTokens: 64_000,
 		contextWindow: 1_048_576,
@@ -341,6 +338,7 @@ export const vertexModels = {
 		supportsReasoningBudget: true,
 	},
 	"gemini-2.5-pro": {
+		deprecated: true,
 		releaseDate: "2025-06-17",
 		maxTokens: 64_000,
 		contextWindow: 1_048_576,
@@ -460,6 +458,7 @@ export const vertexModels = {
 		],
 	},
 	"claude-sonnet-4-5@20250929": {
+		deprecated: true,
 		releaseDate: "2025-09-29",
 		maxTokens: 8192,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
@@ -896,6 +895,21 @@ export const vertexModels = {
 	},
 } as const satisfies Record<string, ModelInfo>
 
+const vertexModelReplacements = new Map<string, VertexModelId>([
+	["claude-sonnet-4-5@20250929", vertexDefaultModelId],
+	["claude-sonnet-4-5", vertexDefaultModelId],
+	["gemini-2.5-pro", "gemini-3.8-flash"],
+	["gemini-2.5-flash", "gemini-3.8-flash"],
+])
+
+export function getVertexModelId({ apiModelId }: { apiModelId?: string }) {
+	return apiModelId ? (vertexModelReplacements.get(apiModelId) ?? apiModelId) : undefined
+}
+
+export function isVertexModelId(id: string): id is VertexModelId {
+	return Object.hasOwn(vertexModels, id)
+}
+
 // Vertex AI models that support 1M context window beta
 // Uses the same beta header 'context-1m-2025-08-07' as Anthropic and Bedrock
 export const VERTEX_1M_CONTEXT_MODEL_IDS = [
@@ -948,7 +962,7 @@ export const VERTEX_REGIONS = [
 export const vertexProviderDefinition = createProviderDefinition({
 	apiProvider: providerIdentifiers.vertex,
 	modelIdKey: API_MODEL_ID_FIELD,
-	getModelId: createModelIdAccessor(API_MODEL_ID_FIELD),
+	getModelId: getVertexModelId,
 	getDefaultModelId: () => vertexDefaultModelId,
 	schema: {
 		...apiModelIdProviderModelShape,

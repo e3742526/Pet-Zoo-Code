@@ -824,6 +824,72 @@ describe("Cline", () => {
 		const quotaError = () => new ProviderQuotaExhaustedError("Subscription quota exhausted")
 
 		it.each([
+			{ status: 503, output: "none", timing: "onSwitch", switches: true },
+			{ status: 404, output: "none", timing: "onCompletion", switches: true },
+			{ status: 429, output: "usage", timing: "onSwitch", switches: true },
+			{ status: 503, output: "tool", timing: "onSwitch", switches: false },
+			{ status: 400, output: "usage", timing: "onSwitch", switches: false },
+		] as const)(
+			"handles backup routing for $status with $output output",
+			async ({ status, output, timing, switches }) => {
+				vi.mocked(vscode.window.showInformationMessage).mockClear()
+				const task = createStreamingTask(false, {
+					...mockApiConfig,
+					taskFallbackProfileId: "backup-id",
+					taskFallbackNotification: timing,
+				})
+				const getProfile = vi.spyOn(mockProvider.providerSettingsManager, "getProfile").mockResolvedValue({
+					...mockApiConfig,
+					id: "backup-id",
+					name: "Backup",
+					taskFallbackProfileId: "third-id",
+				})
+				const ask = vi.spyOn(task, "ask").mockResolvedValue({ response: "noButtonClicked" })
+				const activateProfile = vi.spyOn(mockProvider, "activateProviderProfile")
+				const primary = vi.spyOn(task.api, "createMessage").mockImplementation(async function* () {
+					if (output === "tool")
+						yield { type: "tool_call", id: "call_test", name: "read_file", arguments: "{}" }
+					if (output === "usage") yield { type: "usage", inputTokens: 10, outputTokens: 0 }
+					throw Object.assign(new Error("Provider request failed"), { status })
+				})
+				const backup = vi.fn<typeof task.api.createMessage>(async function* () {
+					yield* []
+					throw Object.assign(new Error("Backup unavailable"), { status: 503 })
+				})
+				const update = task.updateApiConfiguration.bind(task)
+				vi.spyOn(task, "updateApiConfiguration").mockImplementation((configuration) => {
+					update(configuration)
+					vi.spyOn(task.api, "createMessage").mockImplementation(backup)
+				})
+
+				await task.recursivelyMakeClineRequests([{ type: "text", text: "test request" }])
+				expect(primary).toHaveBeenCalledOnce()
+				expect(activateProfile).not.toHaveBeenCalled()
+				expect(getProfile).toHaveBeenCalledTimes(switches ? 1 : 0)
+				expect(backup).toHaveBeenCalledTimes(switches ? 1 : 0)
+				if (switches) {
+					expect(getProfile).toHaveBeenCalledWith({ id: "backup-id" })
+					expect(backup.mock.calls[0]?.[1]).toEqual(primary.mock.calls[0]?.[1])
+					expect(task.taskApiConfigName).toBe("Backup")
+					expect(ask).toHaveBeenCalledExactlyOnceWith("api_req_failed", "Backup unavailable")
+					expect(task.apiConversationHistory.filter(({ role }) => role === "user")).toHaveLength(1)
+					if (timing === "onCompletion") {
+						expect(vscode.window.showInformationMessage).not.toHaveBeenCalled()
+						task.notifyProviderFallbackCompleted()
+						task.notifyProviderFallbackCompleted()
+						expect(vscode.window.showInformationMessage).toHaveBeenCalledExactlyOnceWith(
+							"common:api.taskFallbackCompleted",
+						)
+					} else {
+						expect(vscode.window.showInformationMessage).toHaveBeenCalledExactlyOnceWith(
+							"common:api.taskFallbackSwitched",
+						)
+					}
+				}
+			},
+		)
+
+		it.each([
 			{ case: "no fallback", fallbackId: undefined, output: undefined, afterPartial: true },
 			{ case: "partial output", fallbackId: "alternate-id", output: "text", afterPartial: false },
 			{ case: "a tool already sent to Dory", fallbackId: "alternate-id", output: "tool", afterPartial: true },

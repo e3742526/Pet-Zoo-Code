@@ -69,6 +69,7 @@ describe("attemptCompletionTool", () => {
 			say: vi.fn().mockResolvedValue(undefined),
 			ask: vi.fn().mockResolvedValue({ response: "yesButtonClicked", text: "", images: [] }),
 			emitFinalTokenUsageUpdate: vi.fn(),
+			notifyProviderFallbackCompleted: vi.fn(),
 			emit: vi.fn(),
 			getTokenUsage: vi.fn().mockReturnValue({}),
 			toolUsage: {},
@@ -1266,6 +1267,7 @@ describe("attemptCompletionTool telemetry invariants", () => {
 			say: vi.fn().mockResolvedValue(undefined),
 			ask: vi.fn().mockResolvedValue({ response: "yesButtonClicked", text: "", images: [] }),
 			emitFinalTokenUsageUpdate: vi.fn(),
+			notifyProviderFallbackCompleted: vi.fn(),
 			emit: vi.fn(),
 			getTokenUsage: vi.fn().mockReturnValue({}),
 			toolUsage: {},
@@ -1379,6 +1381,7 @@ describe("attemptCompletionTool telemetry invariants", () => {
 
 		expect(task.flushTelemetryInstallment).toHaveBeenCalledTimes(1)
 		expect(task.flushTelemetryInstallment).toHaveBeenCalledWith("attempt_completion")
+		expect(task.notifyProviderFallbackCompleted).toHaveBeenCalledOnce()
 		expect(task.emit).toHaveBeenCalledWith(
 			RooCodeEventName.TaskCompleted,
 			"task_1",

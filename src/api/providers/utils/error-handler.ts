@@ -105,7 +105,7 @@ export function handleProviderError(
 			const finalMessage = options?.messageTransformer
 				? options.messageTransformer(msg)
 				: `${providerName} ${messagePrefix} error: ${msg}`
-			wrapped = new Error(finalMessage)
+			wrapped = new Error(finalMessage, { cause: error })
 		}
 
 		// Preserve HTTP status and structured details for retry/backoff + UI

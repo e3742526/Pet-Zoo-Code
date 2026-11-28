@@ -4525,6 +4525,21 @@ describe("ClineProvider", () => {
 		expect(posted.apiConfiguration.includeMaxTokens).toBe(value)
 	})
 
+	it.each([undefined, "onSwitch", "onCompletion"] as const)(
+		"posts the saved task fallback timing %s",
+		async (notification) => {
+			await provider.resolveWebviewView(mockWebviewView)
+			await provider.upsertProviderProfile("primary-profile", {
+				apiProvider: providerIdentifiers.anthropic,
+				apiKey: "test-key",
+				...(notification && { taskFallbackProfileId: "backup-id", taskFallbackNotification: notification }),
+			})
+			const posted = await provider.getStateToPostToWebview()
+			expect(posted.apiConfiguration.taskFallbackProfileId).toBe(notification ? "backup-id" : undefined)
+			expect(posted.apiConfiguration.taskFallbackNotification).toBe(notification)
+		},
+	)
+
 	describe("prompt cache TTL round trip", () => {
 		// The provider-settings route: the knob rides `apiConfiguration`, so the
 		// round trip is the profile write plus the state post, with no dedicated

@@ -12,6 +12,49 @@ import SettingsView from "../SettingsView"
 
 vi.mock("@src/utils/vscode", () => ({ vscode: { postMessage: vi.fn() } }))
 
+it.each([
+	{ saved: undefined, next: "backup-id" },
+	{ saved: "backup-id", next: "" },
+])("saves task backup profile changes from $saved to $next", ({ saved, next }) => {
+	vi.clearAllMocks()
+	renderWithExtensionState(<SettingsView onDone={vi.fn()} targetSection="providers" />, {
+		state: {
+			currentApiConfigName: "Primary",
+			apiConfiguration: { apiProvider: providerIdentifiers.anthropic, taskFallbackProfileId: saved },
+			listApiConfigMeta: [
+				{ id: "primary-id", name: "Primary", apiProvider: providerIdentifiers.anthropic },
+				{
+					id: "backup-id",
+					name: "Backup",
+					apiProvider: providerIdentifiers.openrouter,
+					modelId: "claude-sonnet-5.5",
+				},
+			],
+		},
+	})
+	const select = screen.getByRole("combobox", { name: "settings:providers.taskFallback.label" })
+	expect(select).toHaveValue(saved ?? "")
+	expect(within(select).queryByRole("option", { name: /^Primary/ })).not.toBeInTheDocument()
+	fireEvent.change(select, { target: { value: next } })
+	if (next) {
+		const notification = screen.getByRole("combobox", { name: "settings:providers.taskFallback.notification" })
+		expect(notification).toHaveValue("onSwitch")
+		fireEvent.change(notification, { target: { value: "onCompletion" } })
+	}
+	const messages = vi.mocked(vscode.postMessage).mock.calls
+	expect(messages.some(([message]) => message.type === "upsertApiConfiguration")).toBe(false)
+	fireEvent.click(screen.getByTestId("save-button"))
+	expect(messages.find(([message]) => message.type === "upsertApiConfiguration")?.[0]).toMatchObject({
+		text: "Primary",
+		requestId: expect.any(String),
+		values: { expectedProfileId: "primary-id" },
+		apiConfiguration: {
+			taskFallbackProfileId: next || undefined,
+			...(next && { taskFallbackNotification: "onCompletion" }),
+		},
+	})
+})
+
 describe("Muse quota fallback", () => {
 	function renderMuseSettings(apiConfiguration: ProviderSettings) {
 		vi.clearAllMocks()

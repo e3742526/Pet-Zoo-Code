@@ -8,6 +8,7 @@ import {
 	type AnthropicModelId,
 	anthropicDefaultModelId,
 	anthropicModels,
+	getAnthropicModelId,
 	ANTHROPIC_DEFAULT_MAX_TOKENS,
 	ApiProviderError,
 } from "@roo-code/types"
@@ -39,6 +40,9 @@ const ANTHROPIC_MODEL_IDS_SORTED_LOWER = (Object.keys(anthropicModels) as Anthro
 const ANTHROPIC_MODEL_ID_LOWER_TO_ORIGINAL = Object.fromEntries(
 	(Object.keys(anthropicModels) as AnthropicModelId[]).map((id) => [id.toLowerCase(), id]),
 )
+
+// Keep the existing request defaults for custom model IDs with no known family.
+const { deprecated: _legacyModelDeprecation, ...unknownAnthropicModelInfo } = anthropicModels["claude-sonnet-4-5"]
 
 export class AnthropicHandler extends BaseProvider implements SingleCompletionHandler {
 	private options: ApiHandlerOptions
@@ -101,6 +105,7 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		const convertedToolChoice = convertOpenAIToolChoiceToAnthropic(
 			metadata?.tool_choice,
 			metadata?.parallelToolCalls,
+			modelId,
 		)
 		let toolChoice = convertedToolChoice
 		if (modelId === "claude-fable-5-1") {
@@ -417,7 +422,7 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		const matchedLower = ANTHROPIC_MODEL_IDS_SORTED_LOWER.find((knownId) => lowerModelId.includes(knownId))
 
 		if (!matchedLower) {
-			return anthropicModels[anthropicDefaultModelId]
+			return unknownAnthropicModelInfo
 		}
 
 		const originalId = ANTHROPIC_MODEL_ID_LOWER_TO_ORIGINAL[matchedLower]
@@ -425,8 +430,8 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 	}
 
 	getModel() {
-		const modelId = this.options.apiModelId
-		const isKnownModel = modelId !== undefined && modelId in anthropicModels
+		const modelId = getAnthropicModelId(this.options)
+		const isKnownModel = modelId !== undefined && Object.hasOwn(anthropicModels, modelId)
 
 		// Always honor a user-configured apiModelId, even if it's not a known model.
 		const id = isKnownModel ? (modelId as AnthropicModelId) : (modelId ?? anthropicDefaultModelId)

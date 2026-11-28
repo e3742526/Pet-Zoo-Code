@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 
 import type { HistoryItem, ProviderSettings } from "@roo-code/types"
 
-import { selectHandoffExecutionContext } from "../src/core/task/providerHandoff"
+import { canCommitTaskProviderFallback, selectHandoffExecutionContext } from "../src/core/task/providerHandoff"
 import { completeDelegatedChild, delegateTaskToChild } from "../src/core/task-persistence/taskLifecycle"
 
 const PROVIDERS = ["a", "b"] as const
@@ -160,6 +160,24 @@ assert.equal(
 )
 
 const fixed = explore(FIXED_POLICY, false)
+const fallbackCommit = {
+	failedConfiguration: parentConfiguration,
+	currentConfiguration: parentConfiguration,
+	startGeneration: 0,
+	currentGeneration: 0,
+	inactive: false,
+	alreadySwitched: false,
+}
+assert.equal(canCommitTaskProviderFallback(fallbackCommit), true, "same live attempt accepts the backup")
+for (const change of [
+	{ currentConfiguration: savedConfiguration },
+	{ currentGeneration: 1 },
+	{ inactive: true },
+	{ alreadySwitched: true },
+]) {
+	assert.equal(canCommitTaskProviderFallback({ ...fallbackCommit, ...change }), false, "stale fallback cannot commit")
+}
+console.log("Task backup profile guard passed: one live commit and four rejected stale or duplicate lookups")
 const counterexamples = LEGACY_POLICIES.map((policy) => {
 	const result = explore(policy, true)
 	assert.equal(result.violation, policy.expectedViolation, `${policy.name}: unexpected violation`)

@@ -776,6 +776,15 @@
 			"step3": "3. OAuth credentials will be stored automatically",
 			"setupInstructions": "Setup Instructions"
 		},
+		"taskFallback": {
+			"label": "Task backup profile",
+			"off": "Off",
+			"unavailable": "Unavailable profile",
+			"description": "If a provider or model fails before replying, a Dory task can continue with this profile. The backup provider receives the conversation and can charge for requests.",
+			"notification": "Notify me about a switch",
+			"onSwitch": "When the task switches",
+			"onCompletion": "When the task completes"
+		},
 		"cliSubscription": {
 			"executablePathLabel": "CLI executable path",
 			"executablePathDescription": "Leave empty to look for \"{{defaultExecutable}}\" in PATH and in common install folders.",

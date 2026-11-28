@@ -229,6 +229,7 @@ describe("Nested delegation resume (A → B → C)", () => {
 			userMessageContent: [],
 			consecutiveMistakeCount: 0,
 			emitFinalTokenUsageUpdate: vi.fn(),
+			notifyProviderFallbackCompleted: vi.fn<Task["notifyProviderFallbackCompleted"]>(),
 			flushTelemetryInstallment: vi.fn(),
 			waitForCurrentAssistantMessagePersistence: vi.fn().mockResolvedValue(true),
 		} as unknown as Task
@@ -256,6 +257,7 @@ describe("Nested delegation resume (A → B → C)", () => {
 			// The callbacks double omits toolCallId because this path does not read it.
 		} as unknown as AttemptCompletionCallbacks)
 		await vi.waitFor(() => expect(currentTask?.resumeAfterDelegation).toHaveBeenCalledTimes(1))
+		expect(clineC.notifyProviderFallbackCompleted).toHaveBeenCalledOnce()
 
 		// After C completes, B must be current
 		expect(currentActiveId).toBe("B")
@@ -280,6 +282,7 @@ describe("Nested delegation resume (A → B → C)", () => {
 			userMessageContent: [],
 			consecutiveMistakeCount: 0,
 			emitFinalTokenUsageUpdate: vi.fn(),
+			notifyProviderFallbackCompleted: vi.fn<Task["notifyProviderFallbackCompleted"]>(),
 			flushTelemetryInstallment: vi.fn(),
 			waitForCurrentAssistantMessagePersistence: vi.fn().mockResolvedValue(true),
 		} as unknown as Task
@@ -301,6 +304,7 @@ describe("Nested delegation resume (A → B → C)", () => {
 			// The callbacks double omits toolCallId because this path does not read it.
 		} as unknown as AttemptCompletionCallbacks)
 		await vi.waitFor(() => expect(currentTask?.resumeAfterDelegation).toHaveBeenCalledTimes(1))
+		expect(clineB.notifyProviderFallbackCompleted).toHaveBeenCalledOnce()
 
 		// After B completes, A should become current
 		// Note: delegation resume may fall back to a non-tool_result user message when the parent history

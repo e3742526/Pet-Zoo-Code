@@ -1,115 +1,201 @@
-import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk/core"
-import { describe, expect, it, vi } from "vitest"
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { openClaude } from "../claude"
+import { claudeArguments, openClaude } from "../claude"
+import { canResume, type NativeOutput } from "../runtime"
 
-const { query } = vi.hoisted(() => ({ query: vi.fn() }))
-vi.mock("@anthropic-ai/claude-agent-sdk/core", () => ({ query }))
-vi.mock("../process", async (original) => ({
-	...(await original<typeof import("../process")>()),
-	installedRuntime: async () => "/local/claude",
-	runtimeStatus: async () => ({
-		loggedIn: true,
-		authMethod: "claude.ai",
-		apiProvider: "firstParty",
-		email: "test@example.invalid",
-		orgId: "org",
-	}),
-}))
+// A stand-in for the Claude Code 2.1.284 executable. It speaks the stream-json control protocol and
+// logs its arguments and every input line to claude-log.jsonl in its working directory.
+const fake = String.raw`
+const fs = require("node:fs")
+const readline = require("node:readline")
+const args = process.argv.slice(2)
+if (args.includes("--version")) {
+	process.stdout.write("2.1.284 (Claude Code)\n")
+	return
+}
+if (args[0] === "auth") {
+	process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty",
+		email: "test@example.invalid", orgId: "org" }))
+	return
+}
+const option = (name) => args.find((arg) => arg.startsWith(name + "="))?.slice(name.length + 1)
+const sessionId = option("--session-id") ?? option("--resume")
+const read = (name) => (fs.existsSync(name) ? fs.readFileSync(name, "utf8").trim() : "")
+const scenario = read("scenario")
+const log = (entry) => fs.appendFileSync("claude-log.jsonl", JSON.stringify(entry) + "\n")
+const send = (message) => process.stdout.write(JSON.stringify({ session_id: sessionId, ...message }) + "\n")
+log({ args })
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+	const message = JSON.parse(line)
+	log(message)
+	if (message.type === "control_request" && message.request.subtype === "initialize") {
+		const account = read("account.json")
+		send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: {
+			account: account ? JSON.parse(account) : { email: "test@example.invalid", apiProvider: "firstParty" },
+			models: [{ value: "sonnet", resolvedModel: "claude-sonnet-5" }],
+		} } })
+	} else if (message.type === "control_request" && message.request.subtype === "interrupt") {
+		send({ type: "control_response", response: { subtype: "success", request_id: message.request_id } })
+	} else if (message.type === "user") {
+		send({ type: "keep_alive" })
+		send({ type: "system", subtype: "init", cwd: process.cwd(), claude_code_version: "2.1.284",
+			model: "claude-sonnet-5", permissionMode: "default", apiKeySource: "none" })
+		if (scenario === "hang") return
+		if (scenario === "garbage") return process.stdout.write("not json\n")
+		send({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } })
+		send({ type: "stream_event", parent_tool_use_id: null,
+			event: { type: "content_block_delta", delta: { type: "text_delta", text: "Checking" } } })
+		send({ type: "assistant", uuid: "a1", parent_tool_use_id: null, message: { content: [
+			{ type: "text", text: "Checking" },
+			{ type: "tool_use", id: "tool1", name: "Bash", input: { command: "echo native" } },
+		] } })
+		send({ type: "control_request", request_id: "permission-1", request: {
+			subtype: "can_use_tool", tool_name: "Bash", input: { command: "echo native" }, tool_use_id: "tool1" } })
+	} else if (message.type === "control_response" && message.response.request_id === "permission-1") {
+		send({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tool1" }] } })
+		send({ type: "assistant", uuid: "a2", parent_tool_use_id: null, message: { content: [
+			{ type: "text", text: "Checked the file." },
+			{ type: "thinking", thinking: "private" },
+		] } })
+		send({ type: "result", subtype: "success", is_error: false, usage: { input_tokens: 23, output_tokens: 8 } })
+	}
+})
+`
 
-describe("Claude Agent SDK adapter", () => {
-	const route = {
-		engine: "claude-agent",
-		route: "subscription",
-		profileId: "p1",
-		connection: "Local profile",
-		model: "claude-sonnet-5",
-		cwd: "/project",
-		storage: "/temp",
-	} as const
+type LogEntry = {
+	args?: string[]
+	type?: string
+	request?: { subtype: string }
+	response?: { request_id: string; response: Record<string, unknown> }
+	message?: { content: unknown }
+}
 
-	it("validates the runtime before sending and maps structured input and results", async () => {
-		const turn = vi.fn()
-		query.mockImplementationOnce(
-			({
-				prompt,
-				options,
-			}: {
-				prompt: AsyncIterable<SDKUserMessage>
-				options: { resume: string; cwd: string }
-			}) => ({
-				initializationResult: async () => {
-					expect(turn).not.toHaveBeenCalled()
-					return {
-						account: { apiProvider: "firstParty", email: "test@example.invalid" },
-						models: [{ resolvedModel: route.model }],
-					}
-				},
-				close: vi.fn(),
-				async *[Symbol.asyncIterator]() {
-					const input = await prompt[Symbol.asyncIterator]().next()
-					turn(input.value)
-					expect(options.resume).toBe("native-session")
-					yield {
-						type: "system",
-						subtype: "init",
-						session_id: options.resume,
-						cwd: options.cwd,
-						claude_code_version: "2.1.284",
-						model: route.model,
-						permissionMode: "default",
-						apiKeySource: "none",
-					}
-					yield {
-						type: "assistant",
-						session_id: options.resume,
-						uuid: "a",
-						parent_tool_use_id: null,
-						message: {
-							content: [
-								{ type: "text", text: "Checked the file." },
-								{ type: "thinking", thinking: "private" },
-							],
-						},
-					}
-					yield {
-						type: "result",
-						session_id: options.resume,
-						subtype: "success",
-						is_error: false,
-						usage: { input_tokens: 23, output_tokens: 8 },
-					}
-				},
-			}),
-		)
+describe("Claude Code stream-json adapter", () => {
+	const directories: string[] = []
+	afterEach(async () => {
+		vi.unstubAllEnvs()
+		await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
+	})
+
+	async function workspace(files: Record<string, string> = {}) {
+		const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "dory-claude-test-")))
+		directories.push(cwd)
+		await writeFile(path.join(cwd, "claude"), `#!${process.execPath}\n${fake}`, { mode: 0o700 })
+		for (const [name, content] of Object.entries(files)) await writeFile(path.join(cwd, name), content)
+		vi.stubEnv("PATH", cwd + path.delimiter + process.env.PATH)
+		const route = {
+			engine: "claude-agent",
+			route: "subscription",
+			profileId: "p1",
+			connection: "Local profile",
+			model: "claude-sonnet-5",
+			cwd,
+			storage: cwd,
+		} as const
+		const entries = async (): Promise<LogEntry[]> =>
+			(await readFile(path.join(cwd, "claude-log.jsonl"), "utf8"))
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line))
+		return { route, entries }
+	}
+
+	function output(approval: NativeOutput["approval"]) {
+		return { approval, row: vi.fn(), usage: vi.fn(), question: vi.fn(), started: vi.fn(async () => {}) }
+	}
+
+	it.each([true, false])("runs a new session and answers one approval (allow: %s)", async (allow) => {
+		const { route, entries } = await workspace()
+		const runtime = await openClaude(route)
+		try {
+			const sink = output(vi.fn(async () => allow))
+			const bind = vi.fn(async (_id: string) => {})
+			await expect(
+				runtime.run(undefined, "Check this", ["data:image/png;base64,AA=="], sink, bind),
+			).resolves.toBe("completed")
+			const id = bind.mock.calls[0][0]
+			expect(sink.approval).toHaveBeenCalledExactlyOnceWith("Bash", "echo native")
+			expect(sink.row.mock.calls).toEqual([
+				[{ id: `${id}-1`, kind: "assistant", text: "Checking" }, true],
+				[{ id: "tool1", kind: "action", text: "Bash · echo native" }],
+				[{ id: `${id}-1`, kind: "assistant", text: "Checking" }],
+				[{ id: "a2", kind: "assistant", text: "Checked the file." }],
+			])
+			expect(sink.usage).toHaveBeenCalledExactlyOnceWith(23, 8)
+
+			const log = await entries()
+			expect(log[0].args).toEqual(claudeArguments(route.model, id, false))
+			expect(log.find((entry) => entry.type === "user")?.message).toEqual({
+				role: "user",
+				content: [
+					{ type: "text", text: "Check this" },
+					{ type: "image", source: { type: "base64", media_type: "image/png", data: "AA==" } },
+				],
+			})
+			expect(log.find((entry) => entry.response?.request_id === "permission-1")?.response?.response).toEqual(
+				allow
+					? { behavior: "allow", updatedInput: { command: "echo native" }, toolUseID: "tool1" }
+					: { behavior: "deny", message: "Dory did not approve this operation.", toolUseID: "tool1" },
+			)
+		} finally {
+			await runtime.close()
+		}
+	})
+
+	it("resumes a saved session and interrupts the turn on Stop", async () => {
+		const { route, entries } = await workspace({ scenario: "hang" })
 		const runtime = await openClaude(route, "native-session")
 		try {
-			const row = vi.fn()
-			const usage = vi.fn()
-			const bind = vi.fn(async () => {})
-			const result = await runtime.run(
-				"native-session",
-				"Check this",
-				["data:image/png;base64,AA=="],
-				{ row, usage, approval: vi.fn(), question: vi.fn(), started: vi.fn(async () => {}) },
-				bind,
+			const sink = output(vi.fn())
+			const turn = runtime.run("native-session", "Continue", [], sink, async () => {})
+			await vi.waitFor(() => expect(sink.started).toHaveBeenCalledOnce())
+			await runtime.stop()
+			await expect(turn).resolves.toBe("interrupted")
+			const log = await entries()
+			expect(log[0].args).toContain("--resume=native-session")
+			expect(log.some((entry) => entry.request?.subtype === "interrupt")).toBe(true)
+		} finally {
+			await runtime.close()
+		}
+	})
+
+	it("fails the turn on an invalid protocol frame", async () => {
+		const { route } = await workspace({ scenario: "garbage" })
+		const runtime = await openClaude(route)
+		try {
+			await expect(runtime.run(undefined, "Check", [], output(vi.fn()), async () => {})).rejects.toThrow(
+				"Claude Code returned an invalid protocol message.",
 			)
-			expect(result).toBe("completed")
-			expect(bind).toHaveBeenCalledExactlyOnceWith("native-session")
-			expect(row).toHaveBeenCalledExactlyOnceWith({ id: "a", kind: "assistant", text: "Checked the file." })
-			expect(turn).toHaveBeenCalledWith(
-				expect.objectContaining({
-					session_id: "native-session",
-					message: {
-						role: "user",
-						content: [
-							{ type: "text", text: "Check this" },
-							{ type: "image", source: { type: "base64", media_type: "image/png", data: "AA==" } },
-						],
-					},
-				}),
-			)
-			expect(usage).toHaveBeenCalledExactlyOnceWith(23, 8)
+		} finally {
+			await runtime.close()
+		}
+	})
+
+	it("rejects a runtime that reports a different billing route", async () => {
+		const { route } = await workspace({
+			"account.json": JSON.stringify({
+				email: "test@example.invalid",
+				apiProvider: "firstParty",
+				apiKeySource: "ANTHROPIC_API_KEY",
+			}),
+		})
+		await expect(openClaude(route)).rejects.toThrow(
+			"Claude Code reported a different authentication or billing route.",
+		)
+	})
+
+	it.each([
+		["2.1.284", true],
+		["2.1.284 / SDK 0.3.284", true],
+		["2.1.283 / SDK 0.3.283", false],
+	])("resumes a session saved by runtime %s: %s", async (saved, expected) => {
+		const { route } = await workspace()
+		const runtime = await openClaude(route)
+		try {
+			expect(canResume(saved, runtime.identity)).toBe(expected)
 		} finally {
 			await runtime.close()
 		}

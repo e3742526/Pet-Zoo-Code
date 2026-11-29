@@ -140,6 +140,7 @@ export function buildVibeConfig(
 	thinking: "high" | "off" | undefined,
 	temperature: number,
 	customApiBase?: string,
+	consoleBaseUrl?: string,
 ): string {
 	const toolBlocks = DENIED_VIBE_TOOLS.flatMap((tool) => [`[tools.${tool}]`, `permission = "never"`, ""])
 	const providerBlocks = customApiBase
@@ -156,6 +157,7 @@ export function buildVibeConfig(
 	return [
 		`active_model = "zoo"`,
 		`system_prompt_id = "${SYSTEM_PROMPT_ID}"`,
+		...(consoleBaseUrl ? [`console_base_url = ${JSON.stringify(consoleBaseUrl)}`] : []),
 		"enable_connectors = false",
 		"enable_subagents = false",
 		"enable_background_processes = false",
@@ -212,13 +214,19 @@ export function buildVibeEnvironment(vibeHome: string, base: NodeJS.ProcessEnv =
 	return env
 }
 
-async function readUserMistralApiBase(userHome: string): Promise<string | undefined> {
+function readConsoleBaseUrl(source: string): string | undefined {
+	const root = source.split(/^[ \t]*\[/m, 1)[0]
+	const match = /^[ \t]*console_base_url\s*=\s*(?:"([^"\\]+)"|'([^']+)')[ \t]*(?:#.*)?$/m.exec(root)
+	if (!match) return undefined
 	try {
-		const source = await fs.readFile(path.join(userHome, "config.toml"), "utf8")
-		return extractMistralProviderApiBase(source)
+		const url = new URL(match[1] ?? match[2])
+		if (url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash) {
+			return url.href.replace(/\/+$/, "")
+		}
 	} catch {
-		return undefined
+		// A malformed override cannot select the account server.
 	}
+	return undefined
 }
 
 /**
@@ -226,15 +234,21 @@ async function readUserMistralApiBase(userHome: string): Promise<string | undefi
  * instructions are not loaded. The sign-in in the system keyring still applies. Vibe can also keep
  * the API key in `.env` in its home folder; that file is linked, not read.
  */
-async function createVibeHome(
+export async function createVibeHome(
 	directory: string,
 	modelId: string,
 	thinking: "high" | "off" | undefined,
 	temperature: number,
 ): Promise<void> {
 	const userHome = path.resolve(expandHomeDirectory(process.env.VIBE_HOME || path.join(os.homedir(), ".vibe")))
-	const customApiBase = await readUserMistralApiBase(userHome)
-	const config = buildVibeConfig(modelId, thinking, temperature, customApiBase)
+	const source = await fs.readFile(path.join(userHome, "config.toml"), "utf8").catch(() => "")
+	const config = buildVibeConfig(
+		modelId,
+		thinking,
+		temperature,
+		extractMistralProviderApiBase(source),
+		readConsoleBaseUrl(source),
+	)
 
 	await fs.mkdir(path.join(directory, "prompts"), { recursive: true, mode: 0o700 })
 	await fs.writeFile(path.join(directory, "config.toml"), config, { encoding: "utf8", mode: 0o600 })

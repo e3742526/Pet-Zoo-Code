@@ -30,6 +30,10 @@ vi.mock("../../../integrations/openai-codex/rate-limits", () => ({
 	fetchOpenAiCodexRateLimitInfo: vi.fn(),
 }))
 
+vi.mock("../../../integrations/mistral-vibe/usage", () => ({
+	fetchMistralVibeUsage: vi.fn(),
+}))
+
 vi.mock("../../../services/command/commands", () => ({
 	getCommands: vi.fn(),
 }))
@@ -88,6 +92,7 @@ import { flushModels, getModels } from "../../../api/providers/fetchers/modelCac
 import { getLMStudioModels } from "../../../api/providers/fetchers/lmstudio"
 import { getCommands } from "../../../services/command/commands"
 import { ensureDcgInstalled } from "../../../services/destructive-command-guard"
+import { fetchMistralVibeUsage } from "../../../integrations/mistral-vibe/usage"
 import {
 	handleCreateRule,
 	handleDeleteRule,
@@ -1663,6 +1668,45 @@ describe("webviewMessageHandler - requestRouterModels", () => {
 			},
 			expect.anything(),
 		)
+	})
+})
+
+describe("webviewMessageHandler - requestMistralVibeUsage", () => {
+	beforeEach(() => vi.clearAllMocks())
+
+	it("reads usage with the saved Vibe executable", async () => {
+		mockClineProvider.getState = vi.fn().mockResolvedValue({
+			apiConfiguration: {
+				apiProvider: providerIdentifiers.mistralVibe,
+				mistralVibeExecutablePath: "/saved/vibe",
+			},
+		})
+		const usage = { usedPercent: 23, payAsYouGo: false }
+		vi.mocked(fetchMistralVibeUsage).mockResolvedValue(usage)
+
+		await webviewMessageHandler(mockClineProvider, { type: "requestMistralVibeUsage", requestId: "usage-1" })
+
+		expect(fetchMistralVibeUsage).toHaveBeenCalledWith("/saved/vibe")
+		expect(mockClineProvider.postMessageToWebview).toHaveBeenCalledWith({
+			type: "mistralVibeUsage",
+			requestId: "usage-1",
+			mistralVibeUsage: usage,
+		})
+	})
+
+	it("does not start the app server if another provider is active", async () => {
+		mockClineProvider.getState = vi.fn().mockResolvedValue({
+			apiConfiguration: { apiProvider: providerIdentifiers.mistral },
+		})
+
+		await webviewMessageHandler(mockClineProvider, { type: "requestMistralVibeUsage", requestId: "usage-2" })
+
+		expect(fetchMistralVibeUsage).not.toHaveBeenCalled()
+		expect(mockClineProvider.postMessageToWebview).toHaveBeenCalledWith({
+			type: "mistralVibeUsage",
+			requestId: "usage-2",
+			success: false,
+		})
 	})
 })
 

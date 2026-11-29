@@ -141,6 +141,7 @@ export interface ExtensionMessage {
 		| "modes"
 		| "taskWithAggregatedCosts"
 		| "openAiCodexRateLimits"
+		| "mistralVibeUsage"
 		// Worktree response types
 		| "worktreeList"
 		| "worktreeResult"
@@ -218,6 +219,7 @@ export interface ExtensionMessage {
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	values?: Record<string, any>
 	requestId?: string
+	mistralVibeUsage?: MistralVibeUsage
 	themeFixture?: WebviewThemeFixture
 	diagnostics?: WebviewDiagnosticsSnapshot
 	promptText?: string
@@ -324,6 +326,12 @@ export interface OpenAiCodexRateLimitsMessage {
 	type: "openAiCodexRateLimits"
 	values?: OpenAiCodexRateLimitInfo
 	error?: string
+}
+
+export interface MistralVibeUsage {
+	usedPercent: number
+	resetsAt?: number
+	payAsYouGo: boolean
 }
 
 export type ExtensionState = Pick<
@@ -723,6 +731,7 @@ export interface WebviewMessage {
 		| "openDebugUiHistory"
 		| "downloadErrorDiagnostics"
 		| "requestOpenAiCodexRateLimits"
+		| "requestMistralVibeUsage"
 		| "refreshCustomTools"
 		| "requestModes"
 		| "switchMode"

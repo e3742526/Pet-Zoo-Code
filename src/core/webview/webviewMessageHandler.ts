@@ -3941,6 +3941,24 @@ export const webviewMessageHandler = async (
 			break
 		}
 
+		case "requestMistralVibeUsage": {
+			const { requestId } = message
+			if (!requestId) break
+			try {
+				const { apiConfiguration } = await provider.getState({ includeTaskHistory: false })
+				if (apiConfiguration.apiProvider !== providerIdentifiers.mistralVibe) {
+					await provider.postMessageToWebview({ type: "mistralVibeUsage", requestId, success: false })
+					break
+				}
+				const { fetchMistralVibeUsage } = await import("../../integrations/mistral-vibe/usage")
+				const mistralVibeUsage = await fetchMistralVibeUsage(apiConfiguration.mistralVibeExecutablePath)
+				await provider.postMessageToWebview({ type: "mistralVibeUsage", requestId, mistralVibeUsage })
+			} catch {
+				await provider.postMessageToWebview({ type: "mistralVibeUsage", requestId })
+			}
+			break
+		}
+
 		case "requestOpenAiCodexRateLimits": {
 			try {
 				const { openAiCodexOAuthManager } = await import("../../integrations/openai-codex/oauth")

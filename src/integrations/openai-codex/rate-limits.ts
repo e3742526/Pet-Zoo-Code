@@ -68,7 +68,7 @@ export function parseOpenAiCodexUsagePayload(payload: unknown, fetchedAt: number
 
 export async function fetchOpenAiCodexRateLimitInfo(
 	accessToken: string,
-	options?: { accountId?: string | null },
+	options?: { accountId?: string | null; signal?: AbortSignal },
 ): Promise<OpenAiCodexRateLimitInfo> {
 	const fetchedAt = Date.now()
 	const headers: Record<string, string> = {
@@ -79,7 +79,11 @@ export async function fetchOpenAiCodexRateLimitInfo(
 		headers["ChatGPT-Account-Id"] = options.accountId
 	}
 
-	const response = await fetch(WHAM_USAGE_URL, { method: "GET", headers })
+	const response = await fetch(WHAM_USAGE_URL, {
+		method: "GET",
+		headers,
+		...(options?.signal && { signal: options.signal }),
+	})
 	if (!response.ok) {
 		const text = await response.text().catch(() => "")
 		throw new Error(

@@ -9,9 +9,11 @@ import { ChatTextArea } from "../ChatTextArea"
 export function ChatTextAreaStory({
 	withRepositoryPrompts = false,
 	withAgentEngine = false,
+	withProviderAllowance = false,
 }: {
 	withRepositoryPrompts?: boolean
 	withAgentEngine?: boolean
+	withProviderAllowance?: boolean
 }) {
 	const [inputValue, setInputValue] = useState("Audit contrast across the Zoo Code webview")
 	const [selectedImages, setSelectedImages] = useState<string[]>([])
@@ -27,6 +29,16 @@ export function ChatTextAreaStory({
 					apiConfiguration: { apiProvider: providerIdentifiers.openaiCodex, apiModelId: "gpt-5.6-sol" },
 					listApiConfigMeta: [
 						{ id: "codex", name: "Personal profile", apiProvider: providerIdentifiers.openaiCodex },
+					],
+				}),
+				...(withProviderAllowance && {
+					currentApiConfigName: "Antigravity - Gemini",
+					apiConfiguration: {
+						apiProvider: providerIdentifiers.antigravity,
+						apiModelId: "gemini-4-neon-medium",
+					},
+					listApiConfigMeta: [
+						{ id: "agy", name: "Antigravity - Gemini", apiProvider: providerIdentifiers.antigravity },
 					],
 				}),
 				repoPromptShortcuts: withRepositoryPrompts

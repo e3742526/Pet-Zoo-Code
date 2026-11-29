@@ -3,7 +3,12 @@ import { useEvent } from "react-use"
 import DynamicTextArea from "react-textarea-autosize"
 import { VolumeX, Image, WandSparkles, SendHorizontal, X, ListEnd, Square } from "lucide-react"
 
-import { DEFAULT_PROMPT_SHORTCUTS, type ExtensionMessage, type MentionSegment } from "@roo-code/types"
+import {
+	DEFAULT_PROMPT_SHORTCUTS,
+	supportsProviderAllowance,
+	type ExtensionMessage,
+	type MentionSegment,
+} from "@roo-code/types"
 import { generatedSegments } from "@roo/mentionSegments"
 
 import { mentionRegex, mentionRegexGlobal, commandRegexGlobal, unescapeSpaces } from "@roo/context-mentions"
@@ -30,6 +35,7 @@ import { ModeSelector } from "./ModeSelector"
 import { ApiConfigSelector } from "./ApiConfigSelector"
 import { ModelSelector } from "./ModelSelector"
 import { PromptShortcuts } from "./PromptShortcuts"
+import { ProviderAllowanceControl } from "./ProviderAllowanceControl"
 import { AutoApproveDropdown } from "./AutoApproveDropdown"
 import { MAX_IMAGES_PER_MESSAGE } from "./constants"
 import ContextMenu from "./ContextMenu"
@@ -146,7 +152,9 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			lockApiConfigAcrossModes,
 			promptShortcuts,
 			repoPromptShortcuts,
+			openAiCodexIsAuthenticated,
 		} = useExtensionState()
+		const allowanceProvider = apiConfiguration.apiProvider
 
 		// Find the ID and display text for the currently selected API configuration.
 		const { currentConfigId, displayName } = useMemo(() => {
@@ -1079,6 +1087,20 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 								title={t("chat:selectModel")}
 								triggerClassName="min-w-[48px] max-w-full flex-auto overflow-hidden"
 							/>
+							{!nativeEngine && supportsProviderAllowance(allowanceProvider) && (
+								<ProviderAllowanceControl
+									key={JSON.stringify([
+										allowanceProvider,
+										currentConfigId,
+										apiConfiguration.antigravityExecutablePath,
+										apiConfiguration.museCodeExecutablePath,
+										apiConfiguration.mistralVibeExecutablePath,
+										openAiCodexIsAuthenticated,
+									])}
+									provider={allowanceProvider}
+									profileId={currentConfigId}
+								/>
+							)}
 						</>
 					)}
 					<PromptShortcuts

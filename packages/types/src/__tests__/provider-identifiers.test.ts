@@ -49,6 +49,7 @@ const expectedProviderIdentifiers = [
 	"gemini-cli",
 	"antigravity",
 	"mistral",
+	"mistral-vibe",
 	"moonshot",
 	"kimi-code",
 	"minimax",

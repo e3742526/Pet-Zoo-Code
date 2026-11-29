@@ -29,15 +29,15 @@ import { buildCommitMessagePrompt, getCommitMessage } from "./prompt"
 export const DEFAULT_COMMIT_PROVIDER = "default"
 const NATIVE_TIMEOUT_MS = 60_000
 const DORY_TIMEOUT_MS = 360_000
-const { openaiCodex, githubCopilot, kimiCode, qwenCode, vscodeLm, antigravity, museCode, fakeAi, geminiCli } =
-	providerIdentifiers
+const { openaiCodex, githubCopilot, kimiCode, qwenCode, vscodeLm, fakeAi, geminiCli } = providerIdentifiers
+const { antigravity, museCode, mistralVibe } = providerIdentifiers
 
 /** Providers that sign in through a subscription or the editor, not an API key. */
 const SERVICE_PROVIDERS: ReadonlySet<string> = new Set([openaiCodex, githubCopilot, qwenCode, vscodeLm])
 /** Providers that run a local CLI agent. */
-const CLI_PROVIDERS: ReadonlySet<string> = new Set([antigravity, museCode])
+const CLI_PROVIDERS: ReadonlySet<string> = new Set([antigravity, museCode, mistralVibe])
 /** Providers that the default selection tries even when no saved profile uses them. */
-const IMPLICIT_PROVIDERS = [openaiCodex, githubCopilot, kimiCode, qwenCode, antigravity, museCode] as const
+const IMPLICIT_PROVIDERS = [openaiCodex, githubCopilot, kimiCode, qwenCode, antigravity, museCode, mistralVibe] as const
 
 export interface CommitProfile {
 	id: string

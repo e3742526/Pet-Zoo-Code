@@ -710,7 +710,8 @@
 			"howItWorks": "Dory Code executa la CLI de {{name}} instal·lada en aquest ordinador i fa servir la seva sessió, de manera que la teva subscripció paga les sol·licituds. Les eines pròpies de la CLI estan desactivades. Dory Code executa totes les eines, demana la teva aprovació i crea punts de control com sempre.",
 			"setup": "Abans de començar, instal·la la CLI i inicia sessió amb \"{{loginCommand}}\" en un terminal.",
 			"museCode": "Meta Muse Code",
-			"antigravity": "Google Antigravity"
+			"antigravity": "Google Antigravity",
+			"mistralVibe": "Mistral Vibe"
 		}
 	},
 	"checkpoints": {

@@ -49,6 +49,7 @@ import {
 	mimoModels,
 	museCodeModels,
 	antigravityModels,
+	mistralVibeModels,
 	isOpencodeGoAnthropicFormatModel,
 	ANTHROPIC_API_PROTOCOL,
 	OPENAI_API_PROTOCOL,
@@ -519,6 +520,11 @@ export const MODELS_BY_PROVIDER: Record<
 		id: providerIdentifiers.antigravity,
 		label: "Google Antigravity (CLI subscription)",
 		models: Object.keys(antigravityModels),
+	},
+	[providerIdentifiers.mistralVibe]: {
+		id: providerIdentifiers.mistralVibe,
+		label: "Mistral Vibe (CLI subscription)",
+		models: Object.keys(mistralVibeModels),
 	},
 	[providerIdentifiers.openaiCodex]: {
 		id: providerIdentifiers.openaiCodex,

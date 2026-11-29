@@ -14,6 +14,7 @@ describe("CliSubscription", () => {
 	it.each([
 		["museCode", "museCodeExecutablePath", "muse", "muse login"],
 		["antigravity", "antigravityExecutablePath", "agy", "agy"],
+		["mistralVibe", "mistralVibeExecutablePath", "vibe", "vibe --setup"],
 	] as const)(
 		"renders the %s settings and stores the executable path",
 		(kind, field, defaultExecutable, loginCommand) => {

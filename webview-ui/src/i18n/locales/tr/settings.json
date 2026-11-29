@@ -709,7 +709,8 @@
 			"howItWorks": "Dory Code bu bilgisayarda kurulu {{name}} CLI'yi çalıştırır ve onun oturumunu kullanır, bu nedenle istekleri aboneliğiniz öder. CLI'nin kendi araçları kapalıdır. Dory Code tüm araçları çalıştırır, onayınızı ister ve her zamanki gibi kontrol noktaları oluşturur.",
 			"setup": "Başlamadan önce CLI'yi kurun ve bir terminalde \"{{loginCommand}}\" ile oturum açın.",
 			"museCode": "Meta Muse Code",
-			"antigravity": "Google Antigravity"
+			"antigravity": "Google Antigravity",
+			"mistralVibe": "Mistral Vibe"
 		}
 	},
 	"checkpoints": {

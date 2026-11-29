@@ -15,6 +15,8 @@ import {
 	museCodeDefaultModelInfo,
 	antigravityModels,
 	antigravityDefaultModelInfo,
+	mistralVibeModels,
+	mistralVibeDefaultModelInfo,
 	geminiModels,
 	mistralModels,
 	openAiModelInfoSaneDefaults,
@@ -434,6 +436,13 @@ function getSelectedModel({
 			const info = Object.hasOwn(antigravityModels, id)
 				? antigravityModels[id as keyof typeof antigravityModels]
 				: antigravityDefaultModelInfo
+			return { id, info }
+		}
+		case providerIdentifiers.mistralVibe: {
+			const id = apiConfiguration.apiModelId || defaultModelId
+			const info = Object.hasOwn(mistralVibeModels, id)
+				? mistralVibeModels[id as keyof typeof mistralVibeModels]
+				: mistralVibeDefaultModelInfo
 			return { id, info }
 		}
 		case providerIdentifiers.zai: {

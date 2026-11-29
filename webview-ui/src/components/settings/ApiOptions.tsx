@@ -643,6 +643,14 @@ const ApiOptions = ({
 						/>
 					)}
 
+					{selectedProvider === providerIdentifiers.mistralVibe && (
+						<CliSubscription
+							kind="mistralVibe"
+							apiConfiguration={apiConfiguration}
+							setApiConfigurationField={setApiConfigurationField}
+						/>
+					)}
+
 					{(selectedProvider === providerIdentifiers.vscodeLm ||
 						selectedProvider === providerIdentifiers.githubCopilot) && (
 						<VSCodeLM

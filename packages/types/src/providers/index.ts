@@ -12,6 +12,7 @@ export * from "./lite-llm.js"
 export * from "./litellm.js"
 export * from "./lm-studio.js"
 export * from "./mistral.js"
+export * from "./mistral-vibe.js"
 export * from "./moonshot.js"
 export * from "./muse-code.js"
 export * from "./ollama.js"
@@ -56,6 +57,7 @@ import { lmStudioProviderDefinition } from "./lm-studio.js"
 import { mimoProviderDefinition } from "./mimo.js"
 import { museCodeProviderDefinition } from "./muse-code.js"
 import { antigravityProviderDefinition } from "./antigravity.js"
+import { mistralVibeProviderDefinition } from "./mistral-vibe.js"
 import { minimaxProviderDefinition } from "./minimax.js"
 import { mistralProviderDefinition } from "./mistral.js"
 import { moonshotProviderDefinition } from "./moonshot.js"
@@ -117,4 +119,5 @@ export const providerDefinitionList = [
 	basetenProviderDefinition,
 	museCodeProviderDefinition,
 	antigravityProviderDefinition,
+	mistralVibeProviderDefinition,
 ] as const satisfies readonly ProviderDefinition[]

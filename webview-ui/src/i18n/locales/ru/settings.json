@@ -711,7 +711,8 @@
 			"howItWorks": "Dory Code запускает CLI {{name}}, установленный на этом компьютере, и использует его вход, поэтому запросы оплачиваются вашей подпиской. Собственные инструменты CLI отключены. Dory Code выполняет все инструменты, запрашивает ваше одобрение и создаёт контрольные точки как обычно.",
 			"setup": "Перед началом установите CLI и войдите командой \"{{loginCommand}}\" в терминале.",
 			"museCode": "Meta Muse Code",
-			"antigravity": "Google Antigravity"
+			"antigravity": "Google Antigravity",
+			"mistralVibe": "Mistral Vibe"
 		}
 	},
 	"checkpoints": {

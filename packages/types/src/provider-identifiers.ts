@@ -29,6 +29,7 @@ export const providerIdentifiers = {
 	geminiCli: "gemini-cli",
 	antigravity: "antigravity",
 	mistral: "mistral",
+	mistralVibe: "mistral-vibe",
 	moonshot: "moonshot",
 	kimiCode: "kimi-code",
 	minimax: "minimax",

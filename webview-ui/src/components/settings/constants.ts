@@ -22,6 +22,7 @@ import {
 	mimoModels,
 	museCodeModels,
 	antigravityModels,
+	mistralVibeModels,
 } from "@roo-code/types"
 
 export const MODELS_BY_PROVIDER: Partial<Record<ProviderName, Record<string, ModelInfo>>> = {
@@ -44,6 +45,7 @@ export const MODELS_BY_PROVIDER: Partial<Record<ProviderName, Record<string, Mod
 	[providerIdentifiers.mimo]: mimoModels,
 	[providerIdentifiers.museCode]: museCodeModels,
 	[providerIdentifiers.antigravity]: antigravityModels,
+	[providerIdentifiers.mistralVibe]: mistralVibeModels,
 	[providerIdentifiers.baseten]: basetenModels,
 }
 
@@ -80,6 +82,7 @@ export const PROVIDERS: Array<{ value: string; label: string; proxy: boolean }> 
 	{ value: providerIdentifiers.mimo, label: "Xiaomi MiMo", proxy: false },
 	{ value: providerIdentifiers.museCode, label: "Meta Muse Code (CLI subscription)", proxy: false },
 	{ value: providerIdentifiers.antigravity, label: "Google Antigravity (CLI subscription)", proxy: false },
+	{ value: providerIdentifiers.mistralVibe, label: "Mistral Vibe (CLI subscription)", proxy: false },
 	{ value: providerIdentifiers.baseten, label: "Baseten", proxy: false },
 	{ value: providerIdentifiers.unbound, label: "Unbound", proxy: false },
 	{ value: providerIdentifiers.poe, label: "Poe", proxy: false },

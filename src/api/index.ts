@@ -43,6 +43,7 @@ import {
 	QwenCodeHandler,
 	MuseCodeHandler,
 	AntigravityHandler,
+	MistralVibeHandler,
 	SambaNovaHandler,
 	ZAiHandler,
 	FireworksHandler,
@@ -254,6 +255,8 @@ export function buildApiHandler(configuration: ProviderSettings): ApiHandler {
 			return new MuseCodeHandler(options)
 		case providerIdentifiers.antigravity:
 			return new AntigravityHandler(options)
+		case providerIdentifiers.mistralVibe:
+			return new MistralVibeHandler(options)
 		case providerIdentifiers.moonshot:
 			return new MoonshotHandler(options)
 		case providerIdentifiers.kimiCode:

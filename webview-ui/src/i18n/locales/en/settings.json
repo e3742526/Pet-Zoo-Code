@@ -792,6 +792,7 @@
 			"setup": "Before you start, install the CLI and sign in with \"{{loginCommand}}\" in a terminal.",
 			"museCode": "Meta Muse Code",
 			"antigravity": "Google Antigravity",
+			"mistralVibe": "Mistral Vibe",
 			"quotaFallbackLabel": "Quota fallback profile",
 			"quotaFallbackOff": "Off",
 			"quotaFallbackUnavailable": "Unavailable profile",

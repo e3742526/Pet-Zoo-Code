@@ -3941,6 +3941,30 @@ export const webviewMessageHandler = async (
 			break
 		}
 
+		case "requestProviderAllowance": {
+			const { requestId, providerAllowanceProfile } = message
+			if (!requestId || !providerAllowanceProfile) break
+			try {
+				const { apiConfiguration, listApiConfigMeta, currentApiConfigName } = await provider.getState({
+					includeTaskHistory: false,
+				})
+				const profileId = listApiConfigMeta?.find(({ name }) => name === currentApiConfigName)?.id ?? ""
+				if (
+					apiConfiguration.apiProvider === providerAllowanceProfile.provider &&
+					profileId === providerAllowanceProfile.profileId
+				) {
+					const { fetchProviderAllowance } = await import("../../integrations/provider-allowance")
+					const providerAllowance = await fetchProviderAllowance(apiConfiguration)
+					await provider.postMessageToWebview({ type: "providerAllowance", requestId, providerAllowance })
+					break
+				}
+			} catch {
+				// A quota check is optional and may be unavailable for the signed-in account.
+			}
+			await provider.postMessageToWebview({ type: "providerAllowance", requestId })
+			break
+		}
+
 		case "requestMistralVibeUsage": {
 			const { requestId } = message
 			if (!requestId) break

@@ -34,6 +34,10 @@ vi.mock("../../../integrations/mistral-vibe/usage", () => ({
 	fetchMistralVibeUsage: vi.fn(),
 }))
 
+vi.mock("../../../integrations/provider-allowance", () => ({
+	fetchProviderAllowance: vi.fn(),
+}))
+
 vi.mock("../../../services/command/commands", () => ({
 	getCommands: vi.fn(),
 }))
@@ -93,6 +97,7 @@ import { getLMStudioModels } from "../../../api/providers/fetchers/lmstudio"
 import { getCommands } from "../../../services/command/commands"
 import { ensureDcgInstalled } from "../../../services/destructive-command-guard"
 import { fetchMistralVibeUsage } from "../../../integrations/mistral-vibe/usage"
+import { fetchProviderAllowance } from "../../../integrations/provider-allowance"
 import {
 	handleCreateRule,
 	handleDeleteRule,
@@ -1668,6 +1673,40 @@ describe("webviewMessageHandler - requestRouterModels", () => {
 			},
 			expect.anything(),
 		)
+	})
+})
+
+describe("webviewMessageHandler - requestProviderAllowance", () => {
+	it.each([true, false])("uses the saved profile only when the requested profile matches (%s)", async (matches) => {
+		vi.clearAllMocks()
+		const apiConfiguration = {
+			apiProvider: providerIdentifiers.antigravity,
+			antigravityExecutablePath: "/saved/agy",
+		}
+		mockClineProvider.getState = vi.fn().mockResolvedValue({
+			apiConfiguration,
+			currentApiConfigName: "Google",
+			listApiConfigMeta: [{ id: "google", name: "Google" }],
+		})
+		const allowance = [{ windows: [{ period: "weekly" as const, remainingPercent: 20 }] }]
+		vi.mocked(fetchProviderAllowance).mockResolvedValue(allowance)
+
+		await webviewMessageHandler(mockClineProvider, {
+			type: "requestProviderAllowance",
+			requestId: "allowance",
+			providerAllowanceProfile: {
+				provider: providerIdentifiers.antigravity,
+				profileId: matches ? "google" : "old",
+			},
+		})
+
+		if (matches) expect(fetchProviderAllowance).toHaveBeenCalledWith(apiConfiguration)
+		else expect(fetchProviderAllowance).not.toHaveBeenCalled()
+		expect(mockClineProvider.postMessageToWebview).toHaveBeenCalledWith({
+			type: "providerAllowance",
+			requestId: "allowance",
+			...(matches && { providerAllowance: allowance }),
+		})
 	})
 })
 

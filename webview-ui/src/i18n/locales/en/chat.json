@@ -20,6 +20,22 @@
 		"saving": "Saving…",
 		"saveError": "Could not save prompts. Try again."
 	},
+	"providerAllowance": {
+		"title": "Included usage",
+		"button": "Usage",
+		"refresh": "Refresh",
+		"remaining": "{{percent}}% left",
+		"reset": "Resets {{time}}",
+		"period": {
+			"current": "Current window",
+			"fiveHours": "Five-hour allowance",
+			"daily": "Daily allowance",
+			"weekly": "Weekly allowance",
+			"monthly": "Monthly allowance",
+			"primary": "Primary allowance",
+			"secondary": "Secondary allowance"
+		}
+	},
 	"task": {
 		"title": "Task",
 		"expand": "Expand task",

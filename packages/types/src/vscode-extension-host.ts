@@ -25,6 +25,7 @@ import { OllamaModelsMessageType } from "./providers/ollama.js"
 import { OpenAiModelsMessageType } from "./providers/openai.js"
 import { VsCodeLmModelsMessageType } from "./providers/vscode-llm.js"
 import type { OpenAiCodexRateLimitInfo } from "./providers/openai-codex-rate-limits.js"
+import type { AllowanceProvider, ProviderAllowance } from "./providers/allowance.js"
 import type { SkillMetadata } from "./skills.js"
 import type { RuleMetadata } from "./rules.js"
 import type { TelemetrySetting } from "./telemetry.js"
@@ -142,6 +143,7 @@ export interface ExtensionMessage {
 		| "taskWithAggregatedCosts"
 		| "openAiCodexRateLimits"
 		| "mistralVibeUsage"
+		| "providerAllowance"
 		// Worktree response types
 		| "worktreeList"
 		| "worktreeResult"
@@ -220,6 +222,7 @@ export interface ExtensionMessage {
 	values?: Record<string, any>
 	requestId?: string
 	mistralVibeUsage?: MistralVibeUsage
+	providerAllowance?: ProviderAllowance
 	themeFixture?: WebviewThemeFixture
 	diagnostics?: WebviewDiagnosticsSnapshot
 	promptText?: string
@@ -732,6 +735,7 @@ export interface WebviewMessage {
 		| "downloadErrorDiagnostics"
 		| "requestOpenAiCodexRateLimits"
 		| "requestMistralVibeUsage"
+		| "requestProviderAllowance"
 		| "refreshCustomTools"
 		| "requestModes"
 		| "switchMode"
@@ -815,6 +819,7 @@ export interface WebviewMessage {
 	/** Target mode slugs for updateSkillModes */
 	newSkillModeSlugs?: string[] // For updateSkillModes (new mode restrictions)
 	requestId?: string
+	providerAllowanceProfile?: { provider: AllowanceProvider; profileId: string }
 	themeFixture?: WebviewThemeFixture
 	diagnostics?: WebviewDiagnosticsSnapshot
 	ids?: string[]

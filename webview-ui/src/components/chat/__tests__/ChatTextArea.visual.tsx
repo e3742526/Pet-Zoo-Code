@@ -2,6 +2,54 @@ import { expect, test } from "../../../../playwright/coverage-fixture"
 import { expectBoundedLayout } from "../../../../playwright/layout-contracts"
 import { mountedStory } from "../../../../playwright/mounted-story"
 import { applyVisualTheme, visualThemes } from "../../../../playwright/themes"
+import { getCapturedVscodeMessages } from "../../../../playwright/vscode-messages"
+
+test("shows the included usage control and allowance at 320px", async ({ mount, page }) => {
+	await page.setViewportSize({ width: 320, height: 700 })
+	const component = mountedStory(await mount("chat-text-area", { withProviderAllowance: true }))
+	await applyVisualTheme(page, visualThemes[0])
+	await page.evaluate(() => Object.assign(globalThis, { z: undefined }))
+	const button = component.getByRole("button", { name: "Included usage" })
+	await expect(button).toHaveCount(0)
+	let requestId: string | undefined
+	await expect
+		.poll(async () => {
+			const message = (await getCapturedVscodeMessages(page)).find(
+				({ type }) => type === "requestProviderAllowance",
+			)
+			requestId = message?.requestId
+			return requestId
+		})
+		.toBeTruthy()
+	await page.evaluate((id) => {
+		window.postMessage(
+			{
+				type: "providerAllowance",
+				requestId: id,
+				providerAllowance: [
+					{
+						label: "Gemini Models",
+						windows: [
+							{ period: "fiveHours", remainingPercent: 30 },
+							{ period: "weekly", remainingPercent: 20 },
+						],
+					},
+				],
+			},
+			"*",
+		)
+	}, requestId)
+	await button.click()
+	const popover = page.getByRole("dialog", { name: "Included usage" })
+	await expect(popover).toBeVisible()
+	await expect(popover.getByRole("meter")).toHaveCount(2)
+	const story = component.getByTestId("chat-text-area-story")
+	await expectBoundedLayout(page, story, {
+		actionRows: [story.getByTestId("composer-toolbar")],
+		focusedControl: popover.getByRole("button", { name: "Refresh" }),
+	})
+	await expect(page).toHaveScreenshot("chat-composer-provider-allowance.png")
+})
 
 for (const theme of visualThemes) {
 	test(`renders the production chat composer in the VS Code ${theme.name} theme`, async ({ mount, page }) => {

@@ -211,6 +211,7 @@ export const stories: Record<string, Story> = {
 			<ChatTextAreaStory
 				withRepositoryPrompts={props.withRepositoryPrompts === true}
 				withAgentEngine={props.withAgentEngine === true}
+				withProviderAllowance={props.withProviderAllowance === true}
 			/>
 		)
 	},

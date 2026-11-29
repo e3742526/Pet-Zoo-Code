@@ -79,7 +79,8 @@ export function buildAntigravityEnvironment(base: NodeJS.ProcessEnv = process.en
  * reports that it has no effect together with `--disable-slash-commands`. The prompt goes through
  * stdin as one stream-json message, so its size is not limited by the command line.
  */
-export const ANTIGRAVITY_RESTRICTION_FLAGS = ["--settings", SESSION_SETTINGS, "--disable-slash-commands"] as const
+export const ANTIGRAVITY_SESSION_FLAGS = ["--settings", SESSION_SETTINGS] as const
+export const ANTIGRAVITY_RESTRICTION_FLAGS = [...ANTIGRAVITY_SESSION_FLAGS, "--disable-slash-commands"] as const
 
 export class AntigravityHandler extends CliSubscriptionHandler {
 	protected readonly providerId = providerIdentifiers.antigravity

@@ -37,8 +37,8 @@ program
 	.option("-k, --api-key <key>", "API key for the LLM provider")
 	.option("--provider <provider>", "API provider (anthropic, openai-native, gemini, openrouter, etc.)")
 	// The model, mode, and reasoning-effort options have no Commander default: a default would always be set and
-	// hide the value in the settings file. `run` falls back to the settings file, then to DEFAULT_FLAGS.
-	.option("-m, --model <model>", `Model to use (default: "${DEFAULT_FLAGS.model}")`)
+	// hide the value in the settings file. `run` resolves the settings and default for each option.
+	.option("-m, --model <model>", "Model to use (defaults to the selected provider's model)")
 	.option("--mode <mode>", `Mode to start in (code, architect, ask, debug, etc.) (default: "${DEFAULT_FLAGS.mode}")`)
 	.option("--terminal-shell <path>", "Absolute path to shell executable for inline terminal commands")
 	.option(

@@ -1,16 +1,21 @@
 import { providerIdentifiers } from "@roo-code/types"
 
-import { getApiKeyFromEnv, getEnvVarName, getProviderSettings } from "../provider.js"
+import { getApiKeyFromEnv, getEnvVarName, getProviderSettings, providerRequiresApiKey } from "../provider.js"
 
 describe("provider configuration", () => {
 	it.each([
 		[providerIdentifiers.anthropic, "ANTHROPIC_API_KEY"],
 		[providerIdentifiers.openaiNative, "OPENAI_API_KEY"],
 		[providerIdentifiers.gemini, "GOOGLE_API_KEY"],
+		[providerIdentifiers.mistral, "MISTRAL_API_KEY"],
 		[providerIdentifiers.openrouter, "OPENROUTER_API_KEY"],
 		[providerIdentifiers.vercelAiGateway, "VERCEL_AI_GATEWAY_API_KEY"],
+		[providerIdentifiers.museCode, undefined],
+		[providerIdentifiers.antigravity, undefined],
+		[providerIdentifiers.mistralVibe, undefined],
 	] as const)("maps canonical provider %s to %s", (provider, envVarName) => {
 		expect(getEnvVarName(provider)).toBe(envVarName)
+		expect(providerRequiresApiKey(provider)).toBe(envVarName !== undefined)
 	})
 
 	it.each([
@@ -27,6 +32,10 @@ describe("provider configuration", () => {
 			{ apiProvider: providerIdentifiers.gemini, geminiApiKey: "key", apiModelId: "model" },
 		],
 		[
+			providerIdentifiers.mistral,
+			{ apiProvider: providerIdentifiers.mistral, mistralApiKey: "key", apiModelId: "model" },
+		],
+		[
 			providerIdentifiers.openrouter,
 			{ apiProvider: providerIdentifiers.openrouter, openRouterApiKey: "key", openRouterModelId: "model" },
 		],
@@ -38,6 +47,9 @@ describe("provider configuration", () => {
 				vercelAiGatewayModelId: "model",
 			},
 		],
+		[providerIdentifiers.museCode, { apiProvider: providerIdentifiers.museCode, apiModelId: "model" }],
+		[providerIdentifiers.antigravity, { apiProvider: providerIdentifiers.antigravity, apiModelId: "model" }],
+		[providerIdentifiers.mistralVibe, { apiProvider: providerIdentifiers.mistralVibe, apiModelId: "model" }],
 	] as const)("builds settings for canonical provider %s", (provider, expected) => {
 		expect(getProviderSettings(provider, "key", "model")).toEqual(expected)
 	})

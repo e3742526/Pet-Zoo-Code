@@ -6,6 +6,8 @@ export interface FakeCliRecord {
 	argv: string[]
 	cwd: string
 	stdin: string
+	/** Names of provider API-key environment variables present in the child process. */
+	presentApiEnvVars: string[]
 	/** Contents of the file passed with --prompt-file, read while the CLI ran. */
 	promptFile?: { path: string; content: string }
 	/** The Vibe home that the CLI saw, read while it ran. Set only when VIBE_HOME is set. */
@@ -53,11 +55,14 @@ process.stdin.on("end", () => {
 	const index = argv.indexOf("--prompt-file")
 	const promptFile = index >= 0 ? { path: argv[index + 1], content: fs.readFileSync(argv[index + 1], "utf8") } : undefined
 	const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined)
+	const presentApiEnvVars = ["META_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "MISTRAL_API_KEY"].filter((name) =>
+		Object.keys(process.env).some((key) => key.toUpperCase() === name),
+	)
 	const home = process.env.VIBE_HOME
 	const vibe = home
 		? { home, variableNames: Object.keys(process.env).filter((name) => name.startsWith("VIBE_")), config: read(home + "/config.toml"), envFileContent: read(home + "/.env") }
 		: undefined
-	fs.appendFileSync(${JSON.stringify(recordFile)}, JSON.stringify({ argv, cwd: process.cwd(), stdin, promptFile, vibe }) + "\\n")
+	fs.appendFileSync(${JSON.stringify(recordFile)}, JSON.stringify({ argv, cwd: process.cwd(), stdin, presentApiEnvVars, promptFile, vibe }) + "\\n")
 	const runIndex = fs.readFileSync(${JSON.stringify(recordFile)}, "utf8").trim().split("\\n").length - 1
 	const scripted = JSON.parse(fs.readFileSync(${JSON.stringify(outputFile)}, "utf8"))
 	const output = Array.isArray(scripted) ? scripted[Math.min(runIndex, scripted.length - 1)] : scripted

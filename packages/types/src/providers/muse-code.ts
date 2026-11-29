@@ -23,6 +23,7 @@ const museCodeBaseModelInfo = {
 	contextWindow: 200_000,
 	supportsImages: false,
 	supportsPromptCache: false,
+	supportsTemperature: false,
 	inputPrice: 0,
 	outputPrice: 0,
 	cacheReadsPrice: 0,

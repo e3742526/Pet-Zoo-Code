@@ -10,7 +10,7 @@ import {
 } from "./common.js"
 
 // Google Antigravity runs through the locally installed, subscription-authenticated `agy` CLI.
-// Catalog qualified with `agy models` (agy 1.5.16). Antigravity encodes the reasoning effort in
+// Catalog qualified with `agy models` (agy 1.5.20). Antigravity encodes the reasoning effort in
 // the model ID (for example `-medium`), so these models do not expose a separate effort control.
 // The CLI does not publish context or output limits; the limits below are conservative estimates.
 // Users can enter any other model ID that `agy models` lists.
@@ -22,6 +22,7 @@ const antigravityBaseModelInfo = {
 	contextWindow: 1_000_000,
 	supportsImages: false,
 	supportsPromptCache: false,
+	supportsTemperature: false,
 	inputPrice: 0,
 	outputPrice: 0,
 	cacheReadsPrice: 0,
@@ -50,6 +51,9 @@ export const antigravityModels = {
 	"gemini-4-hydrogen-medium": gemini("Gemini 4 Hydrogen (Medium effort) via Antigravity."),
 	"gemini-4-hydrogen-high": gemini("Gemini 4 Hydrogen (High effort) via Antigravity."),
 	"gemini-4-hydrogen-xhigh": gemini("Gemini 4 Hydrogen (XHigh effort) via Antigravity."),
+	"gemini-pro-orchestrator-neon": gemini("Orchestrator (Neon) via Antigravity."),
+	"gemini-pro-orchestrator": gemini("Orchestrator (Carbon) via Antigravity."),
+	"gemini-pro-orchestrator-argon": gemini("Orchestrator (Argon) via Antigravity."),
 	"gemini-3.8-flash-low": gemini("Gemini 3.8 Flash (Low effort) via Antigravity."),
 	"gemini-3.8-flash-medium": gemini("Gemini 3.8 Flash (Medium effort) via Antigravity."),
 	"gemini-3.8-flash-high": gemini("Gemini 3.8 Flash (High effort) via Antigravity."),

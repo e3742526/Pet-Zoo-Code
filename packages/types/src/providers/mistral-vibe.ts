@@ -19,11 +19,16 @@ import {
 
 export const MISTRAL_VIBE_DEFAULT_EXECUTABLE = "vibe"
 
+export const mistralVibeReasoningEfforts = ["disable", "high"] as const
+
 const mistralVibeBaseModelInfo = {
 	maxTokens: 32_768,
 	contextWindow: 1_048_576,
 	supportsImages: false,
 	supportsPromptCache: false,
+	defaultTemperature: 1,
+	supportsReasoningEffort: ["high"],
+	reasoningEffort: "high",
 	inputPrice: 0,
 	outputPrice: 0,
 	cacheReadsPrice: 0,
@@ -37,13 +42,17 @@ const vibe = (description: string, contextWindow: number = mistralVibeBaseModelI
 })
 
 export const mistralVibeModels = {
-	"mistral-vibe-cli-latest": vibe(
-		"Mistral Medium 3.5, the Vibe CLI default, via your Mistral subscription.",
+	"mistral-vibe-cli-latest": {
+		...vibe("Mistral Medium 3.5 via your Mistral subscription.", 262_144),
+		supportsReasoningEffort: [...mistralVibeReasoningEfforts],
+	},
+	"mistral-large-4": vibe("Mistral Large 4 (recommended flagship) via your Mistral subscription."),
+	"zai-glm-5-3": vibe("GLM 5.3 (Mistral hosted) via your Mistral subscription."),
+	"zai-glm-5-3-flash": vibe("GLM 5.3 Flash (Mistral hosted) via your Mistral subscription."),
+	"zai-glm-5-3-flash-vibe-free": vibe(
+		"GLM 5.3 Flash (Mistral hosted, free tier window) via your Mistral subscription.",
 		262_144,
 	),
-	"mistral-large-4": vibe("Mistral Large 4 via your Mistral subscription."),
-	"zai-glm-5-3": vibe("GLM 5.3 (Mistral hosted) via your Mistral subscription."),
-	"zai-glm-5-3-flash": vibe("GLM 5.3 Flash (Mistral hosted) via your Mistral subscription.", 262_144),
 	"deepseek-v4-1-flash-1017": vibe("DeepSeek V4.1 Flash (Mistral hosted) via your Mistral subscription."),
 } as const satisfies Record<string, ModelInfo>
 
@@ -52,6 +61,13 @@ export type MistralVibeModelId = keyof typeof mistralVibeModels
 export const mistralVibeDefaultModelId: MistralVibeModelId = "mistral-vibe-cli-latest"
 
 export const mistralVibeDefaultModelInfo: ModelInfo = mistralVibeModels[mistralVibeDefaultModelId]
+
+/** Vibe sets the default thinking level for custom model IDs. */
+export const mistralVibeCustomModelInfo: ModelInfo = {
+	...mistralVibeDefaultModelInfo,
+	supportsReasoningEffort: false,
+	reasoningEffort: undefined,
+}
 
 export const mistralVibeProviderDefinition = createProviderDefinition({
 	apiProvider: providerIdentifiers.mistralVibe,

@@ -8,8 +8,12 @@ describe("supportedProviders", () => {
 			providerIdentifiers.anthropic,
 			providerIdentifiers.openaiNative,
 			providerIdentifiers.gemini,
+			providerIdentifiers.mistral,
 			providerIdentifiers.openrouter,
 			providerIdentifiers.vercelAiGateway,
+			providerIdentifiers.museCode,
+			providerIdentifiers.antigravity,
+			providerIdentifiers.mistralVibe,
 		])
 	})
 })

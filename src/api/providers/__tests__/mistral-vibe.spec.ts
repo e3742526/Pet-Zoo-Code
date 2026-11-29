@@ -4,16 +4,22 @@ import * as path from "path"
 
 import type { Anthropic } from "@anthropic-ai/sdk"
 
-import { mistralVibeDefaultModelId, mistralVibeDefaultModelInfo, mistralVibeModels } from "@roo-code/types"
+import { mistralVibeCustomModelInfo, mistralVibeDefaultModelId, mistralVibeModels } from "@roo-code/types"
 
+import { checkContextWindowExceededError } from "../../../core/context/context-management/context-error-handling"
+import { isTaskProviderFailure } from "../../../core/task/taskProviderFailover"
 import { collectStream } from "../../../test-utils/stream"
 import { createFakeCli, type FakeCli } from "../cli-subscription/__tests__/fake-cli"
+import { ProviderQuotaExhaustedError } from "../cli-subscription/errors"
 import {
 	buildVibeConfig,
 	buildVibeEnvironment,
+	extractMistralProviderApiBase,
+	MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS,
 	MISTRAL_VIBE_RESTRICTION_FLAGS,
 	MistralVibeHandler,
 } from "../mistral-vibe"
+import { OutputTokenLimitError } from "../utils/output-token-limit-error"
 
 let entryCount = 0
 const entry = (fields: Record<string, unknown>) => ({
@@ -77,9 +83,10 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 		])
 	})
 
-	it("runs with no tools, a private prompt file, and an isolated Vibe home", async () => {
+	it("runs with no tools, scrubs MISTRAL_API_KEY, and isolates Vibe home", async () => {
 		vi.stubEnv("VIBE_ENABLED_TOOLS", '["bash"]')
 		vi.stubEnv("VIBE_MCP_SERVERS", "[]")
+		vi.stubEnv("MISTRAL_API_KEY", "metered-api-key")
 		await cli.script(finished(answer("ok")))
 
 		await run(handler({ apiModelId: "mistral-large-4" }))
@@ -90,25 +97,105 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 			"--legacy-harness",
 			"--enabled-tools",
 			"zoo_no_tools",
+			"--disabled-tools",
+			"re:.*",
 			"--max-turns",
 			"1",
 		])
 		expect(record.argv).not.toContain("--auto-approve")
 		expect(record.argv).not.toContain("--trust")
+		expect(record.presentApiEnvVars).toEqual([])
 		expect(record.promptFile?.content).toContain("SYSTEM PROMPT")
 		expect(path.basename(record.cwd)).toBe("mistral-vibe")
 		expect(record.vibe?.home).not.toBe(userHome)
 		expect(record.vibe?.variableNames).toEqual(["VIBE_HOME"])
 		expect(record.vibe?.config).toContain('name = "mistral-large-4"')
 		expect(record.vibe?.config).toContain('thinking = "high"')
+		expect(record.vibe?.config).toContain("[experiments]\nenable = false")
+		expect(record.vibe?.config).toContain("generate_titles = false")
+		expect(record.vibe?.config).toContain("enable_background_processes = false")
+		expect(record.vibe?.config).toContain("enable_auto_approve = false")
+		expect(record.vibe?.config).toContain('[tools.bash]\npermission = "never"')
 		// The private home goes away with the turn.
 		await expect(fs.access(record.vibe!.home)).rejects.toThrow()
 	})
 
-	it("sends no reasoning setting for a model outside the catalog", async () => {
+	it.each([
+		[
+			"disables thinking on Medium 3.5 when reasoning is switched off",
+			{ enableReasoningEffort: false },
+			"off",
+			true,
+		],
+		[
+			"disables thinking on Medium 3.5 when reasoningEffort is disable",
+			{ reasoningEffort: "disable" as const },
+			"off",
+			true,
+		],
+		[
+			"keeps high for a catalog model that cannot disable reasoning",
+			{ apiModelId: "zai-glm-5-3-flash", enableReasoningEffort: false },
+			"high",
+			false,
+		],
+		["uses Vibe's reasoning default for custom models", { apiModelId: "codestral-latest" }, undefined, false],
+		[
+			"allows opting custom models into high thinking",
+			{ apiModelId: "mistral-custom-reasoning", enableReasoningEffort: true, reasoningEffort: "high" as const },
+			"high",
+			false,
+		],
+	])("%s", async (_label, options, expectedThinking, supportsDisable) => {
 		await cli.script(finished(answer("ok")))
-		await run(handler({ apiModelId: "codestral-latest" }))
-		expect((await cli.record()).vibe?.config).toContain('thinking = "off"')
+		const target = handler(options)
+		await run(target)
+		const config = (await cli.record()).vibe?.config ?? ""
+		expect(/^thinking = "(.*)"$/m.exec(config)?.[1]).toBe(expectedThinking)
+		expect(config.includes('thinking_levels = ["off", "high"]')).toBe(supportsDisable)
+		const efforts = target.getModel().info.supportsReasoningEffort
+		expect(Array.isArray(efforts) && efforts.includes("disable")).toBe(supportsDisable)
+	})
+
+	it("preserves a dedicated-tenant https api_base from ~/.vibe/config.toml", async () => {
+		await fs.writeFile(
+			path.join(userHome, "config.toml"),
+			[
+				'active_model = "mistral-large-4"',
+				"[[providers]]",
+				'name = "mistral"',
+				'api_base = "https://tenant.mistral.example/v1"',
+				"[[mcp_servers]]",
+				'name = "ignored"',
+			].join("\n"),
+		)
+		await cli.script(finished(answer("ok")))
+
+		await run()
+
+		const config = (await cli.record()).vibe?.config ?? ""
+		expect(config).toContain('api_base = "https://tenant.mistral.example/v1"')
+		expect(config).not.toContain("ignored")
+	})
+
+	it.each([
+		["argparse", "vibe: error: unrecognized arguments: --legacy-harness\n", 2],
+		["Vibe 3.1.5", "error: unexpected argument '--legacy-harness' found\n", 1],
+	])("falls back to the unified harness after %s rejects --legacy-harness", async (_cli, stderr, exitCode) => {
+		await cli.script([{ lines: [], stderr, exitCode }, finished(answer("first")), finished(answer("second"))])
+
+		expect(await run()).toEqual([{ type: "text", text: "first" }, usageChunk])
+		expect(await run()).toEqual([{ type: "text", text: "second" }, usageChunk])
+
+		const records = await cli.records()
+		expect(records).toHaveLength(3)
+		expect(records[0].argv).toContain("--legacy-harness")
+		expect(records[1].argv).not.toContain("--legacy-harness")
+		expect(records[1].argv.slice(-MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS.length)).toEqual([
+			...MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS,
+		])
+		// Cached per executable so the next turn skips the failing legacy attempt.
+		expect(records[2].argv).not.toContain("--legacy-harness")
 	})
 
 	it.each([
@@ -159,6 +246,8 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 				exitCode: 1,
 			},
 			/status "config_error" \(invalid_model\)[\s\S]*selected model is not available/,
+			true,
+			false,
 		],
 		[
 			"a missing sign-in",
@@ -170,20 +259,85 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 				exitCode: 1,
 			},
 			/Sign in again with `vibe --setup`/,
+			true,
+			false,
+		],
+		[
+			"a context window overflow",
+			{
+				lines: [],
+				exportFile: runExport("length", {
+					message: "Prompt exceeds model maximum length.",
+					code: "context_too_long",
+				}),
+				exitCode: 2,
+			},
+			/context window/i,
+			false,
+			true,
+		],
+		[
+			"a structured rate limit with a generic message",
+			{
+				lines: [],
+				exportFile: runExport("infrastructure_failure", { message: "HTTP 429", code: "rate_limit" }),
+				exitCode: 2,
+			},
+			/status "infrastructure_failure" \(rate_limit\)/,
+			true,
+			false,
+		],
+		[
+			"a backend error",
+			{
+				lines: [],
+				exportFile: runExport("infrastructure_failure", {
+					message: "Upstream 503",
+					code: "backend_error",
+				}),
+				exitCode: 2,
+			},
+			/status "infrastructure_failure" \(backend_error\)/,
+			true,
+			false,
 		],
 		[
 			"a turn limit without a refused call",
 			{ lines: [answer("partial")], exportFile: runExport("turn_limit"), exitCode: 3 },
 			/status "turn_limit"/,
+			false,
+			false,
 		],
-		[
-			"a CLI release without the legacy harness",
-			{ lines: [], stderr: "vibe: error: unrecognized arguments: --legacy-harness\n", exitCode: 1 },
-			/exited \(code 1\) without a result[\s\S]*--legacy-harness/,
-		],
-	])("explains %s", async (_name, script, expected) => {
+	])("explains and classifies %s", async (_name, script, expected, expectedFailover, expectedCondense) => {
 		await cli.script(script)
-		await expect(run()).rejects.toThrow(expected)
+		const failure = await run().catch((error: unknown) => error)
+		expect((failure as Error).message).toMatch(expected)
+		expect(isTaskProviderFailure(failure)).toBe(expectedFailover)
+		expect(checkContextWindowExceededError(failure)).toBe(expectedCondense)
+	})
+
+	it("classifies subscription quota exhaustion and response length limits", async () => {
+		await cli.script({
+			lines: [],
+			exportFile: runExport("infrastructure_failure", {
+				message: "Subscription quota exhausted for your Pro plan.",
+				code: "rate_limit",
+			}),
+			exitCode: 2,
+		})
+		const quotaError = await run().catch((error: unknown) => error)
+		expect(quotaError).toBeInstanceOf(ProviderQuotaExhaustedError)
+
+		await cli.script({
+			lines: [],
+			exportFile: runExport("length", {
+				message: "Max output tokens reached.",
+				code: "response_too_long",
+			}),
+			exitCode: 2,
+		})
+		const lengthError = await run().catch((error: unknown) => error)
+		expect(lengthError).toBeInstanceOf(OutputTokenLimitError)
 	})
 
 	it("returns the trimmed text of a single completion", async () => {
@@ -199,26 +353,42 @@ describe("Mistral Vibe configuration", () => {
 		)
 	})
 
-	it("removes inherited VIBE_ variables and keeps the rest", () => {
+	it("removes inherited VIBE_ variables and MISTRAL_API_KEY while keeping the rest", () => {
 		const env = buildVibeEnvironment("/private/home", {
 			VIBE_HOME: "/user",
 			vibe_active_model: "x",
 			MISTRAL_API_KEY: "k",
+			mistral_api_key: "k2",
 			PATH: "/bin",
 		})
-		expect(env).toEqual({ VIBE_HOME: "/private/home", MISTRAL_API_KEY: "k", PATH: "/bin", NO_COLOR: "1" })
+		expect(env).toEqual({ VIBE_HOME: "/private/home", PATH: "/bin", NO_COLOR: "1" })
+	})
+
+	it.each([
+		[
+			'[[providers]]\nname = "mistral"\napi_base = "https://corp.mistral.example/v1"\n',
+			"https://corp.mistral.example/v1",
+		],
+		['[[providers]]\nname = "mistral"\napi_base = "https://api.mistral.ai/v1"\n', undefined],
+		['[[providers]]\nname = "mistral"\napi_base = "http://insecure.example/v1"\n', undefined],
+		['[[providers]]\nname = "mistral"\napi_base = "https://corp.example/../evil/v1"\n', undefined],
+		['[[providers]]\nname = "other"\napi_base = "https://corp.example/v1"\n', undefined],
+	])("extractMistralProviderApiBase(%j) -> %s", (toml, expected) => {
+		expect(extractMistralProviderApiBase(toml)).toBe(expected)
 	})
 
 	it("uses the default model when none is set", () => {
 		const model = new MistralVibeHandler({}).getModel()
 		expect(model.id).toBe(mistralVibeDefaultModelId)
 		expect(model.info).toBe(mistralVibeModels[mistralVibeDefaultModelId])
-		expect(model.reasoningEffort).toBeUndefined()
+		expect(model.info.defaultTemperature).toBe(1)
+		expect(model.reasoningEffort).toBe("high")
 	})
 
-	it("keeps a custom model ID with default metadata", () => {
+	it("keeps a custom model ID with custom-model metadata", () => {
 		const model = new MistralVibeHandler({ apiModelId: "mistral-next" }).getModel()
 		expect(model.id).toBe("mistral-next")
-		expect(model.info).toBe(mistralVibeDefaultModelInfo)
+		expect(model.info).toBe(mistralVibeCustomModelInfo)
+		expect(model.reasoningEffort).toBeUndefined()
 	})
 })

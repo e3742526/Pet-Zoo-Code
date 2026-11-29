@@ -7,9 +7,11 @@ import type OpenAI from "openai"
 
 import { museCodeDefaultModelId, museCodeDefaultModelInfo, museCodeModels } from "@roo-code/types"
 
+import { checkContextWindowExceededError } from "../../../core/context/context-management/context-error-handling"
+import { isTaskProviderFailure } from "../../../core/task/taskProviderFailover"
 import { collectStream } from "../../../test-utils/stream"
 import { createFakeCli, type FakeCli } from "../cli-subscription/__tests__/fake-cli"
-import { MUSE_RESTRICTION_FLAGS, MuseCodeHandler } from "../muse-code"
+import { buildMuseEnvironment, MUSE_RESTRICTION_FLAGS, MuseCodeHandler } from "../muse-code"
 
 const RUN = "01a20dd2-28ee-76b3-812a-68243200ab07"
 const envelope = (payloadType: string, payload: Record<string, unknown>) => ({
@@ -42,6 +44,7 @@ describe.skipIf(process.platform === "win32")("MuseCodeHandler", () => {
 	})
 
 	afterEach(async () => {
+		vi.unstubAllEnvs()
 		await cli.dispose()
 	})
 
@@ -81,6 +84,7 @@ describe.skipIf(process.platform === "win32")("MuseCodeHandler", () => {
 	})
 
 	it("runs muse exec with the restriction flags, the model, the effort, and a private prompt file", async () => {
+		vi.stubEnv("META_API_KEY", "meta-payg-key")
 		await cli.script({ lines: [started, delta("hi"), terminal("completed")] })
 
 		await collectStream(
@@ -94,6 +98,7 @@ describe.skipIf(process.platform === "win32")("MuseCodeHandler", () => {
 		expect(record.argv.slice(0, 4)).toEqual(["exec", "--json", "--model", "muse-wonder-1.0"])
 		expect(record.argv.join(" ")).toContain(MUSE_RESTRICTION_FLAGS.join(" "))
 		expect(record.argv.slice(-2)).toEqual(["--reasoning-effort", "high"])
+		expect(record.presentApiEnvVars).toEqual([])
 		expect(record.promptFile?.content).toContain("SYSTEM PROMPT")
 		expect(record.promptFile?.content).toContain('"name":"read_file"')
 		expect(existsSync(record.promptFile!.path)).toBe(false)
@@ -195,6 +200,22 @@ describe.skipIf(process.platform === "win32")("MuseCodeHandler", () => {
 		})
 	})
 
+	it.each([
+		["API error 429 [request_id=test]: Too many requests. (rate_limit_error).", true, false],
+		["API error 503: Service unavailable", true, false],
+		["missing meta credentials", true, false],
+		["unknown model: muse-nonexistent", true, false],
+		["context_length_exceeded: prompt is too long for this model", false, true],
+	])(
+		"routes structured Muse terminal reason %s to failover=%s condense=%s",
+		async (reason, expectedFailover, expectedCondense) => {
+			await cli.script({ lines: [started, terminal("failed", reason)], exitCode: 1 })
+			const failure = await collectStream(handler().createMessage("S", messages)).catch((error: unknown) => error)
+			expect(isTaskProviderFailure(failure)).toBe(expectedFailover)
+			expect(checkContextWindowExceededError(failure)).toBe(expectedCondense)
+		},
+	)
+
 	it.each([true, false])("only releases deferred tools when the CLI turn succeeds (%s)", async (succeeds) => {
 		await cli.script({
 			lines: [
@@ -247,15 +268,23 @@ describe.skipIf(process.platform === "win32")("MuseCodeHandler", () => {
 })
 
 describe("MuseCodeHandler.getModel", () => {
-	it("uses the default model when none is set", () => {
+	it("uses the default model when none is set and disables temperature", () => {
 		const model = new MuseCodeHandler({}).getModel()
 		expect(model.id).toBe(museCodeDefaultModelId)
 		expect(model.info).toBe(museCodeModels[museCodeDefaultModelId])
+		expect(model.info.supportsTemperature).toBe(false)
 	})
 
 	it("keeps a custom model ID with default metadata", () => {
 		const model = new MuseCodeHandler({ apiModelId: "muse-new-2.0" }).getModel()
 		expect(model.id).toBe("muse-new-2.0")
 		expect(model.info).toBe(museCodeDefaultModelInfo)
+	})
+
+	it("removes META_API_KEY from the child environment", () => {
+		expect(buildMuseEnvironment({ META_API_KEY: "secret", meta_api_key: "secret2", PATH: "/bin" })).toEqual({
+			PATH: "/bin",
+			NO_COLOR: "1",
+		})
 	})
 })

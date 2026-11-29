@@ -11,6 +11,9 @@ import {
 	antigravityDefaultModelId,
 	antigravityDefaultModelInfo,
 	antigravityModels,
+	mistralVibeCustomModelInfo,
+	mistralVibeDefaultModelId,
+	mistralVibeModels,
 	museCodeDefaultModelId,
 	museCodeDefaultModelInfo,
 	museCodeModels,
@@ -236,6 +239,7 @@ describe("useSelectedModel", () => {
 		it.each([
 			[providerIdentifiers.museCode, museCodeDefaultModelId, museCodeModels[museCodeDefaultModelId]],
 			[providerIdentifiers.antigravity, antigravityDefaultModelId, antigravityModels[antigravityDefaultModelId]],
+			[providerIdentifiers.mistralVibe, mistralVibeDefaultModelId, mistralVibeModels[mistralVibeDefaultModelId]],
 		])("uses the %s default model when none is set", (apiProvider, expectedId, expectedInfo) => {
 			mockUseRouterModels.mockReturnValue(createRouterModelsResult({}))
 			const { result } = renderHook(() => useSelectedModel({ apiProvider, apiModelId: "" }), {
@@ -248,6 +252,7 @@ describe("useSelectedModel", () => {
 		it.each([
 			[providerIdentifiers.museCode, "muse-new-2.0", museCodeDefaultModelInfo],
 			[providerIdentifiers.antigravity, "gemini-5-preview", antigravityDefaultModelInfo],
+			[providerIdentifiers.mistralVibe, "codestral-latest", mistralVibeCustomModelInfo],
 		])("keeps a custom %s model ID with the default model information", (apiProvider, apiModelId, expectedInfo) => {
 			mockUseRouterModels.mockReturnValue(createRouterModelsResult({}))
 			const { result } = renderHook(() => useSelectedModel({ apiProvider, apiModelId }), {

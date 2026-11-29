@@ -793,6 +793,16 @@
 			"museCode": "Meta Muse Code",
 			"antigravity": "Google Antigravity",
 			"mistralVibe": "Mistral Vibe",
+			"vibeUsage": {
+				"label": "Monthly Vibe Code usage",
+				"check": "Check usage",
+				"loading": "Checking usage…",
+				"inactive": "Save and select a Mistral Vibe profile to check usage.",
+				"unavailable": "Vibe did not report a budget. Check your Vibe version and account permissions.",
+				"used": "{{percent}}% used",
+				"reset": "Resets {{date}}",
+				"payAsYouGo": "Pay-as-you-go is enabled."
+			},
 			"quotaFallbackLabel": "Quota fallback profile",
 			"quotaFallbackOff": "Off",
 			"quotaFallbackUnavailable": "Unavailable profile",

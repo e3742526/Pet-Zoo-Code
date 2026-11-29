@@ -14,8 +14,8 @@ export interface CliProcessOptions {
 	executable: string
 	args: string[]
 	cwd: string
-	/** Text written to stdin before stdin is closed. */
-	stdin?: string
+	/** Send one input and close stdin, or keep it open for a request-response protocol. */
+	stdin?: string | ((write: (text: string) => void) => void)
 	signal?: AbortSignal
 	/** Stop the process when it writes nothing for this long. 0 turns the watchdog off. */
 	inactivityTimeoutMs: number
@@ -220,13 +220,16 @@ export async function* runJsonlProcess(options: CliProcessOptions): AsyncGenerat
 
 	// A CLI that exits before reading stdin causes EPIPE; the exit status reports the real problem.
 	child.stdin?.on("error", () => {})
-	if (options.stdin !== undefined) {
-		child.stdin?.write(options.stdin)
-	}
-	child.stdin?.end()
-	resetWatchdog()
-
 	try {
+		if (typeof options.stdin === "function") {
+			options.stdin((text) => {
+				child.stdin?.write(text)
+			})
+		} else {
+			child.stdin?.end(options.stdin)
+		}
+		resetWatchdog()
+
 		while (true) {
 			if (failure) throw failure
 			const item = queue.shift()

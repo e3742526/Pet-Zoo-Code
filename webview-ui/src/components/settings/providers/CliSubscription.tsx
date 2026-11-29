@@ -11,6 +11,7 @@ import {
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 
 import { inputEventTransform } from "../transforms"
+import { MistralVibeUsageIndicator } from "./MistralVibeUsageIndicator"
 
 type CliSubscriptionKind = "museCode" | "antigravity" | "mistralVibe"
 
@@ -80,6 +81,7 @@ export const CliSubscription = ({ kind, apiConfiguration, setApiConfigurationFie
 			<div className="text-sm text-vscode-descriptionForeground">
 				{t("settings:providers.cliSubscription.setup", { loginCommand })}
 			</div>
+			{kind === "mistralVibe" && <MistralVibeUsageIndicator key={apiConfiguration.mistralVibeExecutablePath} />}
 		</div>
 	)
 }

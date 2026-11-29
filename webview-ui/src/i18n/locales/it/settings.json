@@ -710,7 +710,8 @@
 			"howItWorks": "Dory Code esegue la CLI di {{name}} installata su questo computer e ne usa l'accesso, quindi le richieste sono pagate dal tuo abbonamento. Gli strumenti propri della CLI sono disattivati. Dory Code esegue tutti gli strumenti, chiede la tua approvazione e crea checkpoint come sempre.",
 			"setup": "Prima di iniziare, installa la CLI ed esegui l'accesso con \"{{loginCommand}}\" in un terminale.",
 			"museCode": "Meta Muse Code",
-			"antigravity": "Google Antigravity"
+			"antigravity": "Google Antigravity",
+			"mistralVibe": "Mistral Vibe"
 		}
 	},
 	"checkpoints": {

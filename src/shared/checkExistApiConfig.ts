@@ -15,14 +15,15 @@ export function checkExistKey(config: ProviderSettings | undefined) {
 		return false
 	}
 
-	// Special case for providers which don't need any configuration. Muse Code and Antigravity use
-	// the sign-in of their locally installed CLI.
+	// Special case for providers which don't need any configuration. Muse Code, Antigravity, and
+	// Mistral Vibe use the sign-in of their locally installed CLI.
 	const configurationFreeProviders: ProviderSettings["apiProvider"][] = [
 		providerIdentifiers.fakeAi,
 		providerIdentifiers.openaiCodex,
 		providerIdentifiers.qwenCode,
 		providerIdentifiers.museCode,
 		providerIdentifiers.antigravity,
+		providerIdentifiers.mistralVibe,
 	]
 	if (config.apiProvider && configurationFreeProviders.includes(config.apiProvider)) {
 		return true

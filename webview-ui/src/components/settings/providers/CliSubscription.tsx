@@ -1,13 +1,18 @@
 import { useCallback } from "react"
 import { VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
 
-import { ANTIGRAVITY_DEFAULT_EXECUTABLE, MUSE_CODE_DEFAULT_EXECUTABLE, type ProviderSettings } from "@roo-code/types"
+import {
+	ANTIGRAVITY_DEFAULT_EXECUTABLE,
+	MISTRAL_VIBE_DEFAULT_EXECUTABLE,
+	MUSE_CODE_DEFAULT_EXECUTABLE,
+	type ProviderSettings,
+} from "@roo-code/types"
 
 import { useAppTranslation } from "@src/i18n/TranslationContext"
 
 import { inputEventTransform } from "../transforms"
 
-type CliSubscriptionKind = "museCode" | "antigravity"
+type CliSubscriptionKind = "museCode" | "antigravity" | "mistralVibe"
 
 const CLI_SUBSCRIPTION_CONFIG = {
 	museCode: {
@@ -19,6 +24,11 @@ const CLI_SUBSCRIPTION_CONFIG = {
 		field: "antigravityExecutablePath",
 		defaultExecutable: ANTIGRAVITY_DEFAULT_EXECUTABLE,
 		loginCommand: "agy",
+	},
+	mistralVibe: {
+		field: "mistralVibeExecutablePath",
+		defaultExecutable: MISTRAL_VIBE_DEFAULT_EXECUTABLE,
+		loginCommand: "vibe --setup",
 	},
 } as const satisfies Record<
 	CliSubscriptionKind,

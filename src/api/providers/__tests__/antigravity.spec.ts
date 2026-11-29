@@ -92,8 +92,22 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 		])
 		expect(JSON.parse(record.argv[record.argv.indexOf("--settings") + 1])).toEqual({
 			toolPermission: "request-review",
+			allowNonWorkspaceAccess: false,
+			permissions: {
+				deny: [
+					"read_file(*)",
+					"write_file(*)",
+					"command(*)",
+					"unsandboxed(*)",
+					"mcp(*)",
+					"read_url(*)",
+					"execute_url(*)",
+				],
+			},
 		})
 		expect(record.argv).toContain("--disable-slash-commands")
+		// agy ignores plan mode together with --disable-slash-commands, so it must not look like a guard.
+		expect(record.argv).not.toContain("--mode")
 
 		expect(record.stdin.endsWith("\n")).toBe(true)
 		const message = JSON.parse(record.stdin)

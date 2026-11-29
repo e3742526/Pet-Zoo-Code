@@ -708,7 +708,8 @@
 			"howItWorks": "Dory Code はこのコンピューターにインストールされた {{name}} CLI を実行し、そのサインインを使用します。リクエストはサブスクリプションで支払われます。CLI 自身のツールは無効になります。Dory Code がすべてのツールを実行し、承認を求め、通常どおりチェックポイントを作成します。",
 			"setup": "始める前に CLI をインストールし、ターミナルで \"{{loginCommand}}\" を実行してサインインしてください。",
 			"museCode": "Meta Muse Code",
-			"antigravity": "Google Antigravity"
+			"antigravity": "Google Antigravity",
+			"mistralVibe": "Mistral Vibe"
 		}
 	},
 	"checkpoints": {

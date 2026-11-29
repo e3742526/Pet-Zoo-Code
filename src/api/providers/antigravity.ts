@@ -24,27 +24,36 @@ const COMMANDS: CliFailureCommands = {
 }
 
 /**
- * Settings for this session only (never saved). `request-review` makes the headless CLI refuse
- * every tool action that needs approval. This overrides an `always-proceed` value in the user's
- * own Antigravity settings.
+ * Permission rules that refuse every built-in tool action, in subagents too. A deny rule wins over
+ * the allow rules and the `always-proceed` mode in the user's own Antigravity settings.
  */
-const SESSION_SETTINGS = JSON.stringify({ toolPermission: "request-review" })
+const DENIED_PERMISSIONS = [
+	"read_file(*)",
+	"write_file(*)",
+	"command(*)",
+	"unsandboxed(*)",
+	"mcp(*)",
+	"read_url(*)",
+	"execute_url(*)",
+]
+
+/** Settings for this session only (never saved). */
+const SESSION_SETTINGS = JSON.stringify({
+	toolPermission: "request-review",
+	allowNonWorkspaceAccess: false,
+	permissions: { deny: DENIED_PERMISSIONS },
+})
 
 /**
  * Flags that turn `agy` into a model backend for one Zoo Code turn.
  *
- * Verified with agy 1.5.16: plan mode plus `request-review` permission did not run commands or
- * write workspace files even when the model was told to; slash commands in the prompt are not
- * expanded. The prompt goes through stdin as one stream-json message, so its size is not limited
- * by the command line.
+ * Verified with agy 1.5.20. `request-review` alone is not enough: the headless CLI still read any
+ * file on disk, and a subagent ran read-only shell commands. With the deny rules, file reads,
+ * writes, and commands were refused, and the turn continued. `--mode plan` is not used: the CLI
+ * reports that it has no effect together with `--disable-slash-commands`. The prompt goes through
+ * stdin as one stream-json message, so its size is not limited by the command line.
  */
-export const ANTIGRAVITY_RESTRICTION_FLAGS = [
-	"--mode",
-	"plan",
-	"--settings",
-	SESSION_SETTINGS,
-	"--disable-slash-commands",
-] as const
+export const ANTIGRAVITY_RESTRICTION_FLAGS = ["--settings", SESSION_SETTINGS, "--disable-slash-commands"] as const
 
 export class AntigravityHandler extends CliSubscriptionHandler {
 	protected readonly providerId = providerIdentifiers.antigravity

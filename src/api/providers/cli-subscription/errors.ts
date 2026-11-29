@@ -33,6 +33,8 @@ export function getCliFailureHint(diagnostic: string, commands: CliFailureComman
 			"login required",
 			"please log in",
 			"please sign in",
+			"missing mistral_api_key",
+			"invalid api key",
 		])
 	) {
 		return `Sign in again with \`${commands.login}\` in a terminal.`

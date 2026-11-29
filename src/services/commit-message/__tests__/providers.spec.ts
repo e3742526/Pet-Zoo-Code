@@ -32,7 +32,7 @@ vi.mock("../../../utils/single-completion-handler", () => ({ singleCompletionHan
 const complete = vi.mocked(singleCompletionHandler)
 const dory = vi.mocked(runJsonlProcess)
 const MESSAGE = "feat: draft commit messages"
-const { anthropic, openaiCodex, antigravity, museCode, kimiCode } = providerIdentifiers
+const { anthropic, openaiCodex, antigravity, museCode, mistralVibe, kimiCode } = providerIdentifiers
 const profiles: CommitProfile[] = [
 	{ id: "key", settings: { apiProvider: anthropic, apiKey: "test-key" } },
 	{ id: "agy", settings: { apiProvider: antigravity } },
@@ -79,7 +79,7 @@ it("falls back from signed-in services to CLI agents and then to configured APIs
 	})
 
 	await expect(draft()).resolves.toBe(MESSAGE)
-	expect(attempts).toEqual([openaiCodex, antigravity, museCode, "dory", anthropic, kimiCode])
+	expect(attempts).toEqual([openaiCodex, antigravity, museCode, mistralVibe, "dory", anthropic, kimiCode])
 })
 
 it("uses a successful signed-in service without starting the CLI wrapper or an API request", async () => {
@@ -101,7 +101,12 @@ it("uses the Dory wrapper before API profiles", async () => {
 			cwd: "/repo",
 		}),
 	)
-	expect(complete.mock.calls.map(([profile]) => profile.apiProvider)).toEqual([openaiCodex, antigravity, museCode])
+	expect(complete.mock.calls.map(([profile]) => profile.apiProvider)).toEqual([
+		openaiCodex,
+		antigravity,
+		museCode,
+		mistralVibe,
+	])
 })
 
 it("uses only the selected profile when it fails", async () => {

@@ -23,6 +23,7 @@ import {
 	mimoDefaultModelId,
 	museCodeDefaultModelId,
 	antigravityDefaultModelId,
+	mistralVibeDefaultModelId,
 	poeDefaultModelId,
 	requestyDefaultModelId,
 	unboundDefaultModelId,
@@ -68,6 +69,10 @@ export const PROVIDER_SERVICE_CONFIG: Partial<Record<ProviderName, ProviderServi
 		serviceName: "Antigravity",
 		serviceUrl: "https://antigravity.google/docs/cli",
 	},
+	[providerIdentifiers.mistralVibe]: {
+		serviceName: "Mistral Vibe",
+		serviceUrl: "https://docs.mistral.ai/mistral-vibe/overview",
+	},
 	[providerIdentifiers.baseten]: { serviceName: "Baseten", serviceUrl: "https://baseten.co" },
 	[providerIdentifiers.ollama]: { serviceName: "Ollama", serviceUrl: "https://ollama.ai" },
 	[providerIdentifiers.lmstudio]: { serviceName: "LM Studio", serviceUrl: "https://lmstudio.ai/docs" },
@@ -97,6 +102,7 @@ export const PROVIDER_DEFAULT_MODEL_IDS: Partial<Record<ProviderName, string>> =
 	[providerIdentifiers.mimo]: mimoDefaultModelId,
 	[providerIdentifiers.museCode]: museCodeDefaultModelId,
 	[providerIdentifiers.antigravity]: antigravityDefaultModelId,
+	[providerIdentifiers.mistralVibe]: mistralVibeDefaultModelId,
 	[providerIdentifiers.baseten]: basetenDefaultModelId,
 }
 
@@ -137,6 +143,7 @@ const PROVIDER_MODEL_CONFIG: Partial<Record<ProviderName, ProviderModelConfig>> 
 	[providerIdentifiers.mimo]: { field: "apiModelId", default: mimoDefaultModelId },
 	[providerIdentifiers.museCode]: { field: "apiModelId", default: museCodeDefaultModelId },
 	[providerIdentifiers.antigravity]: { field: "apiModelId", default: antigravityDefaultModelId },
+	[providerIdentifiers.mistralVibe]: { field: "apiModelId", default: mistralVibeDefaultModelId },
 	[providerIdentifiers.mistral]: { field: "apiModelId", default: mistralDefaultModelId },
 	[providerIdentifiers.xai]: { field: "apiModelId", default: xaiDefaultModelId },
 	[providerIdentifiers.baseten]: { field: "apiModelId", default: basetenDefaultModelId },

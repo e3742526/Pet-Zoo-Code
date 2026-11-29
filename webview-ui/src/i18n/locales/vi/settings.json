@@ -708,7 +708,8 @@
 			"howItWorks": "Dory Code chạy CLI {{name}} đã cài trên máy này và dùng phiên đăng nhập của nó, nên gói đăng ký của bạn trả cho các yêu cầu. Các công cụ riêng của CLI bị tắt. Dory Code chạy mọi công cụ, xin bạn phê duyệt và tạo checkpoint như thường lệ.",
 			"setup": "Trước khi bắt đầu, hãy cài CLI và đăng nhập bằng \"{{loginCommand}}\" trong terminal.",
 			"museCode": "Meta Muse Code",
-			"antigravity": "Google Antigravity"
+			"antigravity": "Google Antigravity",
+			"mistralVibe": "Mistral Vibe"
 		}
 	},
 	"checkpoints": {

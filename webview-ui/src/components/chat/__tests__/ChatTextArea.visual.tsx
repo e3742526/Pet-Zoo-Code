@@ -4,7 +4,7 @@ import { mountedStory } from "../../../../playwright/mounted-story"
 import { applyVisualTheme, visualThemes } from "../../../../playwright/themes"
 import { getCapturedVscodeMessages } from "../../../../playwright/vscode-messages"
 
-test("shows the included usage control and allowance at 320px", async ({ mount, page }) => {
+test("places the included usage control below the prompt at 320px", async ({ mount, page }) => {
 	await page.setViewportSize({ width: 320, height: 700 })
 	const component = mountedStory(await mount("chat-text-area", { withProviderAllowance: true }))
 	await applyVisualTheme(page, visualThemes[0])
@@ -44,8 +44,11 @@ test("shows the included usage control and allowance at 320px", async ({ mount, 
 	await expect(popover).toBeVisible()
 	await expect(popover.getByRole("meter")).toHaveCount(2)
 	const story = component.getByTestId("chat-text-area-story")
+	const promptBox = (await story.getByRole("textbox").boundingBox())!
+	const usageBox = (await button.boundingBox())!
+	expect(usageBox.y).toBeGreaterThanOrEqual(promptBox.y + promptBox.height)
 	await expectBoundedLayout(page, story, {
-		actionRows: [story.getByTestId("composer-toolbar")],
+		actionRows: [story.getByTestId("composer-toolbar"), story.getByTestId("composer-footer")],
 		focusedControl: popover.getByRole("button", { name: "Refresh" }),
 	})
 	await expect(page).toHaveScreenshot("chat-composer-provider-allowance.png")
@@ -66,7 +69,7 @@ for (const theme of visualThemes) {
 		await expect(editor).toBeFocused()
 		await expect(story).toHaveScreenshot(`chat-composer-focus-${theme.name}.png`)
 		await expectBoundedLayout(page, story, {
-			actionRows: [story.getByTestId("composer-toolbar"), story.locator(".flex.items-center.gap-2").last()],
+			actionRows: [story.getByTestId("composer-toolbar"), story.getByTestId("composer-footer")],
 			focusedControl: editor,
 		})
 	})

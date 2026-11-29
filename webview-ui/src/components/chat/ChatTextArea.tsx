@@ -1087,20 +1087,6 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 								title={t("chat:selectModel")}
 								triggerClassName="min-w-[48px] max-w-full flex-auto overflow-hidden"
 							/>
-							{!nativeEngine && supportsProviderAllowance(allowanceProvider) && (
-								<ProviderAllowanceControl
-									key={JSON.stringify([
-										allowanceProvider,
-										currentConfigId,
-										apiConfiguration.antigravityExecutablePath,
-										apiConfiguration.museCodeExecutablePath,
-										apiConfiguration.mistralVibeExecutablePath,
-										openAiCodexIsAuthenticated,
-									])}
-									provider={allowanceProvider}
-									profileId={currentConfigId}
-								/>
-							)}
 						</>
 					)}
 					<PromptShortcuts
@@ -1453,7 +1439,7 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 					/>
 				)}
 
-				<div className="flex items-center gap-2">
+				<div className="flex items-center gap-2" data-testid="composer-footer">
 					<div className="flex items-center gap-2 min-w-0 overflow-clip flex-1 min-[310px]:flex-wrap min-[310px]:overflow-visible">
 						{!nativeEngine && (
 							<>
@@ -1470,7 +1456,21 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 							</>
 						)}
 					</div>
-					<div className={cn("flex flex-shrink-0 items-center gap-0.5 h-5 leading-none pr-2")}>
+					<div className="flex flex-shrink-0 items-center gap-0.5 min-h-5 leading-none pr-2">
+						{showEngineConnection && !nativeEngine && supportsProviderAllowance(allowanceProvider) && (
+							<ProviderAllowanceControl
+								key={JSON.stringify([
+									allowanceProvider,
+									currentConfigId,
+									apiConfiguration.antigravityExecutablePath,
+									apiConfiguration.museCodeExecutablePath,
+									apiConfiguration.mistralVibeExecutablePath,
+									openAiCodexIsAuthenticated,
+								])}
+								provider={allowanceProvider}
+								profileId={currentConfigId}
+							/>
+						)}
 						{isTtsPlaying && (
 							<StandardTooltip content={t("chat:stopTts")}>
 								<button

@@ -15,10 +15,15 @@ import { getModelParams } from "../transform/model-params"
 
 import { CliSubscriptionHandler, type CliTurnEvent, type CliTurnRequest } from "./cli-subscription/base-handler"
 import { BUILT_IN_TOOL_CORRECTION } from "./cli-subscription/prompt"
-import { formatCliFailure, ProviderQuotaExhaustedError, type CliFailureCommands } from "./cli-subscription/errors"
+import {
+	createStructuredCliError,
+	formatCliFailure,
+	ProviderQuotaExhaustedError,
+	type CliFailureCommands,
+} from "./cli-subscription/errors"
 import { resolveCliExecutable } from "./cli-subscription/executable"
 import { MuseEventReducer } from "./cli-subscription/muse-events"
-import { runJsonlProcess } from "./cli-subscription/process"
+import { buildCliEnvironment, runJsonlProcess } from "./cli-subscription/process"
 
 const LABEL = "Muse Code"
 
@@ -58,7 +63,20 @@ export const MUSE_RESTRICTION_FLAGS = [
 const MAX_BUILT_IN_TOOL_RETRIES = 1
 const SUBSCRIPTION_QUOTA_REASON =
 	/^(?:API error 429(?: \[request_id=[^\]\r\n]+\])?: )?Subscription (?:quota exhausted|limit reached)\b/i
-const SERVER_FAILURE_REASON = /^server_error(?:\s*:|$)/i
+
+/**
+ * Environment for a Muse turn. `META_API_KEY` overrides the user's `muse login` subscription
+ * credentials, so it is removed to keep billing on the Muse Code subscription.
+ */
+export function buildMuseEnvironment(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+	const env = buildCliEnvironment(base)
+	for (const key of Object.keys(env)) {
+		if (key.toUpperCase() === "META_API_KEY") {
+			delete env[key]
+		}
+	}
+	return env
+}
 
 export class MuseCodeHandler extends CliSubscriptionHandler {
 	protected readonly providerId = providerIdentifiers.museCode
@@ -138,6 +156,7 @@ export class MuseCodeHandler extends CliSubscriptionHandler {
 			executable,
 			args: this.buildArgs(promptFile),
 			cwd: request.workingDirectory,
+			env: buildMuseEnvironment(),
 			signal: request.signal,
 			inactivityTimeoutMs: this.timeoutMs,
 			label: LABEL,
@@ -162,9 +181,7 @@ export class MuseCodeHandler extends CliSubscriptionHandler {
 				if (SUBSCRIPTION_QUOTA_REASON.test(terminal.reason)) {
 					throw new ProviderQuotaExhaustedError(message)
 				}
-				if (SERVER_FAILURE_REASON.test(terminal.reason)) {
-					throw new Error(message, { cause: { code: "server_error" } })
-				}
+				throw createStructuredCliError(message, terminal.reason)
 			}
 			throw new Error(message)
 		}

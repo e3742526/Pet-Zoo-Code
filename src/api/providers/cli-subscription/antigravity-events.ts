@@ -41,7 +41,7 @@ export class AntigravityEventReducer {
 	private streamedText = false
 	private errorMessages: string[] = []
 	conversationId: string | undefined
-	/** Names of built-in tools the CLI ran (should stay empty under the read-only settings). */
+	/** Names of built-in tools the model attempted, including calls that the CLI denied. */
 	readonly builtInToolsUsed: string[] = []
 
 	get result(): AntigravityResult | undefined {
@@ -80,7 +80,12 @@ export class AntigravityEventReducer {
 	private consumeStep(step: unknown): CliTurnEvent[] {
 		if (!isRecord(step) || this.resultValue) return []
 
-		if (step.step_type === "tool" && typeof step.tool_name === "string" && step.state === "ACTIVE") {
+		if (
+			step.step_type === "tool" &&
+			typeof step.tool_name === "string" &&
+			(step.state === "ACTIVE" || step.state === "DONE") &&
+			!this.builtInToolsUsed.includes(step.tool_name)
+		) {
 			this.builtInToolsUsed.push(step.tool_name)
 		}
 

@@ -5,7 +5,7 @@ import { fileURLToPath } from "url"
 import { createElement } from "react"
 import pWaitFor from "p-wait-for"
 
-import { providerIdentifiers } from "@roo-code/types"
+import { getProviderDefaultModelId, providerIdentifiers } from "@roo-code/types"
 import { setLogger } from "@roo-code/vscode-shim"
 
 import {
@@ -23,7 +23,7 @@ import { JsonEventEmitter } from "@/agent/json-event-emitter.js"
 
 import { loadSettings } from "@/lib/storage/index.js"
 import { readWorkspaceTaskSessions, resolveWorkspaceResumeSessionId } from "@/lib/task-history/index.js"
-import { getEnvVarName, getApiKeyFromEnv } from "@/lib/utils/provider.js"
+import { getEnvVarName, getApiKeyFromEnv, providerRequiresApiKey } from "@/lib/utils/provider.js"
 import { validateTerminalShellPath } from "@/lib/utils/shell.js"
 import { getDefaultExtensionPath } from "@/lib/utils/extension.js"
 import { isValidSessionId } from "@/lib/utils/session-id.js"
@@ -52,8 +52,13 @@ function normalizeError(error: unknown): Error {
 	return error instanceof Error ? error : new Error(String(error))
 }
 
-export function resolveModel(flagModel?: string, settingsModel?: string): string {
-	return flagModel || settingsModel || DEFAULT_FLAGS.model
+export function resolveModel(flagModel?: string, settingsModel?: string, provider?: SupportedProvider): string {
+	if (flagModel) return flagModel
+	if (settingsModel) return settingsModel
+	if (provider && provider !== providerIdentifiers.openrouter) {
+		return getProviderDefaultModelId(provider, { apiProvider: provider })
+	}
+	return DEFAULT_FLAGS.model
 }
 
 export function resolveReasoningEffort(
@@ -151,9 +156,15 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 
 	// Determine effective values: CLI flags > settings file > DEFAULT_FLAGS.
 	const effectiveMode = flagOptions.mode || settings.mode || DEFAULT_FLAGS.mode
-	const effectiveModel = resolveModel(flagOptions.model, settings.model)
-	const effectiveReasoningEffort = resolveReasoningEffort(flagOptions.reasoningEffort, settings.reasoningEffort)
 	const effectiveProvider = resolveProvider(flagOptions.provider, settings.provider)
+	// A saved model belongs to the saved provider, which defaults to OpenRouter in older settings.
+	const savedModel = effectiveProvider === resolveProvider(undefined, settings.provider) ? settings.model : undefined
+	const effectiveModel = resolveModel(
+		flagOptions.model,
+		savedModel,
+		isSupportedProvider(effectiveProvider) ? effectiveProvider : undefined,
+	)
+	const effectiveReasoningEffort = resolveReasoningEffort(flagOptions.reasoningEffort, settings.reasoningEffort)
 	const effectiveWorkspacePath = resolveWorkspacePath(flagOptions.workspace)
 	const legacyRequireApprovalFromSettings = resolveLegacyRequireApproval(
 		settings.requireApproval,
@@ -218,13 +229,20 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 	// TODO: Validate the API key for the chosen provider.
 	// TODO: Validate the model for the chosen provider.
 
-	extensionHostOptions.apiKey = flagOptions.apiKey || getApiKeyFromEnv(extensionHostOptions.provider)
+	if (providerRequiresApiKey(extensionHostOptions.provider)) {
+		extensionHostOptions.apiKey = flagOptions.apiKey || getApiKeyFromEnv(extensionHostOptions.provider)
 
-	if (!extensionHostOptions.apiKey) {
-		console.error(`[CLI] Error: No API key provided. Use --api-key or set the appropriate environment variable.`)
-		console.error(`[CLI] For ${extensionHostOptions.provider}, set ${getEnvVarName(extensionHostOptions.provider)}`)
+		if (!extensionHostOptions.apiKey) {
+			console.error(
+				`[CLI] Error: No API key provided. Use --api-key or set the appropriate environment variable.`,
+			)
+			const envVar = getEnvVarName(extensionHostOptions.provider)
+			if (envVar) {
+				console.error(`[CLI] For ${extensionHostOptions.provider}, set ${envVar}`)
+			}
 
-		process.exit(1)
+			process.exit(1)
+		}
 	}
 
 	if (!fs.existsSync(extensionHostOptions.workspacePath)) {

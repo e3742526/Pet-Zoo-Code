@@ -5,8 +5,12 @@ export const supportedProviders = [
 	providerIdentifiers.anthropic,
 	providerIdentifiers.openaiNative,
 	providerIdentifiers.gemini,
+	providerIdentifiers.mistral,
 	providerIdentifiers.openrouter,
 	providerIdentifiers.vercelAiGateway,
+	providerIdentifiers.museCode,
+	providerIdentifiers.antigravity,
+	providerIdentifiers.mistralVibe,
 ] as const satisfies ProviderName[]
 
 export type SupportedProvider = (typeof supportedProviders)[number]

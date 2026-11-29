@@ -2,7 +2,14 @@ import fs from "fs"
 import path from "path"
 import os from "os"
 
-import { providerIdentifiers } from "@roo-code/types"
+import {
+	anthropicDefaultModelId,
+	antigravityDefaultModelId,
+	mistralDefaultModelId,
+	mistralVibeDefaultModelId,
+	museCodeDefaultModelId,
+	providerIdentifiers,
+} from "@roo-code/types"
 import { DEFAULT_FLAGS, FlagOptions } from "@/types/index.js"
 import {
 	resolveLegacyRequireApproval,
@@ -50,6 +57,15 @@ describe("resolveModel", () => {
 
 	it("uses the default model when neither the CLI flag nor settings provide one", () => {
 		expect(resolveModel()).toBe(DEFAULT_FLAGS.model)
+	})
+
+	it.each([
+		[providerIdentifiers.museCode, museCodeDefaultModelId],
+		[providerIdentifiers.antigravity, antigravityDefaultModelId],
+		[providerIdentifiers.mistralVibe, mistralVibeDefaultModelId],
+		[providerIdentifiers.mistral, mistralDefaultModelId],
+	] as const)("uses the provider default model for %s when unset", (provider, expectedModel) => {
+		expect(resolveModel(undefined, undefined, provider)).toBe(expectedModel)
 	})
 })
 
@@ -146,6 +162,71 @@ describe("run command option resolution", () => {
 		expect(runCommandMocks.runTask).toHaveBeenCalledWith("test prompt", undefined)
 		expect(exitSpy).toHaveBeenCalledWith(0)
 	})
+
+	it.each([
+		[providerIdentifiers.museCode, museCodeDefaultModelId],
+		[providerIdentifiers.antigravity, antigravityDefaultModelId],
+		[providerIdentifiers.mistralVibe, mistralVibeDefaultModelId],
+	] as const)("runs CLI subscription provider %s without requiring an API key", async (provider, expectedModel) => {
+		runCommandMocks.loadSettings.mockResolvedValue({})
+		const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => undefined as never)
+		const flags: FlagOptions = {
+			continue: false,
+			workspace: workspacePath,
+			print: true,
+			stdinPromptStream: false,
+			signalOnlyExit: false,
+			debug: false,
+			requireApproval: false,
+			exitOnError: false,
+			provider,
+			ephemeral: true,
+			oneshot: false,
+		}
+
+		await run("test prompt", flags)
+
+		expect(runCommandMocks.options).toEqual([
+			expect.objectContaining({
+				provider,
+				model: expectedModel,
+				workspacePath,
+			}),
+		])
+		expect(runCommandMocks.options[0]).not.toHaveProperty("apiKey")
+		expect(exitSpy).toHaveBeenCalledWith(0)
+	})
+
+	it.each([
+		[providerIdentifiers.antigravity, providerIdentifiers.openrouter, undefined, antigravityDefaultModelId],
+		[providerIdentifiers.antigravity, undefined, undefined, antigravityDefaultModelId],
+		[providerIdentifiers.antigravity, providerIdentifiers.antigravity, undefined, "saved-model"],
+		[providerIdentifiers.antigravity, providerIdentifiers.openrouter, "explicit-model", "explicit-model"],
+		[providerIdentifiers.anthropic, providerIdentifiers.openrouter, undefined, anthropicDefaultModelId],
+		[providerIdentifiers.openrouter, providerIdentifiers.anthropic, undefined, DEFAULT_FLAGS.model],
+	])(
+		"resolves the model for %s when the saved provider is %s and the model flag is %s",
+		async (provider, savedProvider, model, expected) => {
+			runCommandMocks.loadSettings.mockResolvedValue({ provider: savedProvider, model: "saved-model" })
+			vi.spyOn(process, "exit").mockImplementation(() => undefined as never)
+			await run("test prompt", {
+				continue: false,
+				workspace: workspacePath,
+				print: true,
+				stdinPromptStream: false,
+				signalOnlyExit: false,
+				debug: false,
+				requireApproval: false,
+				exitOnError: false,
+				provider,
+				apiKey: "test-api-key",
+				model,
+				ephemeral: true,
+				oneshot: false,
+			})
+			expect(runCommandMocks.options).toEqual([expect.objectContaining({ model: expected })])
+		},
+	)
 })
 
 describe("run command --prompt-file option", () => {

@@ -15,6 +15,22 @@ export function summaryExcerpt(text: string, limit: number): string {
 
 type Message = Anthropic.MessageParam
 
+/** Some providers cannot cancel token counting. Drop the result if the caller has stopped waiting. */
+export async function waitForContext<T>(
+	signal: AbortSignal | undefined,
+	start: () => Promise<T>,
+): Promise<T | undefined> {
+	if (!signal) return start()
+	if (signal.aborted) return undefined
+	try {
+		const value = await detachOnAbort(start(), signal)
+		return signal.aborted ? undefined : value
+	} catch (error) {
+		if (signal.aborted) return undefined
+		throw error
+	}
+}
+
 function shorten(messages: Message[], limit: number): Message[] {
 	return messages.map(({ role, content }) => ({
 		role,
@@ -47,15 +63,30 @@ export async function fitSummaryRequest(
 		...(metadata?.tools?.length ? [{ type: "text" as const, text: JSON.stringify(metadata.tools) }] : []),
 	]
 	const signal = metadata?.abortSignal
-	let limit = Math.max(128, Math.min(100_000, budget * 3))
-	for (let pass = 0; pass < 5; pass++) {
+	// Start at the actual longest block. A larger cap can repeat the same
+	// oversized request on every pass when the history has many short turns.
+	let longest = 0
+	for (const { content } of history) {
+		if (typeof content === "string") {
+			longest = Math.max(longest, content.length)
+		} else {
+			for (const block of content) {
+				if (block.type === "text") longest = Math.max(longest, block.text.length)
+			}
+		}
+	}
+	let limit = Math.max(128, Math.min(100_000, budget * 3, longest))
+	const maxPasses = 5
+	for (let pass = 1; pass <= maxPasses; pass++) {
 		if (signal?.aborted) return undefined
+		// Check the smallest allowed excerpt before giving up.
+		if (pass === maxPasses) limit = 128
 		const request = [...shorten(history, limit), instructions]
 		const blocks = request.flatMap(({ content }) =>
 			typeof content === "string" ? [{ type: "text" as const, text: content }] : content,
 		)
-		const count = handler.countTokens([...fixed, ...blocks])
-		const tokens = await (signal ? detachOnAbort(count, signal) : count)
+		const tokens = await waitForContext(signal, () => handler.countTokens([...fixed, ...blocks]))
+		if (tokens === undefined) return undefined
 		if (tokens >= 0 && tokens <= budget) return request
 		if (!Number.isFinite(tokens) || limit <= 128) return undefined
 		limit = Math.max(128, Math.floor(limit * Math.min(0.5, budget / tokens)))

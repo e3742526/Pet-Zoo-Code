@@ -23,6 +23,7 @@ import { providerIdentifiers } from "@roo-code/types/provider-identifiers"
 import { attemptCompletionTool, type AttemptCompletionCallbacks } from "../../tools/AttemptCompletionTool"
 import type { ToolUse } from "../../../shared/tools"
 import { setAbortLatch } from "../../../test-utils/run-state"
+import { OutputInterceptor } from "../../../integrations/terminal/OutputInterceptor"
 
 type TaskPersistenceAccess = {
 	addToApiConversationHistory: (message: Anthropic.MessageParam) => Promise<void>
@@ -309,6 +310,38 @@ describe("Task persistence", () => {
 	// ── saveApiConversationHistory (via retrySaveApiConversationHistory) ──
 
 	describe("saveApiConversationHistory", () => {
+		it.each(["chat", "api", "neither"])(
+			"cleans up after rewind only if both writes succeed (failed write = %s)",
+			async (failure) => {
+				const task = new Task({
+					provider: mockProvider,
+					apiConfiguration: mockApiConfig,
+					task: "test task",
+					startTask: false,
+				})
+				task.clineMessages = [{ ts: 200, type: "say", say: "text", text: "remove" }]
+				task.apiConversationHistory = [{ ts: 200, role: "user", content: "remove" }]
+				task.commandHistory.push({ schemaVersion: 1, command: "shell", outcome: 0, artifact: "cmd-200.txt" })
+				const cleanup = vi.spyOn(OutputInterceptor, "cleanupByIds").mockResolvedValue(undefined)
+				try {
+					if (failure === "chat") mockSaveTaskMessages.mockRejectedValueOnce(new Error("disk full"))
+					if (failure === "api") mockSaveApiMessages.mockRejectedValueOnce(new Error("disk full"))
+					const rewind = task.messageManager.rewindToTimestamp(200)
+					if (failure === "neither") {
+						await rewind
+						expect(cleanup).toHaveBeenCalledOnce()
+						expect(task.commandHistory[0].artifact).toBeUndefined()
+					} else {
+						await expect(rewind).rejects.toThrow(/rewind/i)
+						expect(cleanup).not.toHaveBeenCalled()
+						expect(task.commandHistory[0].artifact).toBe("cmd-200.txt")
+					}
+				} finally {
+					cleanup.mockRestore()
+				}
+			},
+		)
+
 		it("returns true on success", async () => {
 			mockSaveApiMessages.mockResolvedValueOnce([])
 

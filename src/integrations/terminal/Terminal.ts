@@ -154,13 +154,26 @@ export class Terminal extends BaseTerminal {
 		return mergePromise(process, promise)
 	}
 
+	/** A terminal can close before VS Code has accepted the command. */
+	public finishOnClose(): void {
+		if (!this.busy || !this.process) return
+		const details = TerminalProcess.interpretExitCode(undefined)
+		if (this.process instanceof TerminalProcess && !this.process.ownExecution && !this.running) {
+			details.commandSubmitted = false
+		}
+		this.shellExecutionComplete(details)
+	}
+
 	// A close can settle the process during shell setup. Never resubmit that command
 	// through the fallback. A lost process on an open terminal is not a close.
 	private settleIfFinalized(process: TerminalProcess): boolean {
-		if (this.process === process || !this.isClosed()) {
+		if (!this.isClosed()) {
 			return false
 		}
 
+		if (this.process === process) {
+			this.finishOnClose()
+		}
 		process.emit("completed", "<terminal closed before the command was submitted>")
 		process.continue()
 
@@ -180,16 +193,24 @@ export class Terminal extends BaseTerminal {
 
 		return new Promise<void>((resolve, reject) => {
 			const ref = { disposable: null as vscode.Disposable | null }
+			const process = this.process
+			const stopWaiting = () => {
+				clearTimeout(timer)
+				ref.disposable?.dispose()
+				process?.off("shell_execution_complete", stopWaiting)
+				resolve()
+			}
 			const timer = setTimeout(() => {
 				ref.disposable?.dispose()
+				process?.off("shell_execution_complete", stopWaiting)
 				reject(new Error(`Shell integration did not activate within ${timeoutMs / 1000}s`))
 			}, timeoutMs)
 
+			// Closing during shell setup must wake the waiter before its fallback timeout.
+			process?.once("shell_execution_complete", stopWaiting)
 			ref.disposable = vscode.window.onDidChangeTerminalShellIntegration((e) => {
 				if (e.terminal === this.terminal) {
-					clearTimeout(timer)
-					ref.disposable?.dispose()
-					resolve()
+					stopWaiting()
 				}
 			})
 		})

@@ -69,6 +69,8 @@ export interface RooTerminalProcessEvents {
 
 export interface ExitCodeDetails {
 	exitCode: number | undefined
+	/** False when the terminal closed during setup, before command submission. */
+	commandSubmitted?: boolean
 	signal?: number | undefined
 	signalName?: string
 	coreDumpPossible?: boolean

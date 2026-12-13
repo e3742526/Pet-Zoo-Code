@@ -5,6 +5,7 @@ import { TelemetryService } from "@roo-code/telemetry"
 
 import { ApiHandler, ApiHandlerCreateMessageMetadata } from "../../api"
 import { MAX_CONDENSE_THRESHOLD, MIN_CONDENSE_THRESHOLD, summarizeConversation, SummarizeResponse } from "../condense"
+import { waitForContext } from "../condense/requestBudget"
 import { ApiMessage } from "../task-persistence/apiMessages"
 import { ANTHROPIC_DEFAULT_MAX_TOKENS } from "@roo-code/types"
 import type { CommandObservation } from "../commandObservation"
@@ -328,17 +329,20 @@ export async function manageContext({
 	let error: string | undefined
 	let errorDetails: string | undefined
 	let cost = 0
-	if (metadata?.abortSignal?.aborted) return { messages, summary: "", cost, prevContextTokens: totalTokens }
+	const signal = metadata?.abortSignal
+	const cancelled = (prevContextTokens = totalTokens) => ({ messages, summary: "", cost, prevContextTokens })
+	if (signal?.aborted) return cancelled()
 	// Calculate the maximum tokens reserved for response
 	// vscode-lm reports maxTokens: -1 (unlimited); a negative reserve must not distort the window math.
 	const reservedTokens = maxTokens && maxTokens > 0 ? maxTokens : ANTHROPIC_DEFAULT_MAX_TOKENS
 
 	// Estimate tokens for the last message (which is always a user message)
-	const lastMessage = messages[messages.length - 1]
-	const lastMessageContent = lastMessage.content
-	const lastMessageTokens = Array.isArray(lastMessageContent)
-		? await estimateTokenCount(lastMessageContent, apiHandler)
-		: await estimateTokenCount([{ type: "text", text: lastMessageContent as string }], apiHandler)
+	const count = (content: ApiMessage["content"]) =>
+		waitForContext(signal, () =>
+			estimateTokenCount(typeof content === "string" ? [{ type: "text", text: content }] : content, apiHandler),
+		)
+	const lastMessageTokens = await count(messages[messages.length - 1].content)
+	if (lastMessageTokens === undefined || signal?.aborted) return cancelled()
 
 	// Calculate total effective tokens (totalTokens never includes the last message)
 	const prevContextTokens = totalTokens + lastMessageTokens
@@ -375,7 +379,7 @@ export async function manageContext({
 			useAvailableInputForContextPercent,
 		})
 		if (contextPercent >= effectiveThreshold || prevContextTokens > allowedTokens) {
-			if (metadata?.abortSignal?.aborted) return { messages, summary: "", cost, prevContextTokens }
+			if (signal?.aborted) return cancelled(prevContextTokens)
 			// Attempt to intelligently condense the context
 			const result = await summarizeConversation({
 				messages,
@@ -402,7 +406,7 @@ export async function manageContext({
 		}
 	}
 
-	if (metadata?.abortSignal?.aborted) return { messages, summary: "", cost, prevContextTokens }
+	if (signal?.aborted) return cancelled(prevContextTokens)
 	// Fall back to sliding window truncation if needed
 	if (prevContextTokens > allowedTokens) {
 		const truncationResult = truncateConversation(messages, 0.5, taskId)
@@ -430,21 +434,14 @@ export async function manageContext({
 
 		// Include system prompt tokens so this value matches what we send to the API.
 		// Note: `prevContextTokens` is computed locally here (totalTokens + lastMessageTokens).
-		let newContextTokensAfterTruncation = await estimateTokenCount(
-			[{ type: "text", text: systemPrompt }],
-			apiHandler,
-		)
+		const systemTokens = await count(systemPrompt)
+		if (systemTokens === undefined || signal?.aborted) return cancelled(prevContextTokens)
+		let newContextTokensAfterTruncation = systemTokens
 
 		for (const msg of effectiveMessages) {
-			const content = msg.content
-			if (Array.isArray(content)) {
-				newContextTokensAfterTruncation += await estimateTokenCount(content, apiHandler)
-			} else if (typeof content === "string") {
-				newContextTokensAfterTruncation += await estimateTokenCount(
-					[{ type: "text", text: content }],
-					apiHandler,
-				)
-			}
+			const tokens = await count(msg.content)
+			if (tokens === undefined || signal?.aborted) return cancelled(prevContextTokens)
+			newContextTokensAfterTruncation += tokens
 		}
 
 		return {

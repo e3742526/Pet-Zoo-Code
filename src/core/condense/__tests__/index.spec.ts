@@ -771,6 +771,64 @@ describe("summarizeConversation", () => {
 		expect(result.summary).toBe("")
 	})
 
+	it.each([2, 3])("detaches from pending post-summary token count %i on cancellation", async (stage) => {
+		const controller = new AbortController()
+		const messages: ApiMessage[] = [
+			{ role: "user", content: "question" },
+			{ role: "assistant", content: "reply" },
+		]
+		let calls = 0
+		vi.mocked(mockApiHandler.countTokens).mockImplementation(async () => {
+			if (++calls !== stage) return 100
+			controller.abort()
+			return new Promise<number>(() => {})
+		})
+		const result = await summarizeConversation({
+			messages,
+			taskId,
+			systemPrompt: defaultSystemPrompt,
+			apiHandler: mockApiHandler,
+			metadata: {
+				taskId,
+				abortSignal: controller.signal,
+				tools: [{ type: "function", function: { name: "test" } }],
+			},
+		})
+		expect(result.messages).toBe(messages)
+		expect(result).toMatchObject({ summary: "", cost: 0.05 })
+		expect(result.condenseId).toBeUndefined()
+		expect(calls).toBe(stage)
+	})
+
+	it.each([true, false])("fits many medium turns only when the instructions fit (fits = %s)", async (fits) => {
+		const messages = Array.from({ length: 16 }, (_, i): ApiMessage => ({
+			role: i % 2 ? "assistant" : "user",
+			content: "x".repeat(500),
+		}))
+		const instructions = fits ? "Summarize this conversation" : "x".repeat(8000)
+		vi.mocked(mockApiHandler.countTokens).mockImplementation(async (blocks) =>
+			Math.ceil(blocks.reduce((sum, block) => sum + (block.type === "text" ? block.text.length : 0), 0) / 2),
+		)
+		const result = await summarizeConversation({
+			messages,
+			taskId,
+			systemPrompt: defaultSystemPrompt,
+			apiHandler: mockApiHandler,
+			customCondensingPrompt: instructions,
+		})
+		if (fits) {
+			expect(mockApiHandler.createMessage).toHaveBeenCalledOnce()
+			const request = vi.mocked(mockApiHandler.createMessage).mock.calls[0][1]
+			expect(request).toHaveLength(messages.length + 1)
+			expect(request.at(-1)?.content).toBe(instructions)
+			expect(request[0].content).toContain("omitted for summary")
+		} else {
+			expect(mockApiHandler.createMessage).not.toHaveBeenCalled()
+			expect(result.messages).toBe(messages)
+		}
+		expect(messages.every((message) => message.content.length === 500)).toBe(true)
+	})
+
 	it("bounds the request before dispatch and keeps the original tool output", async () => {
 		const body = "first" + "x".repeat(200_000) + "last"
 		const messages: ApiMessage[] = [

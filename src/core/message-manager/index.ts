@@ -123,7 +123,8 @@ export class MessageManager {
 	 * Truncate clineMessages to the specified index.
 	 */
 	private async truncateClineMessages(toIndex: number): Promise<void> {
-		await this.task.overwriteClineMessages(this.task.clineMessages.slice(0, toIndex))
+		const saved = await this.task.overwriteClineMessages(this.task.clineMessages.slice(0, toIndex))
+		if (saved === false) throw new Error("Could not save chat messages during rewind.")
 	}
 
 	/**
@@ -213,7 +214,8 @@ export class MessageManager {
 			apiHistory.length !== originalHistory.length || apiHistory.some((msg, i) => msg !== originalHistory[i])
 
 		if (historyChanged) {
-			await this.task.overwriteApiConversationHistory(apiHistory)
+			const saved = await this.task.overwriteApiConversationHistory(apiHistory)
+			if (saved === false) throw new Error("Could not save API history during rewind.")
 		}
 		if (skipCleanup) return
 

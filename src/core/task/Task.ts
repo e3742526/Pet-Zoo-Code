@@ -142,6 +142,7 @@ import {
 import { joinSegments, normalizeSegments, trimSegments } from "../../shared/mentionSegments"
 import { expandUserMentions, wrapUserMessage } from "../mentions/processUserContentMentions"
 import { getMessagesSinceLastSummary, summarizeConversation, getEffectiveApiHistory } from "../condense"
+import { waitForContext } from "../condense/requestBudget"
 import { MessageQueueService } from "../message-queue/MessageQueueService"
 import { type AutoDenyDetail, AutoApprovalHandler, checkAutoApproval } from "../auto-approval"
 import { MessageManager } from "../message-manager"
@@ -1590,12 +1591,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	// For API requests, consecutive same-role messages are merged via mergeConsecutiveApiMessages()
 	// so rewind/edit behavior can still reference original message boundaries.
 
-	/** Replaces the entire API conversation history and persists the new state. */
+	/** Return the save result so rewind can keep artifacts if the disk write fails. */
 	async overwriteApiConversationHistory(newHistory: ApiMessage[], persist = true) {
 		this.hydrateApiConversationHistory(newHistory)
-		if (persist) {
-			await this.saveApiConversationHistory(false)
-		}
+		return persist ? this.saveApiConversationHistory(false) : undefined
 	}
 
 	/**
@@ -1784,12 +1783,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		await this.saveClineMessages()
 	}
 
-	/** Replaces the entire Cline message history, restores todo state, and persists. */
+	/** Restore todo state and return the save result when persistence was requested. */
 	public async overwriteClineMessages(newMessages: ClineMessage[], persist = true) {
 		this.hydrateClineMessages(newMessages)
-		if (persist) {
-			await this.saveClineMessages(false)
-		}
+		return persist ? this.saveClineMessages(false) : undefined
 	}
 
 	private hydrateClineMessages(messages: ClineMessage[]) {
@@ -5928,7 +5925,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		// A cancellation landing during the rate-limit countdown, the bounded metadata
 		// wait, or the MCP wait inside getSystemPrompt must stop this request before any
 		// tool array, AbortController, or createMessage call is issued for it.
-		if (this.abort || this.abandoned) {
+		if (contextSignal.aborted || this.abort || this.abandoned) {
 			throw new Error(
 				`[Task#attemptApiRequest] task ${this.taskId}.${this.instanceId} aborted during request construction`,
 			)
@@ -5961,9 +5958,15 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			const lastMessageContent = lastMessage?.content
 			let lastMessageTokens = 0
 			if (lastMessageContent) {
-				lastMessageTokens = Array.isArray(lastMessageContent)
-					? await this.api.countTokens(lastMessageContent)
-					: await this.api.countTokens([{ type: "text", text: lastMessageContent as string }])
+				const tokens = await waitForContext(contextSignal, () =>
+					this.api.countTokens(
+						Array.isArray(lastMessageContent)
+							? lastMessageContent
+							: [{ type: "text", text: lastMessageContent }],
+					),
+				)
+				if (tokens === undefined || contextSignal.aborted) return
+				lastMessageTokens = tokens
 			}
 
 			const contextManagementWillRun = willManageContext({
@@ -6146,6 +6149,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 
 		const shouldIncludeTools = allTools.length > 0
+		if (contextSignal.aborted || this.abort || this.abandoned) return
 
 		// Create an AbortController to allow cancelling the request mid-stream
 		this.currentRequestAbortController = new AbortController()
@@ -6237,6 +6241,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						`Attempting automatic truncation...`,
 				)
 				await this.handleContextWindowExceededError(requestModelInfo)
+				if (abortSignal.aborted || this.abort || this.abandoned) return
 				// Retry the request after handling the context window error
 				yield* this.attemptApiRequest(retryAttempt + 1, retryOptions)
 				return

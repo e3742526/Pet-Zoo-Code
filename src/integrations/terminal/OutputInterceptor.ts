@@ -140,7 +140,13 @@ export class OutputInterceptor {
 			this.pendingChunks.push(chunk)
 
 			if (this.totalBytes > this.previewBytes) {
-				this.spillToDisk()
+				try {
+					this.spillToDisk()
+				} catch (error) {
+					// Directory creation can fail before the stream has an error listener.
+					this.writeError = error instanceof Error ? error : new Error(String(error))
+					this.pendingChunks = []
+				}
 			}
 		} else {
 			// Already spilling - write directly to disk
@@ -478,8 +484,10 @@ export class OutputInterceptor {
 			const files = await fs.promises.readdir(storageDir)
 			for (const file of files) {
 				const match = file.match(/^cmd-(\d+)\.txt$/)
-				if (match && !executionIds.has(match[1])) {
-					await fs.promises.unlink(path.join(storageDir, file)).catch(() => {})
+				// A running command has no finalization promise or history entry yet.
+				const name = path.join(storageDir, file)
+				if (match && !executionIds.has(match[1]) && !this.writing.has(name)) {
+					await fs.promises.unlink(name).catch(() => {})
 				}
 			}
 		} catch {

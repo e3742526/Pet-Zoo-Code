@@ -328,6 +328,7 @@ export async function manageContext({
 	let error: string | undefined
 	let errorDetails: string | undefined
 	let cost = 0
+	if (metadata?.abortSignal?.aborted) return { messages, summary: "", cost, prevContextTokens: totalTokens }
 	// Calculate the maximum tokens reserved for response
 	// vscode-lm reports maxTokens: -1 (unlimited); a negative reserve must not distort the window math.
 	const reservedTokens = maxTokens && maxTokens > 0 ? maxTokens : ANTHROPIC_DEFAULT_MAX_TOKENS
@@ -374,6 +375,7 @@ export async function manageContext({
 			useAvailableInputForContextPercent,
 		})
 		if (contextPercent >= effectiveThreshold || prevContextTokens > allowedTokens) {
+			if (metadata?.abortSignal?.aborted) return { messages, summary: "", cost, prevContextTokens }
 			// Attempt to intelligently condense the context
 			const result = await summarizeConversation({
 				messages,
@@ -389,6 +391,7 @@ export async function manageContext({
 				cwd,
 				rooIgnoreController,
 			})
+			if (metadata?.abortSignal?.aborted) return { messages, summary: "", cost: result.cost, prevContextTokens }
 			if (result.error) {
 				error = result.error
 				errorDetails = result.errorDetails
@@ -399,6 +402,7 @@ export async function manageContext({
 		}
 	}
 
+	if (metadata?.abortSignal?.aborted) return { messages, summary: "", cost, prevContextTokens }
 	// Fall back to sliding window truncation if needed
 	if (prevContextTokens > allowedTokens) {
 		const truncationResult = truncateConversation(messages, 0.5, taskId)

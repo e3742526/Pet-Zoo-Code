@@ -22,7 +22,7 @@ vi.mock("../../../utils/storage", () => ({
 }))
 vi.mock("../../../integrations/terminal/OutputInterceptor", () => ({
 	OutputInterceptor: {
-		cleanup: vi.fn().mockResolvedValue(undefined),
+		prune: vi.fn().mockResolvedValue(undefined),
 	},
 }))
 vi.mock("../../ignore/RooIgnoreController")
@@ -108,14 +108,12 @@ describe("Task dispose method", () => {
 		await Promise.resolve()
 
 		expect(disposalComplete).toBe(false)
-		expect(OutputInterceptor.cleanup).not.toHaveBeenCalled()
+		expect(OutputInterceptor.prune).not.toHaveBeenCalled()
 
 		resolveTaskDirectory!("/test/path/tasks/test-task")
 		await disposal
 
-		expect(OutputInterceptor.cleanup).toHaveBeenCalledWith(
-			path.join("/test/path/tasks/test-task", "command-output"),
-		)
+		expect(OutputInterceptor.prune).toHaveBeenCalledWith(path.join("/test/path/tasks/test-task", "command-output"))
 		expect(disposalComplete).toBe(true)
 	})
 
@@ -214,7 +212,7 @@ describe("Task dispose method", () => {
 
 	test("should wait for deferred output cleanup and memoize repeated disposal", async () => {
 		let resolveCleanup!: () => void
-		vi.mocked(OutputInterceptor.cleanup).mockReturnValueOnce(
+		vi.mocked(OutputInterceptor.prune).mockReturnValueOnce(
 			new Promise((resolve) => {
 				resolveCleanup = resolve
 			}),
@@ -227,7 +225,7 @@ describe("Task dispose method", () => {
 		void firstDisposal.then(() => {
 			disposalComplete = true
 		})
-		await vi.waitFor(() => expect(OutputInterceptor.cleanup).toHaveBeenCalledOnce())
+		await vi.waitFor(() => expect(OutputInterceptor.prune).toHaveBeenCalledOnce())
 
 		expect(secondDisposal).toBe(firstDisposal)
 		expect(disposalComplete).toBe(false)
@@ -241,7 +239,7 @@ describe("Task dispose method", () => {
 	test("should await diff reversion during abort without waiting for output cleanup", async () => {
 		let resolveCleanup!: () => void
 		let resolveReversion!: () => void
-		vi.mocked(OutputInterceptor.cleanup).mockReturnValueOnce(
+		vi.mocked(OutputInterceptor.prune).mockReturnValueOnce(
 			new Promise((resolve) => {
 				resolveCleanup = resolve
 			}),
@@ -286,7 +284,7 @@ describe("Task dispose method", () => {
 		const revertChangesSpy = vi.spyOn(task.diffViewProvider, "revertChanges").mockReturnValue(reversion)
 
 		const disposal = task.dispose()
-		await vi.waitFor(() => expect(OutputInterceptor.cleanup).toHaveBeenCalled())
+		await vi.waitFor(() => expect(OutputInterceptor.prune).toHaveBeenCalled())
 		let disposalComplete = false
 		void disposal.then(() => {
 			disposalComplete = true

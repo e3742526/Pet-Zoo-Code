@@ -14,6 +14,7 @@ vi.mock("fs/promises", () => ({
 	},
 	access: vi.fn(),
 	stat: vi.fn(),
+	unlink: vi.fn().mockResolvedValue(undefined),
 	open: vi.fn(),
 	readFile: vi.fn(),
 }))
@@ -81,6 +82,17 @@ describe("ReadCommandOutputTool", () => {
 	})
 
 	describe("Basic read functionality", () => {
+		it("expires old output before opening it", async () => {
+			vi.mocked(fs.stat).mockResolvedValueOnce({
+				size: 50,
+				mtimeMs: Date.now() - 8 * 86_400_000,
+			} as import("node:fs").Stats)
+			await tool.execute({ artifact_id: "cmd-12345.txt" }, mockTask, mockCallbacks)
+			expect(fs.open).not.toHaveBeenCalled()
+			expect(fs.unlink).toHaveBeenCalledOnce()
+			expect(mockCallbacks.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("expired"))
+		})
+
 		it("should read artifact file correctly", async () => {
 			const artifactId = "cmd-1706119234567.txt"
 			const content = "Line 1\nLine 2\nLine 3\n"

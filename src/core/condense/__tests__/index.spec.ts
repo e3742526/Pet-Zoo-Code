@@ -741,6 +741,62 @@ describe("summarizeConversation", () => {
 	// Default system prompt for tests
 	const defaultSystemPrompt = "You are a helpful assistant."
 
+	it.each(["before", "counting", "stream"] as const)("does not publish a summary cancelled %s", async (stage) => {
+		const controller = new AbortController()
+		const messages: ApiMessage[] = [
+			{ role: "user", content: "test" },
+			{ role: "assistant", content: "answer" },
+		]
+		if (stage === "before") controller.abort()
+		if (stage === "counting")
+			vi.mocked(mockApiHandler.countTokens).mockImplementationOnce(async () => {
+				controller.abort()
+				return 100
+			})
+		if (stage === "stream")
+			vi.mocked(mockApiHandler.createMessage).mockImplementationOnce(async function* () {
+				yield { type: "text", text: "partial" }
+				controller.abort()
+				await new Promise<void>(() => {})
+			})
+		const result = await summarizeConversation({
+			messages,
+			taskId,
+			systemPrompt: defaultSystemPrompt,
+			apiHandler: mockApiHandler,
+			metadata: { taskId, abortSignal: controller.signal },
+		})
+		expect(mockApiHandler.createMessage).toHaveBeenCalledTimes(stage === "stream" ? 1 : 0)
+		expect(result.messages).toBe(messages)
+		expect(result.summary).toBe("")
+	})
+
+	it("bounds the request before dispatch and keeps the original tool output", async () => {
+		const body = "first" + "x".repeat(200_000) + "last"
+		const messages: ApiMessage[] = [
+			{ role: "user", content: "question" },
+			{ role: "assistant", content: [{ type: "tool_use", id: "t", name: "read_file", input: {} }] },
+			{ role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: body }] },
+		]
+		vi.mocked(mockApiHandler.countTokens).mockImplementation(async (blocks) =>
+			Math.ceil(JSON.stringify(blocks).length / 2),
+		)
+		await summarizeConversation({
+			messages,
+			taskId,
+			systemPrompt: defaultSystemPrompt,
+			apiHandler: mockApiHandler,
+			customCondensingPrompt: "Keep instructions",
+		})
+		const request = JSON.stringify(vi.mocked(mockApiHandler.createMessage).mock.calls[0]?.[1])
+		expect(request.length).toBeLessThan(6400)
+		expect(request).toContain("first")
+		expect(request).toContain("last")
+		expect(request).toContain("Keep instructions")
+		expect(request).toContain("omitted for summary")
+		expect(JSON.stringify(messages)).toContain(body)
+	})
+
 	it("summarizes conversation and tool activity without stored reasoning", async () => {
 		const assistantWithReasoning = prepareApiConversationMessage({
 			message: {
@@ -1033,9 +1089,8 @@ describe("summarizeConversation", () => {
 		expect(actualPrompt).toContain("CRITICAL: This is a summarization-only request")
 		expect(actualPrompt).toContain("CRITICAL: This summarization request is a SYSTEM OPERATION")
 
-		// Check that maybeRemoveImageBlocks was called with the correct messages
-		// The final request message now contains the detailed CONDENSE instructions
-		const mockCallArgs = (maybeRemoveImageBlocks as Mock).mock.calls[0][0] as any[]
+		// Check the actual provider request after fitting the history to the budget.
+		const mockCallArgs = vi.mocked(mockApiHandler.createMessage).mock.calls[0][1]
 		const finalMessage = mockCallArgs[mockCallArgs.length - 1]
 		expect(finalMessage.role).toBe("user")
 		expect(finalMessage.content).toContain("Your task is to create a detailed summary of the conversation")

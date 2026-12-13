@@ -123,6 +123,10 @@ export class Terminal extends BaseTerminal {
 				// customised startup that suppresses the OSC 633;A marker).
 				this.waitForShellIntegration(Terminal.getShellIntegrationTimeout())
 					.then(() => {
+						if (this.settleIfFinalized(process)) {
+							return
+						}
+
 						// Clean up temporary directory if shell integration is available, zsh did its job:
 						ShellIntegrationManager.zshCleanupTmpDir(this.id)
 
@@ -131,6 +135,10 @@ export class Terminal extends BaseTerminal {
 					})
 					.catch(() => {
 						console.log(`[Terminal ${this.id}] Shell integration not available. Command execution aborted.`)
+
+						if (this.settleIfFinalized(process)) {
+							return
+						}
 
 						// Clean up temporary directory if shell integration is not available
 						ShellIntegrationManager.zshCleanupTmpDir(this.id)
@@ -144,6 +152,19 @@ export class Terminal extends BaseTerminal {
 		})
 
 		return mergePromise(process, promise)
+	}
+
+	// A close can settle the process during shell setup. Never resubmit that command
+	// through the fallback. A lost process on an open terminal is not a close.
+	private settleIfFinalized(process: TerminalProcess): boolean {
+		if (this.process === process || !this.isClosed()) {
+			return false
+		}
+
+		process.emit("completed", "<terminal closed before the command was submitted>")
+		process.continue()
+
+		return true
 	}
 
 	/**

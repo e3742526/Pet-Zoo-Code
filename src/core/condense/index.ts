@@ -11,6 +11,8 @@ import { findLast } from "../../shared/array"
 import { supportPrompt } from "../../shared/support-prompt"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import { formatCommandHistory, type CommandObservation } from "../commandObservation"
+import { detachOnAbort } from "../../api/providers/utils/abort-signal"
+import { fitSummaryRequest, summaryExcerpt } from "./requestBudget"
 import { generateFoldedFileContext } from "./foldedFileContext"
 
 export type { FoldedFileContextResult, FoldedFileContextOptions } from "./foldedFileContext"
@@ -300,6 +302,7 @@ export async function summarizeConversation(options: SummarizeConversationOption
 	)
 
 	const response: SummarizeResponse = { messages, cost: 0, summary: "" }
+	if (metadata?.abortSignal?.aborted) return { ...response, error: t("common:errors.condense_failed") }
 
 	// Get effective history to summarize (all messages since the last summary, if any)
 	const effectiveHistory = getEffectiveApiHistory(messages)
@@ -334,19 +337,6 @@ export async function summarizeConversation(options: SummarizeConversationOption
 	// (e.g., when user triggers condense after receiving attempt_completion but before responding)
 	const messagesWithToolResults = injectSyntheticToolResults(stripReasoningForCondensing(messagesToSummarize))
 
-	// Transform tool_use and tool_result blocks to text representations.
-	// This is necessary because some providers (like Bedrock via LiteLLM) require the `tools` parameter
-	// when tool blocks are present. By converting them to text, we can send the conversation for
-	// summarization without needing to pass the tools parameter.
-	const messagesWithTextToolBlocks = transformMessagesForCondensing(
-		maybeRemoveImageBlocks([...messagesWithToolResults, finalRequestMessage], apiHandler),
-	)
-
-	const requestMessages = messagesWithTextToolBlocks.map(({ role, content }) => ({ role, content }))
-
-	// Note: this doesn't need to be a stream, consider using something like apiHandler.completePrompt
-	const promptToUse = SUMMARY_PROMPT
-
 	// Validate that the API handler supports message creation
 	if (!apiHandler || typeof apiHandler.createMessage !== "function") {
 		console.error("API handler is invalid for condensing. Cannot proceed.")
@@ -357,18 +347,57 @@ export async function summarizeConversation(options: SummarizeConversationOption
 	let summary = ""
 	let cost = 0
 
+	const signal = metadata?.abortSignal
+	const cancelled = () => ({ ...response, cost, error: t("common:errors.condense_failed") })
 	try {
-		const stream = apiHandler.createMessage(promptToUse, requestMessages, metadata)
-
-		for await (const chunk of stream) {
-			if (chunk.type === "text") {
-				summary += chunk.text
-			} else if (chunk.type === "usage") {
-				// Record final usage chunk only
-				cost = chunk.totalCost ?? 0
+		// Bound individual tool outputs before converting potentially large result arrays to text.
+		const prepared = messagesWithToolResults.map((message): ApiMessage => {
+			if (!Array.isArray(message.content)) return message
+			const content = message.content.map((block) => {
+				if (block.type !== "tool_result") return block
+				if (typeof block.content === "string")
+					return { ...block, content: summaryExcerpt(block.content, 100_000) }
+				if (!Array.isArray(block.content)) return block
+				const limit = Math.max(128, Math.floor(100_000 / Math.max(1, block.content.length)))
+				return {
+					...block,
+					content: block.content.map((item) =>
+						item.type === "text" ? { ...item, text: summaryExcerpt(item.text, limit) } : item,
+					),
+				}
+			})
+			return { ...message, content }
+		})
+		const history = transformMessagesForCondensing(maybeRemoveImageBlocks(prepared, apiHandler))
+		const requestMessages = await fitSummaryRequest(
+			history,
+			finalRequestMessage,
+			SUMMARY_PROMPT,
+			apiHandler,
+			metadata,
+		)
+		if (!requestMessages || signal?.aborted) return cancelled()
+		const stream = apiHandler.createMessage(SUMMARY_PROMPT, requestMessages, metadata)
+		const iterator = stream[Symbol.asyncIterator]()
+		try {
+			while (true) {
+				const pending = iterator.next()
+				const next = await (signal ? detachOnAbort(pending, signal) : pending)
+				if (signal?.aborted) return cancelled()
+				if (next.done) break
+				const chunk = next.value
+				if (chunk.type === "text") {
+					summary += chunk.text
+				} else if (chunk.type === "usage") {
+					// Record final usage chunk only
+					cost = chunk.totalCost ?? 0
+				}
 			}
+		} finally {
+			if (signal?.aborted) void iterator.return?.(undefined).catch(() => undefined)
 		}
 	} catch (error) {
+		if (signal?.aborted) return cancelled()
 		console.error("Error during condensing API call:", error)
 		const errorMessage = error instanceof Error ? error.message : String(error)
 
@@ -533,6 +562,7 @@ ${commandBlocks}
 		toolTokens = await apiHandler.countTokens([{ text: toolsText, type: "text" }])
 	}
 
+	if (signal?.aborted) return cancelled()
 	const newContextTokens = messageTokens + toolTokens
 	return { messages: newMessages, summary, cost, newContextTokens, condenseId }
 }

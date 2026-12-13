@@ -212,6 +212,7 @@ describe("TerminalRegistry", () => {
 
 	describe("onDidEndTerminalShellExecution race condition (#489, #622)", () => {
 		let startHandler: (e: vscode.TerminalShellExecutionStartEvent) => Promise<void>
+		let closeHandler: (terminal: vscode.Terminal) => void
 		let endHandler: (e: vscode.TerminalShellExecutionEndEvent) => Promise<void>
 
 		beforeEach(() => {
@@ -229,6 +230,10 @@ describe("TerminalRegistry", () => {
 			mockWindow.onDidStartTerminalShellExecution ??= () => ({ dispose: () => {} })
 			mockWindow.onDidEndTerminalShellExecution ??= () => ({ dispose: () => {} })
 
+			vi.spyOn(vscode.window, "onDidCloseTerminal").mockImplementation((handler) => {
+				closeHandler = handler
+				return { dispose: vi.fn() }
+			})
 			vi.spyOn(vscode.window, "onDidStartTerminalShellExecution").mockImplementation((handler) => {
 				startHandler = handler
 				return { dispose: vi.fn() }
@@ -247,14 +252,44 @@ describe("TerminalRegistry", () => {
 			TerminalRegistry["isInitialized"] = false
 		})
 
+		it.each([true, false])("settles once when a terminal closes after normal completion %s", (completed) => {
+			const terminal = TerminalRegistry.createTerminal("/test/path", "vscode") as Terminal
+			const command = new TerminalProcess(terminal)
+			const settled = vi.fn()
+			command.on("shell_execution_complete", settled)
+			terminal.process = command
+			terminal.busy = true
+			terminal.running = true
+			if (completed) terminal.shellExecutionComplete(TerminalProcess.interpretExitCode(0))
+			Object.defineProperty(terminal.terminal, "exitStatus", { value: { code: 0, reason: 1 } })
+			closeHandler(terminal.terminal)
+			closeHandler(terminal.terminal)
+			expect(terminal.busy).toBe(false)
+			expect(settled).toHaveBeenCalledOnce()
+			expect(settled.mock.calls[0][0].exitCode).toBe(completed ? 0 : undefined)
+		})
+
+		it("keeps a new command attached if the previous command ends during setup", async () => {
+			const terminal = TerminalRegistry.createTerminal("/test/path", "vscode") as Terminal
+			const command = new TerminalProcess(terminal)
+			terminal.process = command
+			terminal.busy = true
+			const execution = { commandLine: { value: "previous" } } as vscode.TerminalShellExecution
+			await endHandler({
+				terminal: terminal.terminal,
+				execution,
+				exitCode: 0,
+				shellIntegration: terminal.terminal.shellIntegration!,
+			})
+			expect(terminal.process).toBe(command)
+			expect(terminal.busy).toBe(true)
+		})
+
 		it("calls shellExecutionComplete when end event fires before running is set (race)", async () => {
 			const terminal = TerminalRegistry.createTerminal("/test/path", "vscode") as Terminal
-			// TerminalProcess double provides command/emit/hasUnretrievedOutput.
-			const mockProcess = {
-				command: "echo hello",
-				emit: vi.fn(),
-				hasUnretrievedOutput: vi.fn().mockReturnValue(false),
-			} as unknown as TerminalProcess
+			const mockProcess = new TerminalProcess(terminal)
+			mockProcess.command = "echo hello"
+			vi.spyOn(mockProcess, "emit")
 			terminal.process = mockProcess
 
 			// Simulate the race: running is still false (setActiveStream hasn't
@@ -263,6 +298,7 @@ describe("TerminalRegistry", () => {
 
 			// TerminalShellExecution double provides commandLine only.
 			const mockExecution = { commandLine: { value: "echo hello" } } as unknown as vscode.TerminalShellExecution
+			mockProcess.ownExecution = mockExecution
 			await endHandler({
 				terminal: terminal.terminal,
 				execution: mockExecution,

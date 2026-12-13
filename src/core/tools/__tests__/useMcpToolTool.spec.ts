@@ -1,5 +1,6 @@
 // npx vitest core/tools/__tests__/useMcpToolTool.spec.ts
 
+import { accessMcpResourceTool } from "../accessMcpResourceTool"
 import { useMcpToolTool } from "../UseMcpToolTool"
 import { Task } from "../../task/Task"
 import { ToolUse, AskApproval, HandleError, PushToolResult } from "../../../shared/tools"
@@ -212,6 +213,40 @@ describe("useMcpToolTool", () => {
 	})
 
 	describe("successful execution", () => {
+		it.each(["tool", "resource"])("keeps the full MCP %s in the webview and bounds history", async (kind) => {
+			const body = "HEAD" + "🦋".repeat(125_000) + "TAIL"
+			const hub = {
+				getAllServers: () => [{ name: "server", tools: [{ name: "lookup" }] }],
+				callTool: async () => ({ content: [{ type: "text", text: body }] }),
+				readResource: async () => ({ contents: [{ text: body }] }),
+			}
+			mockProviderRef.deref.mockReturnValue({ getMcpHub: () => hub, postMessageToWebview: vi.fn() })
+			mockAskApproval.mockResolvedValue(true)
+			const callbacks = {
+				askApproval: mockAskApproval,
+				pushToolResult: mockPushToolResult,
+				handleError: mockHandleError,
+				toolCallId: "mcp",
+			}
+			const task = mockTask as Task
+			task.cachedStreamingModel = { id: "test", info: { contextWindow: 8000, supportsPromptCache: false } }
+			task.getTokenUsage = vi.fn().mockReturnValue({ contextTokens: 4000 })
+			if (kind === "tool")
+				await useMcpToolTool.execute(
+					{ server_name: "server", tool_name: "lookup", arguments: {} },
+					task,
+					callbacks,
+				)
+			else await accessMcpResourceTool.execute({ server_name: "server", uri: "test://x" }, task, callbacks)
+			expect(mockHandleError).not.toHaveBeenCalled()
+			expect(mockTask.say).toHaveBeenCalledWith("mcp_server_response", body, [])
+			const result = String(mockPushToolResult.mock.calls[0][0])
+			expect(result.length).toBeLessThanOrEqual(2000 + "Tool result: ".length)
+			expect(result).toContain("HEAD")
+			expect(result).toContain("truncated")
+			expect(result.endsWith("TAIL")).toBe(true)
+			expect(Buffer.from(result).toString()).toBe(result)
+		})
 		it("should execute tool successfully with valid parameters", async () => {
 			const block: ToolUse = {
 				type: "tool_use",

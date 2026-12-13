@@ -567,8 +567,15 @@ export async function executeCommandInTerminal(
 				if (interceptor) {
 					persistedResult = await interceptor.finalize()
 					if (persistedResult.truncated && persistedResult.artifactPath) {
-						await OutputInterceptor.prune(path.dirname(persistedResult.artifactPath))
-						observation.artifact = path.basename(persistedResult.artifactPath)
+						const { artifactPath } = persistedResult
+						await OutputInterceptor.prune(path.dirname(artifactPath))
+						// Another command can finish and displace this file during cleanup.
+						const readable = await fs.access(artifactPath, fsConstants.R_OK).then(
+							() => true,
+							() => false,
+						)
+						if (readable) observation.artifact = path.basename(artifactPath)
+						else persistedResult = { ...persistedResult, artifactPath: null }
 					}
 				}
 			} catch (error) {
@@ -673,7 +680,11 @@ export async function executeCommandInTerminal(
 		task.terminalProcesses.delete(toolCallId)
 		// Background callbacks can still update this record. Do not log the unsubmitted
 		// attempt that precedes a shell integration retry.
-		if (task.commandHistory && (!shellIntegrationError || shellIntegrationError.commandSubmitted)) {
+		if (
+			task.commandHistory &&
+			exitDetails?.commandSubmitted !== false &&
+			(!shellIntegrationError || shellIntegrationError.commandSubmitted)
+		) {
 			task.commandHistory.push(observation)
 			if (task.commandHistory.length > COMMAND_HISTORY_LIMIT) task.commandHistory.shift()
 		}
@@ -681,6 +692,10 @@ export async function executeCommandInTerminal(
 
 	if (shellIntegrationError) {
 		throw shellIntegrationError
+	}
+	if (exitDetails?.commandSubmitted === false) {
+		task.didToolFailInCurrentTurn = true
+		return [false, "The terminal closed before command submission. The command did not run."]
 	}
 
 	// Wait for a short delay to ensure all messages are sent to the webview.

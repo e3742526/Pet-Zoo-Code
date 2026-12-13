@@ -34,22 +34,8 @@ export class TerminalRegistry {
 		// should probably live elsewhere.
 
 		const closeDisposable = vscode.window.onDidCloseTerminal((vsceTerminal) => {
-			// Match by identity without the isClosed() short-circuit: VS Code
-			// sets exitStatus before firing this event, so
-			// getTerminalByVSCETerminal would drop the entry and return
-			// undefined before any finalization could run (#1362).
 			const terminal = this.terminals.find((t) => t instanceof Terminal && t.terminal === vsceTerminal)
-
-			if (!terminal) {
-				return
-			}
-
-			// A closed terminal can no longer deliver the exit code.
-			if (terminal.busy && terminal.process) {
-				terminal.shellExecutionComplete(TerminalProcess.interpretExitCode(undefined))
-			}
-
-			ShellIntegrationManager.zshCleanupTmpDir(terminal.id)
+			if (terminal) this.removeTerminal(terminal)
 		})
 
 		this.disposables.push(closeDisposable)
@@ -392,7 +378,11 @@ export class TerminalRegistry {
 	}
 
 	private static getAllTerminals(): RooTerminal[] {
-		this.terminals = this.terminals.filter((t) => !t.isClosed())
+		this.terminals = this.terminals.filter((terminal) => {
+			if (!terminal.isClosed()) return true
+			this.finalizeClosedTerminal(terminal)
+			return false
+		})
 		return this.terminals
 	}
 
@@ -400,7 +390,7 @@ export class TerminalRegistry {
 		const terminal = this.terminals.find((t) => t.id === id)
 
 		if (terminal?.isClosed()) {
-			this.removeTerminal(id)
+			this.removeTerminal(terminal)
 			return undefined
 		}
 
@@ -416,15 +406,22 @@ export class TerminalRegistry {
 		const found = this.terminals.find((t) => t instanceof Terminal && t.terminal === vsceTerminal)
 
 		if (found?.isClosed()) {
-			this.removeTerminal(found.id)
+			this.removeTerminal(found)
 			return undefined
 		}
 
 		return found
 	}
 
-	private static removeTerminal(id: number) {
-		ShellIntegrationManager.zshCleanupTmpDir(id)
-		this.terminals = this.terminals.filter((t) => t.id !== id)
+	private static removeTerminal(terminal: RooTerminal) {
+		this.terminals = this.terminals.filter((t) => t !== terminal)
+		this.finalizeClosedTerminal(terminal)
+	}
+
+	// VS Code sets exitStatus before the close event. The first lookup that
+	// drops a closed terminal must also release its pending command.
+	private static finalizeClosedTerminal(terminal: RooTerminal) {
+		if (terminal instanceof Terminal) terminal.finishOnClose()
+		ShellIntegrationManager.zshCleanupTmpDir(terminal.id)
 	}
 }

@@ -9,6 +9,8 @@ import { ExecuteCommandOptions } from "../ExecuteCommandTool"
 import { TerminalRegistry } from "../../../integrations/terminal/TerminalRegistry"
 import { Terminal } from "../../../integrations/terminal/Terminal"
 import { ExecaTerminal } from "../../../integrations/terminal/ExecaTerminal"
+import { OutputInterceptor } from "../../../integrations/terminal/OutputInterceptor"
+import * as storage from "../../../utils/storage"
 import type { RooTerminalCallbacks } from "../../../integrations/terminal/types"
 const filesystemMocks = vitest.hoisted(() => ({
 	access: vitest.fn(),
@@ -462,6 +464,52 @@ describe("executeCommand", () => {
 			)
 			expect(pendingProcess.abort).toHaveBeenCalled()
 		})
+
+		it("does not report execution if the terminal closed before submission", async () => {
+			mockTerminal.runCommand.mockImplementation((_command: string, callbacks: RooTerminalCallbacks) => {
+				callbacks.onShellExecutionComplete({ exitCode: undefined, commandSubmitted: false }, mockProcess)
+				void callbacks.onCompleted("Terminal closed", mockProcess)
+				return mockProcess
+			})
+			const [, result] = await executeCommandInTerminal(mockTask, {
+				command: "echo test",
+				executionId: "42",
+				toolCallId: "tool",
+			})
+			expect(result).toContain("closed before")
+			expect(result).not.toContain("Command executed")
+			expect(mockTask.commandHistory).toEqual([])
+		})
+
+		it.each([true, false])(
+			"publishes a file ID only if the output survives cleanup (retained = %s)",
+			async (retained) => {
+				mockProvider.context = { globalStorageUri: { fsPath: "/storage" } }
+				vitest.spyOn(storage, "getTaskDirectoryPath").mockResolvedValue("/task")
+				vitest.spyOn(OutputInterceptor.prototype, "finalize").mockResolvedValue({
+					truncated: true,
+					totalBytes: 6000,
+					preview: "preview text",
+					artifactPath: "/task/command-output/cmd-42.txt",
+				})
+				vitest.spyOn(OutputInterceptor, "prune").mockImplementation(async () => {
+					if (!retained) vitest.mocked(fs.access).mockRejectedValueOnce(new Error("removed"))
+				})
+				mockTerminal.runCommand.mockImplementation((_command: string, callbacks: RooTerminalCallbacks) => {
+					callbacks.onShellExecutionComplete({ exitCode: 0 }, mockProcess)
+					void callbacks.onCompleted("large output", mockProcess)
+					return mockProcess
+				})
+				const [, result] = await executeCommandInTerminal(mockTask, {
+					command: "echo test",
+					executionId: "42",
+					toolCallId: "tool",
+				})
+				expect(result).toContain("preview text")
+				expect(result).toContain(retained ? "Artifact ID: cmd-42.txt" : "unavailable")
+				expect(mockTask.commandHistory[0].artifact).toBe(retained ? "cmd-42.txt" : undefined)
+			},
+		)
 
 		it("should handle completed command with exit code 0", async () => {
 			mockTerminal.getCurrentWorkingDirectory.mockReturnValue("/test/project")

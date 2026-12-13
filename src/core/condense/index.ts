@@ -12,7 +12,7 @@ import { supportPrompt } from "../../shared/support-prompt"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import { formatCommandHistory, type CommandObservation } from "../commandObservation"
 import { detachOnAbort } from "../../api/providers/utils/abort-signal"
-import { fitSummaryRequest, summaryExcerpt } from "./requestBudget"
+import { fitSummaryRequest, summaryExcerpt, waitForContext } from "./requestBudget"
 import { generateFoldedFileContext } from "./foldedFileContext"
 
 export type { FoldedFileContextResult, FoldedFileContextOptions } from "./foldedFileContext"
@@ -475,10 +475,10 @@ ${commandBlocks}
 	// Folded definitions are workspace data, separate from active workflow instructions.
 	if (filesReadByRoo && filesReadByRoo.length > 0 && cwd) {
 		try {
-			const foldedResult = await generateFoldedFileContext(filesReadByRoo, {
-				cwd,
-				rooIgnoreController,
-			})
+			const foldedResult = await waitForContext(signal, () =>
+				generateFoldedFileContext(filesReadByRoo, { cwd, rooIgnoreController }),
+			)
+			if (!foldedResult) return cancelled()
 			if (foldedResult.sections.length > 0) {
 				for (const section of foldedResult.sections) {
 					if (section.trim()) {
@@ -553,13 +553,16 @@ ${commandBlocks}
 		typeof message.content === "string" ? [{ text: message.content, type: "text" as const }] : message.content,
 	)
 
-	const messageTokens = await apiHandler.countTokens(contextBlocks)
+	const messageTokens = await waitForContext(signal, () => apiHandler.countTokens(contextBlocks))
+	if (messageTokens === undefined) return cancelled()
 
 	// Count tool definition tokens if tools are provided
 	let toolTokens = 0
 	if (metadata?.tools && metadata.tools.length > 0) {
 		const toolsText = JSON.stringify(metadata.tools)
-		toolTokens = await apiHandler.countTokens([{ text: toolsText, type: "text" }])
+		const count = await waitForContext(signal, () => apiHandler.countTokens([{ text: toolsText, type: "text" }]))
+		if (count === undefined) return cancelled()
+		toolTokens = count
 	}
 
 	if (signal?.aborted) return cancelled()

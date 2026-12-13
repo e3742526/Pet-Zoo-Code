@@ -269,6 +269,56 @@ describe("TerminalRegistry", () => {
 			expect(settled.mock.calls[0][0].exitCode).toBe(completed ? 0 : undefined)
 		})
 
+		it.each(["list", "id", "event"])(
+			"settles a closed command if a %s lookup runs before the close event",
+			async (lookup) => {
+				const terminal = TerminalRegistry.createTerminal("/test/path", "vscode") as Terminal
+				const command = new TerminalProcess(terminal)
+				const settled = vi.fn()
+				command.on("shell_execution_complete", settled)
+				terminal.process = command
+				terminal.busy = true
+				terminal.running = true
+				Object.defineProperty(terminal.terminal, "exitStatus", { value: { code: 0, reason: 1 } })
+				if (lookup === "list") TerminalRegistry.getTerminals(true)
+				else if (lookup === "id") TerminalRegistry.isProcessHot(terminal.id)
+				else TerminalRegistry["getTerminalByVSCETerminal"](terminal.terminal)
+				closeHandler(terminal.terminal)
+				expect(settled).toHaveBeenCalledExactlyOnceWith({ exitCode: undefined })
+				expect(terminal.process).toBeUndefined()
+			},
+		)
+
+		it("stops waiting for shell integration on close without submitting the command", async () => {
+			const terminal = TerminalRegistry.createTerminal("/test/path", "vscode") as Terminal
+			Object.defineProperty(terminal.terminal, "shellIntegration", { value: undefined })
+			const onCompleted = vi.fn()
+			const onNoShellIntegration = vi.fn()
+			const onShellExecutionComplete = vi.fn()
+			vi.useFakeTimers()
+			try {
+				const command = terminal.runCommand("echo test", {
+					onLine: vi.fn(),
+					onCompleted,
+					onNoShellIntegration,
+					onShellExecutionStarted: vi.fn(),
+					onShellExecutionComplete,
+				})
+				Object.defineProperty(terminal.terminal, "exitStatus", { value: { code: 0, reason: 1 } })
+				closeHandler(terminal.terminal)
+				await vi.advanceTimersByTimeAsync(0)
+				expect(onCompleted).toHaveBeenCalledOnce()
+				await command
+				await vi.runAllTimersAsync()
+				expect(onShellExecutionComplete).toHaveBeenCalledOnce()
+				expect(onShellExecutionComplete.mock.calls[0][0]).toMatchObject({ commandSubmitted: false })
+				expect(onNoShellIntegration).not.toHaveBeenCalled()
+				expect(terminal.terminal.sendText).not.toHaveBeenCalled()
+			} finally {
+				vi.useRealTimers()
+			}
+		})
+
 		it("keeps a new command attached if the previous command ends during setup", async () => {
 			const terminal = TerminalRegistry.createTerminal("/test/path", "vscode") as Terminal
 			const command = new TerminalProcess(terminal)

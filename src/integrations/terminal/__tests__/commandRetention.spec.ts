@@ -3,6 +3,55 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { OutputInterceptor } from "../OutputInterceptor"
 
+it("keeps a live output file through cleanup and removes it after the writer finishes", async () => {
+	const storageDir = await mkdtemp(path.join(tmpdir(), "dory-active-"))
+	const output = new OutputInterceptor({
+		executionId: "4",
+		taskId: "task",
+		command: "test",
+		storageDir,
+		previewSize: "small",
+	})
+	try {
+		const body = "x".repeat(6000)
+		output.write(body)
+		await vi.waitFor(async () => expect(await readFile(output.getArtifactPath(), "utf8")).toBe(body))
+		await OutputInterceptor.cleanupByIds(storageDir, new Set())
+		output.write("tail")
+		const result = await output.finalize()
+		expect(result.artifactPath).toBe(output.getArtifactPath())
+		expect(await readFile(output.getArtifactPath(), "utf8")).toBe(body + "tail")
+		await OutputInterceptor.cleanupByIds(storageDir, new Set())
+		expect(await readdir(storageDir)).toEqual([])
+	} finally {
+		await output.finalize()
+		await rm(storageDir, { recursive: true, force: true })
+	}
+})
+
+it("retains a preview if the output directory cannot be created", async () => {
+	const root = await mkdtemp(path.join(tmpdir(), "dory-unavailable-"))
+	try {
+		await writeFile(path.join(root, "file"), "keep")
+		const storageDir = path.join(root, "file", "output")
+		const output = new OutputInterceptor({
+			executionId: "5",
+			taskId: "task",
+			command: "test",
+			storageDir,
+			previewSize: "small",
+		})
+		output.write("head" + "x".repeat(6000))
+		output.write("tail")
+		const result = await output.finalize()
+		expect(result).toMatchObject({ artifactPath: null, truncated: true, totalBytes: 6008 })
+		expect(result.preview).toMatch(/^head[\s\S]*tail$/)
+		expect(await readFile(path.join(root, "file"), "utf8")).toBe("keep")
+	} finally {
+		await rm(root, { recursive: true, force: true })
+	}
+})
+
 it("keeps recent task output within the disk budget and removes orphaned IDs on rewind", async () => {
 	const storageDir = await mkdtemp(path.join(tmpdir(), "dory-output-"))
 	try {

@@ -6236,6 +6236,24 @@ describe("Cline", () => {
 				requestModelInfo: { contextWindow: 200_000, maxTokens: 4096, supportsPromptCache: true },
 			})
 
+			it("does not retry after cancellation during context-window recovery", async () => {
+				const task = await createRetryForwardingTask()
+				vi.spyOn(getTaskTestAccess(task), "handleContextWindowExceededError").mockImplementation(async () => {
+					task.cancelCurrentRequest()
+				})
+				const send = vi
+					.spyOn(task.api, "createMessage")
+					.mockImplementationOnce(() => failingStream({ status: 400, message: "context length exceeded" }))
+					.mockImplementationOnce(() =>
+						asyncStreamFrom<ApiStreamChunk>([{ type: "text", text: "unexpected retry" }]),
+					)
+
+				await expect(task.attemptApiRequest(0, retryForwardingOptions()).next()).resolves.toMatchObject({
+					done: true,
+				})
+				expect(send).toHaveBeenCalledOnce()
+			})
+
 			it("forwards the caller's options to the context-window retry recursion", async () => {
 				const task = await createRetryForwardingTask()
 				vi.spyOn(getTaskTestAccess(task), "handleContextWindowExceededError").mockResolvedValue(undefined)

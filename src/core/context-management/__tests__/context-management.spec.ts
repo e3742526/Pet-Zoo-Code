@@ -282,6 +282,34 @@ describe("Context Management", () => {
 			{ role: "assistant", content: "Fourth message" },
 			{ role: "user", content: "Fifth message" },
 		]
+		it.each([1, 2, 3])("keeps history if cancelled during overflow count %i", async (stage) => {
+			const controller = new AbortController()
+			const handler = new MockApiHandler()
+			let calls = 0
+			vi.spyOn(handler, "countTokens").mockImplementation(async () => {
+				if (++calls !== stage) return 100
+				controller.abort()
+				return new Promise<number>(() => {})
+			})
+			const result = await manageContext({
+				messages,
+				totalTokens: 120_000,
+				contextWindow: 100_000,
+				maxTokens: 4096,
+				apiHandler: handler,
+				autoCondenseContext: false,
+				autoCondenseContextPercent: 75,
+				systemPrompt: "system",
+				taskId,
+				profileThresholds: {},
+				currentProfileId: "default",
+				metadata: { taskId, abortSignal: controller.signal },
+			})
+			expect(result.messages).toBe(messages)
+			expect(result.truncationId).toBeUndefined()
+			expect(calls).toBe(stage)
+		})
+
 		it("does not fall back to truncation on a cancelled overflow", async () => {
 			const result = await manageContext({
 				messages,

@@ -142,40 +142,28 @@ export class CodeIndexOrchestrator {
 			// If it does, we can skip the full scan and just start the watcher
 			const hasExistingData = await this.vectorStore.hasIndexedData()
 
-			if (hasExistingData && !collectionCreated) {
-				if (!(await this.scanExecutor.runIncrementalScan(signal))) {
-					await this.cacheManager.flush()
-					this.stopWatcher()
-					this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
-					return
-				}
+			const scanned =
+				hasExistingData && !collectionCreated
+					? await this.scanExecutor.runIncrementalScan(signal)
+					: await this.scanExecutor.runFullScan(signal)
 
-				await this._startWatcher()
-
-				// Mark indexing as complete after successful incremental scan
-				await this.vectorStore.markIndexingComplete()
-
-				this.stateManager.setSystemState("Indexed", t("embeddings:orchestrator.fileWatcherStarted"))
-			} else {
-				if (!(await this.scanExecutor.runFullScan(signal))) {
-					await this.cacheManager.flush()
-					this.stopWatcher()
-					this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
-					return
-				}
-
-				await this._startWatcher()
-
-				// Mark indexing as complete after successful full scan
-				await this.vectorStore.markIndexingComplete()
-
-				this.stateManager.setSystemState("Indexed", t("embeddings:orchestrator.fileWatcherStarted"))
+			// Persist the scan before another process can observe the completed index.
+			await this.cacheManager.flush()
+			if (!scanned || signal.aborted) {
+				this.stopWatcher()
+				this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
+				return
 			}
+			await this._startWatcher()
+			await this.vectorStore.markIndexingComplete()
+			this.stateManager.setSystemState("Indexed", t("embeddings:orchestrator.fileWatcherStarted"))
 		} catch (error: any) {
 			// Handle abort gracefully — not an error, just a user-initiated stop
 			if (error?.name === "AbortError" || signal.aborted) {
 				console.log("[CodeIndexOrchestrator] Indexing aborted by user.")
-				await this.cacheManager.flush()
+				await this.cacheManager.flush().catch((reason: unknown) => {
+					console.error("[CodeIndexOrchestrator] Failed to save interrupted scan", reason)
+				})
 				this.stopWatcher()
 				this.stateManager.setSystemState("Standby", t("embeddings:orchestrator.indexingStopped"))
 				return

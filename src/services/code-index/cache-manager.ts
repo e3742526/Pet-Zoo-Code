@@ -12,7 +12,8 @@ import { TelemetryEventName } from "@roo-code/types"
 export class CacheManager implements ICacheManager {
 	private cachePath: vscode.Uri
 	private fileHashes: Record<string, string> = {}
-	private _debouncedSaveCache: () => void
+	private _debouncedSaveCache: ReturnType<typeof debounce>
+	private pendingSave: Promise<void> = Promise.resolve()
 
 	/**
 	 * Creates a new cache manager
@@ -24,8 +25,9 @@ export class CacheManager implements ICacheManager {
 			context.globalStorageUri,
 			`roo-index-cache-${createHash("sha256").update(workspacePath).digest("hex")}.json`,
 		)
-		this._debouncedSaveCache = debounce(async () => {
-			await this._performSave()
+		this._debouncedSaveCache = debounce(() => {
+			// Background errors are logged. A completion flush must surface failures.
+			void this.queueSave().catch(() => undefined)
 		}, 1500)
 	}
 
@@ -49,6 +51,12 @@ export class CacheManager implements ICacheManager {
 	/**
 	 * Saves the cache to disk
 	 */
+	private queueSave(): Promise<void> {
+		// Serialize the final snapshot after any background write already in progress.
+		this.pendingSave = this.pendingSave.catch(() => undefined).then(() => this._performSave())
+		return this.pendingSave
+	}
+
 	private async _performSave(): Promise<void> {
 		try {
 			await safeWriteJson(this.cachePath.fsPath, this.fileHashes)
@@ -59,6 +67,7 @@ export class CacheManager implements ICacheManager {
 				stack: error instanceof Error ? error.stack : undefined,
 				location: "_performSave",
 			})
+			throw error
 		}
 	}
 
@@ -67,6 +76,8 @@ export class CacheManager implements ICacheManager {
 	 */
 	async clearCacheFile(): Promise<void> {
 		try {
+			this._debouncedSaveCache.cancel()
+			await this.pendingSave.catch(() => undefined)
 			await safeWriteJson(this.cachePath.fsPath, {})
 			this.fileHashes = {}
 		} catch (error) {
@@ -111,7 +122,8 @@ export class CacheManager implements ICacheManager {
 	 * Flushes any pending debounced cache writes to disk immediately.
 	 */
 	async flush(): Promise<void> {
-		await this._performSave()
+		this._debouncedSaveCache.cancel()
+		await this.queueSave()
 	}
 
 	/**

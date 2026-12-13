@@ -160,6 +160,19 @@ describe("mergeClineMessageSnapshots", () => {
 })
 
 describe("mergeApiMessageSnapshots", () => {
+	it("retains large tails without passing a separate function argument for each row", () => {
+		const row = { ts: 4, messageId: "collision" }
+		const result = mergeApiMessageSnapshots(Array(200_000).fill(row), [row])
+		expect(result).toHaveLength(200_000)
+	})
+	it("keeps the published delegation result when an older snapshot arrives", () => {
+		const entry = { ts: 1, role: "user", messageId: "a" }
+		const published = { type: "tool_result", tool_use_id: "d", content: "published" }
+		const disk = { ...entry, delegationResultToolUseId: "d", content: [published] }
+		const incoming = { ...entry, content: [{ ...published, content: "stale" }] }
+		expect(mergeApiMessageSnapshots([disk], [incoming])).toEqual([disk])
+	})
+
 	it("preserves unrelated messages with the same timestamp", () => {
 		expect(
 			mergeApiMessageSnapshots(

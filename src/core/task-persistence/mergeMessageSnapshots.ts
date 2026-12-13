@@ -39,19 +39,30 @@ function mergeTimestampedSnapshots(
 		return incoming
 	}
 
-	const existingGroups = new Map<number, (MessageRecord | undefined)[]>()
+	type IndexQueue = { indices: number[]; cursor: number }
+	type Group = {
+		messages: (MessageRecord | undefined)[]
+		byId?: Map<string, IndexQueue>
+		legacy?: IndexQueue
+	}
+	const existingGroups = new Map<number, Group>()
 	const existingLegacy: unknown[] = []
 
 	for (const message of existing) {
 		if (isRecord(message) && typeof message.ts === "number") {
-			const group = existingGroups.get(message.ts) ?? []
-			group.push(message)
-			existingGroups.set(message.ts, group)
+			let group = existingGroups.get(message.ts)
+			if (!group) {
+				group = { messages: [] }
+				existingGroups.set(message.ts, group)
+			}
+			group.messages.push(message)
 		} else {
 			existingLegacy.push(message)
 		}
 	}
 
+	const takeIndex = (queue?: IndexQueue) =>
+		queue && queue.cursor < queue.indices.length ? queue.indices[queue.cursor++] : undefined
 	let incomingLegacyCount = 0
 	const merged = incoming.map((message) => {
 		if (!isRecord(message) || typeof message.ts !== "number") {
@@ -59,27 +70,44 @@ function mergeTimestampedSnapshots(
 			return message
 		}
 
-		const existingGroup = existingGroups.get(message.ts)
-		if (!existingGroup) return message
+		const group = existingGroups.get(message.ts)
 		const messageId = typeof message.messageId === "string" ? message.messageId : undefined
-		let diskIndex = existingGroup.findIndex((candidate) => candidate && candidate.messageId === messageId)
-		if (diskIndex === -1 && messageId !== undefined) {
-			// Match one legacy record while persisted histories are upgraded with identifiers.
-			diskIndex = existingGroup.findIndex((candidate) => candidate && candidate.messageId === undefined)
+		let diskIndex: number | undefined
+		if (group?.messages.length === 1) {
+			const candidate = group.messages[0]
+			if (candidate && (candidate.messageId === undefined || candidate.messageId === messageId)) diskIndex = 0
+		} else if (group) {
+			// Only allocate ID queues for collisions. Most timestamps have one message.
+			if (!group.byId) {
+				const byId = new Map<string, IndexQueue>()
+				const legacy: IndexQueue = { indices: [], cursor: 0 }
+				for (const [index, candidate] of group.messages.entries()) {
+					if (!candidate) continue
+					const id = candidate.messageId
+					if (typeof id === "string") {
+						const queue = byId.get(id) ?? { indices: [], cursor: 0 }
+						queue.indices.push(index)
+						byId.set(id, queue)
+					} else if (id === undefined) legacy.indices.push(index)
+				}
+				group.byId = byId
+				group.legacy = legacy
+			}
+			diskIndex = takeIndex(messageId === undefined ? group.legacy : group.byId.get(messageId))
+			if (diskIndex === undefined && messageId !== undefined) diskIndex = takeIndex(group.legacy)
 		}
-		const diskMessage = diskIndex === -1 ? undefined : existingGroup[diskIndex]
-		if (diskMessage !== undefined) {
-			// Clear a consumed slot without shifting equal-timestamp siblings.
-			existingGroup[diskIndex] = undefined
-			if (mergeMatch !== undefined) return mergeMatch(diskMessage, message)
+		const diskMessage = diskIndex === undefined ? undefined : group?.messages[diskIndex]
+		if (group && diskIndex !== undefined) group.messages[diskIndex] = undefined
+		if (mergeMatch !== undefined && diskMessage !== undefined) {
+			return mergeMatch(diskMessage, message)
 		}
 		return message
 	})
 
 	const diskOnlyTimestamped: MessageRecord[] = []
-	for (const messages of existingGroups.values()) {
-		for (const message of messages) {
-			if (message !== undefined) diskOnlyTimestamped.push(message)
+	for (const group of existingGroups.values()) {
+		for (const message of group.messages) {
+			if (message) diskOnlyTimestamped.push(message)
 		}
 	}
 
@@ -97,9 +125,11 @@ function mergeTimestampedSnapshots(
 		}
 		timestampMerged.push(incomingMessage)
 	}
-	timestampMerged.push(...diskOnlyTimestamped.slice(diskOnlyIndex))
+	for (; diskOnlyIndex < diskOnlyTimestamped.length; diskOnlyIndex++)
+		timestampMerged.push(diskOnlyTimestamped[diskOnlyIndex])
 
-	timestampMerged.push(...existingLegacy.slice(incomingLegacyCount))
+	for (let index = incomingLegacyCount; index < existingLegacy.length; index++)
+		timestampMerged.push(existingLegacy[index])
 	return timestampMerged
 }
 

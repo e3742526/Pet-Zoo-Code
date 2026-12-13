@@ -101,6 +101,28 @@ const extensions = [
 
 export { extensions }
 
+/** Use the same file snapshot for structural ranges and for validating candidate lines. */
+export async function sourceDefinitionRanges(filePath: string, source: string) {
+	const ext = path.extname(filePath).toLowerCase()
+	if (!extensions.includes(ext) || isNonStructuralExtension(ext)) return []
+	const [language] = Object.values(await loadRequiredLanguageParsers([filePath]))
+	if (!language?.parser || !language.query) return []
+	const tree = language.parser.parse(source)
+	if (!tree) return []
+	try {
+		return language.query.captures(tree.rootNode).flatMap(({ name, node }) => {
+			if (!name.startsWith("definition.")) return []
+			const end = node.nextSibling?.type === "function_body" ? node.nextSibling : node
+			const declaration =
+				node.type === "arrow_function" && node.parent?.type === "variable_declarator" ? node.parent : node
+			const symbol = declaration.childForFieldName("name")?.text
+			return [{ startLine: declaration.startPosition.row + 1, endLine: end.endPosition.row + 1, symbol }]
+		})
+	} finally {
+		tree.delete()
+	}
+}
+
 export async function parseSourceCodeDefinitionsForFile(
 	filePath: string,
 	rooIgnoreController?: RooIgnoreController,

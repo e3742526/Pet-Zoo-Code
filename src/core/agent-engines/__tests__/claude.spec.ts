@@ -55,7 +55,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 		send({ type: "control_request", request_id: "permission-1", request: {
 			subtype: "can_use_tool", tool_name: "Bash", input: { command: "echo native" }, tool_use_id: "tool1" } })
 	} else if (message.type === "control_response" && message.response.request_id === "permission-1") {
-		send({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tool1" }] } })
+		send({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "other", is_error: true }, { type: "tool_result", tool_use_id: "tool1", is_error: message.response.response.behavior === "deny" }] } })
 		send({ type: "assistant", uuid: "a2", parent_tool_use_id: null, message: { content: [
 			{ type: "text", text: "Checked the file." },
 			{ type: "thinking", thinking: "private" },
@@ -120,8 +120,23 @@ describe("Claude Code stream-json adapter", () => {
 			expect(sink.approval).toHaveBeenCalledExactlyOnceWith("Bash", "echo native")
 			expect(sink.row.mock.calls).toEqual([
 				[{ id: `${id}-1`, kind: "assistant", text: "Checking" }, true],
-				[{ id: "tool1", kind: "action", text: "Bash · echo native" }],
+				[
+					{
+						id: "tool1",
+						kind: "action",
+						text: "Bash · echo native",
+						execution: { schemaVersion: 1, command: "shell", outcome: "unknown" },
+					},
+				],
 				[{ id: `${id}-1`, kind: "assistant", text: "Checking" }],
+				[
+					{
+						id: "tool1",
+						kind: "action",
+						text: "Bash · echo native",
+						execution: { schemaVersion: 1, command: "shell", outcome: allow ? "unknown" : "tool error" },
+					},
+				],
 				[{ id: "a2", kind: "assistant", text: "Checked the file." }],
 			])
 			expect(sink.usage).toHaveBeenCalledExactlyOnceWith(23, 8)

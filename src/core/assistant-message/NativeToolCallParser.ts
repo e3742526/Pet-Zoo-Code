@@ -570,6 +570,7 @@ export class NativeToolCallParser {
 			case "codebase_search":
 				if (partialArgs.query !== undefined) {
 					nativeArgs = {
+						mode: partialArgs.mode,
 						query: partialArgs.query,
 						path: partialArgs.path,
 					}
@@ -607,6 +608,7 @@ export class NativeToolCallParser {
 			case "search_files":
 				if (partialArgs.path !== undefined || partialArgs.regex !== undefined) {
 					nativeArgs = {
+						mode: partialArgs.mode,
 						path: partialArgs.path,
 						regex: partialArgs.regex,
 						file_pattern: partialArgs.file_pattern,
@@ -929,6 +931,7 @@ export class NativeToolCallParser {
 				case "codebase_search":
 					if (args.query !== undefined) {
 						nativeArgs = {
+							mode: args.mode,
 							query: args.query,
 							path: args.path,
 						} as NativeArgsFor<TName>
@@ -966,6 +969,7 @@ export class NativeToolCallParser {
 				case "search_files":
 					if (args.path !== undefined && args.regex !== undefined) {
 						nativeArgs = {
+							mode: args.mode,
 							path: args.path,
 							regex: args.regex,
 							file_pattern: args.file_pattern,

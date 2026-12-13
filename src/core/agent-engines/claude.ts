@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 
+import { observeCommand } from "../commandObservation"
 import { ClaudeTransport, type ClaudeMessage } from "./claudeTransport"
 import {
 	fingerprint,
@@ -68,10 +69,14 @@ const blockSchema = z.object({
 	text: z.string().optional(),
 	id: z.string().optional(),
 	tool_use_id: z.string().optional(),
+	is_error: z.boolean().optional().catch(undefined),
 	name: z.string().optional(),
 	input: z.unknown().optional(),
 })
-const userEventSchema = z.object({ message: z.object({ content: z.union([z.string(), z.array(blockSchema)]) }) })
+const userEventSchema = z.object({
+	parent_tool_use_id: z.string().nullish(),
+	message: z.object({ content: z.union([z.string(), z.array(blockSchema)]) }),
+})
 const assistantEventSchema = z.object({
 	uuid: z.string(),
 	parent_tool_use_id: z.string().nullish(),
@@ -167,7 +172,7 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 	const transport = new ClaudeTransport(
 		spawnNative(executable, claudeArguments(route.model, id, nativeId !== undefined), route.cwd, env),
 	)
-	const commandsInProgress = new Set<string>()
+	const commandsInProgress = new Map<string, { text: string; execution: ReturnType<typeof observeCommand> }>()
 	let startedBackgroundCommand = false
 	let output: NativeOutput | undefined
 	let closed: Promise<void> | undefined
@@ -311,11 +316,24 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 								sink.row({ id: partialId, kind: "assistant", text: delta.text }, true)
 							}
 						} else if (event.type === "user") {
-							const { content } = parsed(userEventSchema, event).message
+							const user = parsed(userEventSchema, event)
+							if (user.parent_tool_use_id) continue
+							const { content } = user.message
 							if (Array.isArray(content)) {
 								for (const block of content) {
-									if (block.type === "tool_result" && block.tool_use_id)
-										commandsInProgress.delete(block.tool_use_id)
+									if (block.type !== "tool_result" || !block.tool_use_id) continue
+									const pending = commandsInProgress.get(block.tool_use_id)
+									if (!pending) continue
+									commandsInProgress.delete(block.tool_use_id)
+									// A successful tool response does not establish the shell exit code.
+									sink.row({
+										id: block.tool_use_id,
+										kind: "action",
+										text: pending.text,
+										execution: block.is_error
+											? { ...pending.execution, outcome: "tool error" }
+											: pending.execution,
+									})
 								}
 							}
 						} else if (event.type === "assistant") {
@@ -327,8 +345,13 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 							for (const block of assistant.message.content) {
 								if (block.type === "text" && block.text !== undefined) visible.push(block.text)
 								if (block.type === "tool_use" && block.id && block.name) {
-									if (block.name === "Bash") {
-										commandsInProgress.add(block.id)
+									const args = toolDetailSchema.safeParse(block.input)
+									const detail = args.success ? (args.data.command ?? args.data.file_path) : undefined
+									const text = [block.name, detail].filter(Boolean).join(" · ")
+									const execution =
+										block.name === "Bash" ? observeCommand(detail, "unknown") : undefined
+									if (execution) {
+										commandsInProgress.set(block.id, { text, execution })
 										if (
 											z.object({ run_in_background: z.literal(true) }).safeParse(block.input)
 												.success
@@ -336,12 +359,11 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 											startedBackgroundCommand = true
 										}
 									}
-									const args = toolDetailSchema.safeParse(block.input)
-									const detail = args.success ? (args.data.command ?? args.data.file_path) : undefined
 									sink.row({
 										id: block.id,
 										kind: "action",
-										text: [block.name, detail].filter(Boolean).join(" · "),
+										text,
+										...(execution ? { execution } : {}),
 									})
 								}
 							}

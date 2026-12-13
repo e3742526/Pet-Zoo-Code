@@ -5,6 +5,7 @@ import { defaultModeSlug } from "../../shared/modes"
 import { buildApiHandler } from "../../api"
 import { disposeApiHandler } from "../../api/dispose-api-handler"
 
+import { agentRuleSettings } from "../prompts/agentRuleScope"
 import { SYSTEM_PROMPT } from "../prompts/system"
 import { MultiSearchReplaceDiffStrategy } from "../diff/strategies/multi-search-replace"
 import { Package } from "../../shared/package"
@@ -38,7 +39,8 @@ export const generateSystemPrompt = async (provider: ClineProvider, message: Web
 	const mode = message.mode ?? defaultModeSlug
 	const customModes = await provider.customModesManager.getCustomModes()
 
-	const rooIgnoreInstructions = provider.getCurrentTask()?.rooIgnoreController?.getInstructions()
+	const task = provider.getCurrentTask()
+	const rooIgnoreInstructions = task?.rooIgnoreController?.getInstructions()
 
 	// Create a temporary API handler to fetch the full model info for the preview.
 	// This avoids relying on an active Cline instance which might not exist during preview.
@@ -104,7 +106,7 @@ export const generateSystemPrompt = async (provider: ClineProvider, message: Web
 		rooIgnoreInstructions,
 		{
 			todoListEnabled: apiConfiguration?.todoListEnabled ?? true,
-			useAgentRules: vscode.workspace.getConfiguration(Package.name).get<boolean>("useAgentRules") ?? true,
+			...(await agentRuleSettings(task)),
 			enableSubfolderRules: enableSubfolderRules ?? false,
 			newTaskRequireTodos: vscode.workspace
 				.getConfiguration(Package.name)

@@ -29,7 +29,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 		approval = result.decision
 		notice("item/completed", { threadId, turnId, item: {
 			type: "commandExecution", id: "shell", command: "echo native",
-			status: approval === "accept" ? "completed" : "declined" } })
+			exitCode: approval === "accept" ? 0 : null, status: approval === "accept" ? "completed" : "declined" } })
 		notice("turn/completed", { threadId, turn: { id: turnId, status: "completed" } })
 		return
 	}
@@ -58,6 +58,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 		case "thread/turns/list":
 			response(id, { data: [{ id: "old-turn", status: "completed", items: [{
 				id: "persisted", type: "agentMessage", text: "Recovered text"
+			}, {
+				id: "failure", type: "commandExecution", command: "pnpm test", status: "failed", exitCode: 1
+			}, {
+				id: "missing", type: "commandExecution", command: "pytest", status: "completed"
 			}] }] })
 			break
 		case "turn/start":
@@ -137,10 +141,23 @@ describe("Codex app-server", () => {
 			expect(bind).toHaveBeenCalledExactlyOnceWith("thread-dory")
 			expect(approval).toHaveBeenCalledExactlyOnceWith("Run command", expect.stringContaining("echo native"))
 			expect(row).toHaveBeenCalledWith({ id: "persisted", kind: "assistant", text: "Recovered text" })
+			expect(row).toHaveBeenCalledWith(
+				expect.objectContaining({
+					id: "failure",
+					execution: { schemaVersion: 1, command: "pnpm test", outcome: 1 },
+				}),
+			)
+			expect(row).toHaveBeenCalledWith(
+				expect.objectContaining({
+					id: "missing",
+					execution: { schemaVersion: 1, command: "pytest", outcome: "unknown" },
+				}),
+			)
 			expect(row).toHaveBeenCalledWith({ id: "row1", kind: "assistant", text: "Text delta" }, true)
 			expect(row).toHaveBeenCalledWith({
 				id: "shell",
 				kind: "action",
+				execution: { schemaVersion: 1, command: "shell", outcome: allow ? 0 : "declined" },
 				text: allow ? "echo native · completed" : "echo native · declined",
 			})
 		} finally {

@@ -54,6 +54,7 @@ describe("executeCommand", () => {
 		mockTask = {
 			cwd: "/test/project",
 			taskId: "test-task-123",
+			commandHistory: [],
 			providerRef: {
 				deref: vitest.fn().mockResolvedValue(mockProvider),
 			},
@@ -512,6 +513,7 @@ describe("executeCommand", () => {
 			expect(rejected).toBe(false)
 			expect(result).toContain("Command execution was not successful")
 			expect(result).toContain("Exit code: 1")
+			expect(mockTask.commandHistory).toEqual([{ schemaVersion: 1, command: "shell", outcome: 1 }])
 			expect(result).toContain("within working directory '/test/project'")
 		})
 
@@ -545,6 +547,7 @@ describe("executeCommand", () => {
 			// Verify
 			expect(rejected).toBe(false)
 			expect(result).toContain("Process terminated by signal SIGINT")
+			expect(mockTask.commandHistory).toEqual([{ schemaVersion: 1, command: "shell", outcome: "signal" }])
 			expect(result).toContain("within working directory '/test/project'")
 		})
 	})

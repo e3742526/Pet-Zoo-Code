@@ -100,7 +100,9 @@ import { getTaskDirectoryPath } from "../../utils/storage"
 // prompts
 import { formatResponse } from "../prompts/responses"
 import { SYSTEM_PROMPT } from "../prompts/system"
-import { partitionDisabledToolsForProtocol } from "../prompts/tools/effective-tool-policy"
+import { agentRuleSettings } from "../prompts/agentRuleScope"
+import type { CommandObservation } from "../commandObservation"
+import { partitionDisabledToolsForProtocol, resolveEffectiveToolPolicy } from "../prompts/tools/effective-tool-policy"
 import { buildNativeToolsArrayWithRestrictions } from "./build-tools"
 
 // core modules
@@ -461,6 +463,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	rooIgnoreController?: RooIgnoreController
 	rooProtectedController?: RooProtectedController
 	fileContextTracker: FileContextTracker
+	readonly commandHistory: CommandObservation[] = []
 	terminalProcesses = new Map<string, RooTerminalProcess>()
 	activeToolContexts = new Map<string, ToolExecutionContext>()
 
@@ -586,6 +589,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 * can fire.
 	 */
 	private requestPolicySnapshot?: RequestPolicySnapshot
+
+	/** A semantic search may only add local matches if the request also allows search_files. */
+	public get allowsLocalSearch(): boolean {
+		const snapshot = this.requestPolicySnapshot
+		return !!snapshot && resolveEffectiveToolPolicy({ ...snapshot, mode: this.taskMode }).tools.has("search_files")
+	}
 
 	/**
 	 * Fire-and-forget wrapper around `presentAssistantMessage` that swallows the
@@ -2818,6 +2827,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			customCondensingPrompt,
 			metadata,
 			environmentDetails,
+			commandHistory: this.commandHistory,
 			filesReadByRoo,
 			cwd: this.cwd,
 			rooIgnoreController: this.rooIgnoreController,
@@ -5546,8 +5556,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				rooIgnoreInstructions,
 				{
 					todoListEnabled: apiConfiguration?.todoListEnabled ?? true,
-					useAgentRules:
-						vscode.workspace.getConfiguration(Package.name).get<boolean>("useAgentRules") ?? true,
+					...(await agentRuleSettings(this)),
 					enableSubfolderRules: enableSubfolderRules ?? false,
 					newTaskRequireTodos: vscode.workspace
 						.getConfiguration(Package.name)
@@ -5778,6 +5787,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				currentProfileId,
 				metadata,
 				environmentDetails,
+				commandHistory: this.commandHistory,
 				filesReadByRoo,
 				cwd: this.cwd,
 				rooIgnoreController: this.rooIgnoreController,
@@ -6030,6 +6040,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					currentProfileId,
 					metadata: contextMgmtMetadata,
 					environmentDetails: contextMgmtEnvironmentDetails,
+					commandHistory: this.commandHistory,
 					filesReadByRoo: contextMgmtFilesReadByRoo,
 					cwd: this.cwd,
 					rooIgnoreController: this.rooIgnoreController,

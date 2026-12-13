@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { execFileSync } from "node:child_process"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { expect, it, vi } from "vitest"
@@ -17,23 +18,31 @@ vi.mock("vscode", () => ({
 }))
 vi.mock("../workspaceRecovery", () => ({ captureRecoveryPoint: async () => true }))
 
+const profile = {
+	id: "p1",
+	name: "Codex profile",
+	apiProvider: providerIdentifiers.openaiCodex,
+	apiModelId: "gpt-5.6-sol",
+	nativeAgentAuth: "subscription",
+	agentEngine: "codex",
+} as const
+
 it("rejects stale connections, preserves native ownership, and denies pending approvals on Stop", async () => {
 	const directory = await mkdtemp(path.join(tmpdir(), "dory-native-controller-"))
-	const profile = {
-		id: "p1",
-		name: "Codex profile",
-		apiProvider: providerIdentifiers.openaiCodex,
-		apiModelId: "gpt-5.6-sol",
-		nativeAgentAuth: "subscription",
-		agentEngine: "codex",
-	} as const
+	execFileSync("git", ["init", "-q", directory])
 	const outbox: ExtensionMessage[] = []
 	const history = new Map<string, HistoryItem>()
 	const answer = vi.fn()
 	const run: NativeRuntime["run"] = async (_nativeId, input, _images, events, bind) => {
 		await bind("native-thread")
 		await events.started()
-		events.row({ id: "command", kind: "action", text: "A native command" })
+		events.row({
+			id: "command",
+			kind: "action",
+			text: "A native command",
+			execution: { schemaVersion: 1, command: "pnpm test", outcome: 1 },
+		})
+		events.row({ id: "claim", kind: "assistant", text: "All checks passed." })
 		answer(await events.approval("Run command", input))
 		return "interrupted"
 	}
@@ -63,6 +72,7 @@ it("rejects stale connections, preserves native ownership, and denies pending ap
 		},
 		postMessageToWebview: logToWebview,
 		postStateToWebviewWithoutTaskHistory: async () => {},
+		getMode: async () => "code",
 		createTask: vi.fn(),
 	}
 	// Supplies the controller's profile, task-history, scheduling, and webview boundaries.
@@ -115,6 +125,114 @@ it("rejects stale connections, preserves native ownership, and denies pending ap
 		await controller.handle({ kind: "approve", taskId, approvalId, allow: true }, "replayed-approval")
 		expect(answer).toHaveBeenCalledTimes(1)
 		expect(provider.createTask).not.toHaveBeenCalled()
+
+		const item = history.get(taskId ?? "")
+		if (!item) throw new Error("Missing native history")
+		await controller.show(item)
+		const file = path.join(directory, "new file.ts")
+		await writeFile(file, "old")
+		const prepare = {
+			kind: "prepare-continuation",
+			taskId,
+			engine: "dory",
+			profileId: profile.id,
+			model: profile.apiModelId,
+		}
+		await controller.handle(prepare, "review")
+		const draft = outbox.at(-1)?.nativeAgentResult?.handoff
+		expect(draft?.text).toContain("pnpm test (exit 1)")
+		expect(draft?.text).not.toContain("All checks passed")
+		await writeFile(file, "new")
+		await controller.handle({ kind: "continue", handoffId: draft?.id, text: "Reviewed" }, "stale-review")
+		expect(outbox.at(-1)?.nativeAgentResult?.error).toMatch(/checkout changed after review/)
+		expect(provider.createTask).not.toHaveBeenCalled()
+		await controller.handle(prepare, "new-review")
+		const fresh = outbox.at(-1)?.nativeAgentResult?.handoff
+		await controller.handle({ kind: "continue", handoffId: fresh?.id, text: "Reviewed" }, "accepted")
+		expect(provider.createTask).toHaveBeenCalledWith(
+			"Reviewed",
+			undefined,
+			undefined,
+			expect.objectContaining({ continuedFromTaskId: taskId }),
+		)
+	} finally {
+		await controller.clear()
+		await rm(directory, { recursive: true, force: true })
+	}
+})
+
+it("restores the Dory source when files change during native startup", async () => {
+	const directory = await mkdtemp(path.join(tmpdir(), "dory-native-start-"))
+	const file = path.join(directory, "untracked.ts")
+	await writeFile(file, "old")
+	const outbox: ExtensionMessage[] = []
+	let current = true
+	const source = {
+		cwd: directory,
+		taskId: "source",
+		terminalProcesses: new Map(),
+		abortTask: vi.fn(async () => {}),
+		dispose: async () => {},
+		commandHistory: [{ schemaVersion: 1, command: "pytest", outcome: 1, artifact: "cmd-123.txt" }],
+	}
+	const provider = {
+		cwd: directory,
+		context: { globalStorageUri: { fsPath: directory } },
+		getState: async () => ({
+			currentApiConfigName: profile.name,
+			apiConfiguration: profile,
+			organizationAllowList: { allowAll: true, providers: {} },
+		}),
+		getCurrentTask: () => (current ? source : undefined),
+		evictCurrentTask: async () => {
+			current = false
+		},
+		createTaskWithHistoryItem: vi.fn(async () => {
+			current = true
+		}),
+		providerSettingsManager: { getProfile: async () => profile },
+		taskHistoryStore: {
+			get: (id: string) => (id === source.taskId ? { id, task: "Check the source" } : undefined),
+		},
+		postMessageToWebview: async (message: ExtensionMessage) => {
+			outbox.push(message)
+		},
+		postStateToWebviewWithoutTaskHistory: async () => {},
+	}
+	// Supplies the controller's source task, profile, history, and webview boundaries.
+	const controller = new NativeAgentController(provider as unknown as ClineProvider, new TaskScheduler())
+	const run = vi.fn<NativeRuntime["run"]>()
+	openCodex.mockReset().mockImplementation(async () => {
+		if (!current) await writeFile(file, "new")
+		return {
+			identity: { accountScope: "account", version: "0.159.0", images: true },
+			run,
+			stop: async () => {},
+			close: async () => {},
+		} satisfies NativeRuntime
+	})
+	try {
+		const prepare = {
+			kind: "prepare-continuation",
+			engine: "codex",
+			taskId: source.taskId,
+			model: profile.apiModelId,
+			profileId: profile.id,
+		}
+		await controller.handle(prepare, "no-git")
+		expect(outbox.at(-1)?.nativeAgentResult?.error).toMatch(/readable Git checkout/)
+		expect(source.abortTask).not.toHaveBeenCalled()
+		expect(openCodex).not.toHaveBeenCalled()
+		execFileSync("git", ["init", "-q", directory])
+		await controller.handle(prepare, "review")
+		const draft = outbox.at(-1)?.nativeAgentResult?.handoff
+		expect(draft?.text).toContain("pytest (exit 1)")
+		expect(draft?.text).not.toContain("cmd-123.txt")
+		await controller.handle({ kind: "continue", handoffId: draft?.id, text: "Reviewed" }, "start")
+		expect(outbox.at(-1)?.nativeAgentResult?.error).toMatch(/checkout changed after review/)
+		expect(run).not.toHaveBeenCalled()
+		expect(provider.createTaskWithHistoryItem).toHaveBeenCalledOnce()
+		expect(current).toBe(true)
 	} finally {
 		await controller.clear()
 		await rm(directory, { recursive: true, force: true })

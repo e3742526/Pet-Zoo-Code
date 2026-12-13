@@ -6,15 +6,12 @@ import { Task } from "../task/Task"
 import { getReadablePath } from "../../utils/path"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import { regexSearchFiles } from "../../services/ripgrep"
-import type { ToolUse } from "../../shared/tools"
+import { compactSearch } from "../../services/code-index/compactSearch"
+import type { NativeToolArgs, ToolUse } from "../../shared/tools"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 
-interface SearchFilesParams {
-	path: string
-	regex: string
-	file_pattern?: string | null
-}
+type SearchFilesParams = NativeToolArgs["search_files"]
 
 export class SearchFilesTool extends BaseTool<"search_files"> {
 	readonly name = "search_files" as const
@@ -56,7 +53,15 @@ export class SearchFilesTool extends BaseTool<"search_files"> {
 		}
 
 		try {
-			const results = await regexSearchFiles(task.cwd, absolutePath, regex, filePattern, task.rooIgnoreController)
+			const results =
+				params.mode === "locations"
+					? (
+							await compactSearch(
+								{ cwd: task.cwd, directory: relDirPath, ignore: task.rooIgnoreController },
+								{ regex, glob: filePattern },
+							)
+						).output
+					: await regexSearchFiles(task.cwd, absolutePath, regex, filePattern, task.rooIgnoreController)
 
 			const completeMessage = JSON.stringify({ ...sharedMessageProps, content: results } satisfies ClineSayTool)
 			const didApprove = await askApproval("tool", completeMessage)

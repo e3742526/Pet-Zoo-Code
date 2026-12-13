@@ -1,7 +1,6 @@
 import type { Mock } from "vitest"
 import * as vscode from "vscode"
 import { createHash } from "crypto"
-import debounce from "lodash.debounce"
 import { CacheManager } from "../cache-manager"
 
 import { clearAllMocks } from "../../../test-utils/reset"
@@ -28,13 +27,6 @@ vitest.mock("vscode", () => ({
 	},
 }))
 
-// Mock debounce to execute immediately
-vitest.mock("lodash.debounce", () => ({
-	default: vitest.fn(function (fn) {
-		return fn
-	}),
-}))
-
 // Mock TelemetryService
 vitest.mock("@roo-code/telemetry", () => ({
 	TelemetryService: {
@@ -51,6 +43,7 @@ describe("CacheManager", () => {
 	let cacheManager: CacheManager
 
 	beforeEach(() => {
+		vitest.useFakeTimers()
 		// Reset all mocks
 		clearAllMocks()
 
@@ -68,6 +61,10 @@ describe("CacheManager", () => {
 		cacheManager = new CacheManager(mockContext, mockWorkspacePath)
 	})
 
+	afterEach(() => {
+		vitest.clearAllTimers()
+		vitest.useRealTimers()
+	})
 	describe("constructor", () => {
 		it("should correctly set up cachePath using Uri.joinPath and crypto.createHash", () => {
 			const expectedHash = createHash("sha256").update(mockWorkspacePath).digest("hex")
@@ -78,8 +75,13 @@ describe("CacheManager", () => {
 			)
 		})
 
-		it("should set up debounced save function", () => {
-			expect(debounce).toHaveBeenCalledWith(expect.any(Function), 1500)
+		it("writes the final hash once when flushed before the debounce timer", async () => {
+			cacheManager.updateHash("a", "old")
+			cacheManager.updateHash("a", "new")
+			expect(safeWriteJson).not.toHaveBeenCalled()
+			await cacheManager.flush()
+			await vitest.advanceTimersByTimeAsync(1500)
+			expect(safeWriteJson).toHaveBeenCalledExactlyOnceWith(mockCachePath.fsPath, { a: "new" })
 		})
 	})
 
@@ -105,17 +107,18 @@ describe("CacheManager", () => {
 	})
 
 	describe("hash management", () => {
-		it("should update hash and trigger save", () => {
+		it("should update hash and trigger save", async () => {
 			const filePath = "test.ts"
 			const hash = "testhash"
 
 			cacheManager.updateHash(filePath, hash)
 
 			expect(cacheManager.getHash(filePath)).toBe(hash)
+			await vitest.advanceTimersByTimeAsync(1500)
 			expect(safeWriteJson).toHaveBeenCalled()
 		})
 
-		it("should delete hash and trigger save", () => {
+		it("should delete hash and trigger save", async () => {
 			const filePath = "test.ts"
 			const hash = "testhash"
 
@@ -123,6 +126,7 @@ describe("CacheManager", () => {
 			cacheManager.deleteHash(filePath)
 
 			expect(cacheManager.getHash(filePath)).toBeUndefined()
+			await vitest.advanceTimersByTimeAsync(1500)
 			expect(safeWriteJson).toHaveBeenCalled()
 		})
 
@@ -148,6 +152,7 @@ describe("CacheManager", () => {
 
 			cacheManager.updateHash(filePath, hash)
 
+			await vitest.advanceTimersByTimeAsync(1500)
 			expect(safeWriteJson).toHaveBeenCalledWith(mockCachePath.fsPath, expect.any(Object))
 
 			// Verify the saved data
@@ -162,7 +167,8 @@ describe("CacheManager", () => {
 			cacheManager.updateHash("test.ts", "hash")
 
 			// Wait for any pending promises
-			await new Promise((resolve) => setTimeout(resolve, 0))
+			await vitest.advanceTimersByTimeAsync(1500)
+			await expect(cacheManager.flush()).rejects.toThrow("Save failed")
 
 			expect(consoleErrorSpy).toHaveBeenCalledWith("Failed to save cache:", expect.any(Error))
 

@@ -4,6 +4,7 @@ import path from "path"
 import { vi, describe, it, expect, beforeEach } from "vitest"
 
 import { truncateLine, getBinPath } from "../index"
+import * as loader from "../internal/loadRipgrep"
 import { fileExistsAtPath } from "../../../utils/fs"
 
 vi.mock("../../../utils/fs", () => ({
@@ -88,6 +89,26 @@ describe("getBinPath", () => {
 		mockFileExists.mockImplementation(async (p: string) => p === rg)
 
 		expect(await getBinPath(appRoot)).toBe(rg)
+	})
+
+	it("uses the installed CLI resolver after the direct layouts miss", async () => {
+		const actual = path.join(appRoot, "node_modules.asar.unpacked", "store", binName)
+		mockFileExists.mockImplementation(async (file) => file === actual)
+		const resolve = vi
+			.spyOn(loader, "loadRipgrep")
+			.mockImplementation((root) => (root === appRoot ? { rgPath: actual.replace(".unpacked", "") } : undefined))
+		try {
+			expect(await getBinPath(appRoot)).toBe(actual)
+			expect(resolve).toHaveBeenCalledWith(appRoot)
+		} finally {
+			resolve.mockRestore()
+		}
+	})
+
+	it.each(["", "./workspace"])("rejects a relative search root %s", async (root) => {
+		mockFileExists.mockResolvedValue(true)
+		expect(await getBinPath(root)).toBeUndefined()
+		expect(mockFileExists).not.toHaveBeenCalled()
 	})
 
 	it("returns undefined when ripgrep cannot be found", async () => {

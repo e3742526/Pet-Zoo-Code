@@ -6,6 +6,7 @@ import * as vscode from "vscode"
 
 import { RooIgnoreController } from "../../core/ignore/RooIgnoreController"
 import { fileExistsAtPath } from "../../utils/fs"
+import { loadRipgrep, toAsarUnpackedPath } from "./internal/loadRipgrep"
 /*
 This file provides functionality to perform regex searches on files using ripgrep.
 Inspired by: https://github.com/DiscreteTom/vscode-ripgrep-utils
@@ -120,9 +121,20 @@ export function ripgrepCandidatePaths(vscodeAppRoot: string): readonly string[] 
  * Returns `undefined` when ripgrep cannot be located.
  */
 export async function getBinPath(vscodeAppRoot: string): Promise<string | undefined> {
+	if (!path.isAbsolute(vscodeAppRoot)) return undefined
 	for (const candidate of ripgrepCandidatePaths(vscodeAppRoot)) {
 		if (await fileExistsAtPath(candidate)) return candidate
 	}
+
+	// pnpm can place the platform binary outside the direct dependency tree.
+	for (const root of [vscodeAppRoot, undefined]) {
+		const loaded = loadRipgrep(root)
+		if (!loaded?.rgPath || !path.isAbsolute(loaded.rgPath)) continue
+		for (const candidate of new Set([toAsarUnpackedPath(loaded.rgPath), loaded.rgPath])) {
+			if (await fileExistsAtPath(candidate)) return candidate
+		}
+	}
+
 	return undefined
 }
 

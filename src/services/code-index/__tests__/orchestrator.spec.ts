@@ -113,6 +113,9 @@ describe("CodeIndexOrchestrator - error path cleanup gating", () => {
 		"keeps watcher startup and completion after scanning (incremental: %s)",
 		async (incremental) => {
 			const events: string[] = []
+			cacheManager.flush.mockImplementation(async () => {
+				events.push("flush")
+			})
 			vectorStore.initialize.mockResolvedValue(false)
 			vectorStore.hasIndexedData.mockResolvedValue(incremental)
 			vectorStore.markIndexingIncomplete.mockImplementation(async () => {
@@ -138,10 +141,33 @@ describe("CodeIndexOrchestrator - error path cleanup gating", () => {
 				fileWatcher,
 			)
 			await orchestrator.startIndexing()
-			expect(events).toEqual(["incomplete", "scan", "watcher", "complete"])
+			expect(events).toEqual(["incomplete", "scan", "flush", "watcher", "complete"])
 			expect(orchestrator.state).toBe("Indexed")
 			expect(cacheManager.clearCacheFile).not.toHaveBeenCalled()
 			expect(vectorStore.clearCollection).not.toHaveBeenCalled()
+		},
+	)
+
+	it.each([true, false])(
+		"does not restart a watcher stopped during the final flush (incremental %s)",
+		async (incremental) => {
+			vectorStore.initialize.mockResolvedValue(false)
+			vectorStore.hasIndexedData.mockResolvedValue(incremental)
+			scanner.scanDirectory.mockResolvedValue({ stats: { processed: 0, skipped: 0 }, totalBlockCount: 0 })
+			const orchestrator = new CodeIndexOrchestrator(
+				configManager,
+				stateManager,
+				workspacePath,
+				cacheManager,
+				vectorStore,
+				scanner,
+				fileWatcher,
+			)
+			cacheManager.flush.mockImplementationOnce(async () => orchestrator.stopIndexing())
+			await orchestrator.startIndexing()
+			expect(fileWatcher.initialize).not.toHaveBeenCalled()
+			expect(vectorStore.markIndexingComplete).not.toHaveBeenCalled()
+			expect(orchestrator.state).toBe("Standby")
 		},
 	)
 

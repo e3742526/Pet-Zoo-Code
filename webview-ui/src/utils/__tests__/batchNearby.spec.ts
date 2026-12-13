@@ -26,6 +26,18 @@ const synthesizeBatch = (batch: TestItem[]): TestItem => ({
 })
 
 describe("batchNearby", () => {
+	test("keeps a large trailing batch in order", () => {
+		const rows = Array.from({ length: 200_001 }, (_, i) => i)
+		const result = batchNearby(rows, {
+			isTarget: (i) => i === 0,
+			isBoundary: () => false,
+			isIgnorableBetweenTargets: () => true,
+			synthesize: (batch) => batch[0],
+		})
+		expect(result).toHaveLength(rows.length)
+		expect(result.every((row, i) => row === i)).toBe(true)
+	})
+
 	test("empty input returns empty output", () => {
 		expect(
 			batchNearby([], { isTarget: isMatch, isIgnorableBetweenTargets, isBoundary, synthesize: synthesizeBatch }),

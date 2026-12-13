@@ -551,6 +551,15 @@ export async function executeCommandInTerminal(
 			clearTimeout(pendingCommandOutputEmitTimer)
 			pendingCommandOutputEmitTimer = undefined
 
+			// Continue using compressed output for UI display
+			result = Terminal.compressTerminalOutput(output ?? "")
+			latestCompressedOutput = result
+
+			// The CLI waits only briefly after exit. Queue the final text before disk I/O.
+			void queueCommandOutputMessage(result, false, true).catch((error) => {
+				console.error("[ExecuteCommandTool] Failed to flush final command_output:", error)
+			})
+
 			try {
 				// Finalize interceptor and get persisted result.
 				// We await finalize() to ensure the artifact file is fully flushed
@@ -558,6 +567,7 @@ export async function executeCommandInTerminal(
 				if (interceptor) {
 					persistedResult = await interceptor.finalize()
 					if (persistedResult.truncated && persistedResult.artifactPath) {
+						await OutputInterceptor.prune(path.dirname(persistedResult.artifactPath))
 						observation.artifact = path.basename(persistedResult.artifactPath)
 					}
 				}
@@ -565,24 +575,8 @@ export async function executeCommandInTerminal(
 				console.error("[ExecuteCommandTool] interceptor.finalize() failed:", error)
 			}
 
-			// Continue using compressed output for UI display
-			result = Terminal.compressTerminalOutput(output ?? "")
-			latestCompressedOutput = result
 			completed = true
-
-			// Unblock the main code path: persistedResult, result, and completed are
-			// all set now. Resolve before draining the UI say chain so that a stalled
-			// or slow webview update cannot prevent the tool result from being returned.
 			resolveOnCompleted?.()
-
-			// Preserve order: wait for queued partial updates, then emit the final
-			// non-partial command_output update. Fire-and-forget from the main path —
-			// errors here are UI-only and must not surface to the tool result.
-			commandOutputSayChain
-				.then(() => queueCommandOutputMessage(result, false, true))
-				.catch((error) => {
-					console.error("[ExecuteCommandTool] Failed to flush final command_output:", error)
-				})
 		},
 		onShellExecutionStarted: (pid: number | undefined) => {
 			const status: CommandExecutionStatus = { executionId, status: "started", pid, command }
@@ -776,7 +770,14 @@ function formatPersistedOutput(
 ): string {
 	const exitStatus = formatExitStatus(exitDetails)
 	const sizeStr = formatBytes(result.totalBytes)
-	const artifactId = result.artifactPath ? path.basename(result.artifactPath) : ""
+	if (!result.artifactPath) {
+		return [
+			"Command executed in '" + workingDir + "'. " + exitStatus,
+			"Full output (" + sizeStr + ") is unavailable. Only the preview was retained.",
+			result.preview,
+		].join("\n")
+	}
+	const artifactId = path.basename(result.artifactPath)
 
 	return [
 		`Command executed in '${workingDir}'. ${exitStatus}`,

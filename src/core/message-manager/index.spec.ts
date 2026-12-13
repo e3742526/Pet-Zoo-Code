@@ -27,6 +27,30 @@ describe("MessageManager", () => {
 	})
 
 	describe("Basic rewind operations", () => {
+		it("preserves an explicit command output ID when the result timestamp differs and drops rewound references", async () => {
+			mockTask.clineMessages = [{ ts: 100 }, { ts: 300 }]
+			mockTask.overwriteClineMessages.mockImplementation((messages: unknown[]) => {
+				mockTask.clineMessages = messages
+			})
+			mockTask.commandHistory = [{ artifact: "cmd-115.txt" }, { artifact: "cmd-301.txt" }]
+			mockTask.apiConversationHistory = [
+				{
+					ts: 200,
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "a",
+							content: "Output persisted. Artifact ID: cmd-115.txt",
+						},
+					],
+				},
+				{ ts: 300, role: "user", content: "later" },
+			]
+			await manager.rewindToTimestamp(300)
+			expect(mockTask.commandHistory).toEqual([{ artifact: "cmd-115.txt" }, {}])
+		})
+
 		it("should remove messages at and after the target timestamp", async () => {
 			mockTask.clineMessages = [
 				{ ts: 100, say: "user", text: "First" },

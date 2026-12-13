@@ -150,7 +150,12 @@ export class ExecaTerminalProcess extends BaseTerminalProcess {
 		}
 
 		this.terminal.setActiveStream(undefined)
-		this.emitRemainingBufferIfListening()
+		// The final line may have no newline. Send it to the interceptor exactly once.
+		if (this.isListening && this.hasUnretrievedOutput()) {
+			const tail = this.fullOutput.slice(this.lastRetrievedIndex)
+			this.lastRetrievedIndex = this.fullOutput.length
+			this.emit("line", tail)
+		}
 		this.stopHotTimer()
 		this.emit("completed", this.fullOutput)
 		this.emit("continue")

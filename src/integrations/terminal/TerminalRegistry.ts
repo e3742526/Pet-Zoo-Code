@@ -33,14 +33,23 @@ export class TerminalRegistry {
 		// TODO: This initialization code is VSCode specific, and therefore
 		// should probably live elsewhere.
 
-		// Register handler for terminal close events to clean up temporary
-		// directories.
 		const closeDisposable = vscode.window.onDidCloseTerminal((vsceTerminal) => {
-			const terminal = this.getTerminalByVSCETerminal(vsceTerminal)
+			// Match by identity without the isClosed() short-circuit: VS Code
+			// sets exitStatus before firing this event, so
+			// getTerminalByVSCETerminal would drop the entry and return
+			// undefined before any finalization could run (#1362).
+			const terminal = this.terminals.find((t) => t instanceof Terminal && t.terminal === vsceTerminal)
 
-			if (terminal) {
-				ShellIntegrationManager.zshCleanupTmpDir(terminal.id)
+			if (!terminal) {
+				return
 			}
+
+			// A closed terminal can no longer deliver the exit code.
+			if (terminal.busy && terminal.process) {
+				terminal.shellExecutionComplete(TerminalProcess.interpretExitCode(undefined))
+			}
+
+			ShellIntegrationManager.zshCleanupTmpDir(terminal.id)
 		})
 
 		this.disposables.push(closeDisposable)
@@ -138,10 +147,7 @@ export class TerminalRegistry {
 					// shellExecutionComplete() on whatever process/exit-code tracking is
 					// currently attached -- the NEW command's -- corrupting its state instead of
 					// being a harmless no-op for the command it actually belongs to.
-					const isStaleExecution =
-						process instanceof TerminalProcess &&
-						process.ownExecution !== undefined &&
-						process.ownExecution !== e.execution
+					const isStaleExecution = process instanceof TerminalProcess && process.ownExecution !== e.execution
 
 					if (isStaleExecution) {
 						console.info(
@@ -153,18 +159,15 @@ export class TerminalRegistry {
 					}
 
 					if (!terminal.running) {
-						// The end event can arrive before setActiveStream() has set
-						// running=true (race between the global VS Code event and the
-						// synchronous call in TerminalProcess.run). If a process is
-						// waiting for completion, deliver the signal so it doesn't
-						// hang forever. See #489 / #622.
-						if (process) {
+						// A matching execution can end before its stream starts. During
+						// setup, a process without an execution cannot own this event.
+						if (process instanceof TerminalProcess && process.ownExecution !== undefined) {
 							console.info(
 								"[TerminalRegistry] End event arrived before running=true (race); delivering completion signal",
 								{ terminalId: terminal.id, exitCode: e.exitCode },
 							)
 							terminal.shellExecutionComplete(exitDetails)
-						} else {
+						} else if (!process) {
 							terminal.busy = false
 						}
 

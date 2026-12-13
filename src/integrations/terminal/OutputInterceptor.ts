@@ -56,6 +56,13 @@ export interface OutputInterceptorOptions {
  * ```
  */
 export class OutputInterceptor {
+	static readonly retentionMs = 7 * 24 * 60 * 60 * 1000
+	private static readonly maxBytes = 64 * 1024 * 1024
+	private static readonly writing = new Set<string>()
+	private static readonly pending = new Map<string, Set<Promise<PersistedCommandOutput>>>()
+	private writeError?: Error
+	private closing?: Promise<PersistedCommandOutput>
+
 	/** Buffer for the head (beginning) of output */
 	private headBuffer: string = ""
 	/** Buffer for the tail (end) of output - rolling buffer that drops front when full */
@@ -114,11 +121,18 @@ export class OutputInterceptor {
 	 * ```
 	 */
 	write(chunk: string): void {
+		if (this.closing) return
 		const chunkBytes = Buffer.byteLength(chunk, "utf8")
 		this.totalBytes += chunkBytes
 
 		// Always update the head/tail preview buffers
 		this.addToPreviewBuffers(chunk)
+
+		// Oversized output still has a head and tail preview, but no partial artifact.
+		if (this.totalBytes > OutputInterceptor.maxBytes || this.writeError) {
+			this.pendingChunks = []
+			return
+		}
 
 		// Handle disk spilling for full output preservation
 		if (!this.spilledToDisk) {
@@ -271,7 +285,12 @@ export class OutputInterceptor {
 			fs.mkdirSync(dir, { recursive: true })
 		}
 
-		this.writeStream = fs.createWriteStream(this.artifactPath)
+		this.writeStream = fs.createWriteStream(this.artifactPath, { mode: 0o600 })
+		OutputInterceptor.writing.add(this.artifactPath)
+		this.writeStream.on("close", () => OutputInterceptor.writing.delete(this.artifactPath))
+		this.writeStream.on("error", (error) => {
+			this.writeError = error
+		})
 
 		// Write ALL pending chunks to disk for lossless storage.
 		// This ensures no content is lost, even if the preview buffers have dropped middle content.
@@ -309,15 +328,31 @@ export class OutputInterceptor {
 	 * }
 	 * ```
 	 */
-	async finalize(): Promise<PersistedCommandOutput> {
-		// Close write stream if open and wait for it to fully flush.
-		// This ensures the artifact is completely written before we advertise the artifact_id.
-		if (this.writeStream) {
-			await new Promise<void>((resolve, reject) => {
-				this.writeStream!.end(() => resolve())
-				this.writeStream!.on("error", reject)
+	finalize(): Promise<PersistedCommandOutput> {
+		if (this.closing) return this.closing
+		const directory = path.dirname(this.artifactPath)
+		const pending = OutputInterceptor.pending.get(directory) ?? new Set<Promise<PersistedCommandOutput>>()
+		OutputInterceptor.pending.set(directory, pending)
+		const closing = this.finish().finally(() => {
+			OutputInterceptor.writing.delete(this.artifactPath)
+			pending.delete(closing)
+			if (!pending.size) OutputInterceptor.pending.delete(directory)
+		})
+		this.closing = closing
+		pending.add(closing)
+		return closing
+	}
+
+	private async finish(): Promise<PersistedCommandOutput> {
+		const stream = this.writeStream
+		if (stream && !this.writeError) {
+			await new Promise<void>((resolve) => {
+				stream.on("error", () => resolve())
+				stream.end(() => resolve())
 			})
 		}
+		const discarded = this.totalBytes > OutputInterceptor.maxBytes || !!this.writeError
+		if (discarded && stream) await fs.promises.unlink(this.artifactPath).catch(() => undefined)
 
 		// Prepare preview: head + [omission indicator] + tail
 		let preview: string
@@ -332,8 +367,8 @@ export class OutputInterceptor {
 		return {
 			preview,
 			totalBytes: this.totalBytes,
-			artifactPath: this.spilledToDisk ? this.artifactPath : null,
-			truncated: this.spilledToDisk,
+			artifactPath: this.spilledToDisk && !discarded ? this.artifactPath : null,
+			truncated: this.spilledToDisk || discarded,
 		}
 	}
 
@@ -370,6 +405,29 @@ export class OutputInterceptor {
 	 */
 	hasSpilledToDisk(): boolean {
 		return this.spilledToDisk
+	}
+
+	/** A task switch releases the runtime. Keep recent completed output with its task. */
+	static async prune(storageDir: string): Promise<void> {
+		await Promise.allSettled(this.pending.get(storageDir) ?? [])
+		const files = await fs.promises.readdir(storageDir).catch(() => [])
+		const entries = []
+		for (const file of files) {
+			if (!/^cmd-\d+\.txt$/.test(file)) continue
+			const name = path.join(storageDir, file)
+			const stats = await fs.promises.lstat(name).catch(() => undefined)
+			if (stats?.isFile() && !this.writing.has(name))
+				entries.push({ name, time: stats.mtimeMs, size: stats.size })
+		}
+		let remaining = this.maxBytes
+		const cutoff = Date.now() - this.retentionMs
+		for (const [i, entry] of entries.sort((a, b) => b.time - a.time).entries()) {
+			if (entry.time < cutoff || i >= 64 || entry.size > remaining) {
+				await fs.promises.unlink(entry.name).catch(() => undefined)
+			} else {
+				remaining -= entry.size
+			}
+		}
 	}
 
 	/**
@@ -415,6 +473,7 @@ export class OutputInterceptor {
 	 * ```
 	 */
 	static async cleanupByIds(storageDir: string, executionIds: Set<string>): Promise<void> {
+		await Promise.allSettled(this.pending.get(storageDir) ?? [])
 		try {
 			const files = await fs.promises.readdir(storageDir)
 			for (const file of files) {

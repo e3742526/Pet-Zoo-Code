@@ -97,7 +97,7 @@ describe("OutputInterceptor", () => {
 
 			interceptor.write(chunk) // 6KB - should trigger spill
 			expect(interceptor.hasSpilledToDisk()).toBe(true)
-			expect(fs.createWriteStream).toHaveBeenCalledWith(path.join(storageDir, "cmd-12345.txt"))
+			expect(fs.createWriteStream).toHaveBeenCalledWith(path.join(storageDir, "cmd-12345.txt"), { mode: 0o600 })
 			expect(mockWriteStream.write).toHaveBeenCalled()
 		})
 
@@ -237,7 +237,9 @@ describe("OutputInterceptor", () => {
 			// Trigger spill (must exceed 5KB = 5120 bytes)
 			interceptor.write("x".repeat(6000))
 
-			expect(fs.createWriteStream).toHaveBeenCalledWith(path.join(storageDir, `cmd-${executionId}.txt`))
+			expect(fs.createWriteStream).toHaveBeenCalledWith(path.join(storageDir, `cmd-${executionId}.txt`), {
+				mode: 0o600,
+			})
 		})
 
 		it("should write head and tail buffers to artifact when spilling", () => {
@@ -315,6 +317,30 @@ describe("OutputInterceptor", () => {
 			// Preview should contain head + omission indicator + tail
 			expect(result.preview).toContain("[...")
 			expect(result.preview).toContain("bytes omitted...]")
+		})
+
+		it("waits for a slow final write before pruning on task disposal", async () => {
+			let finish!: () => void
+			mockWriteStream.end.mockImplementationOnce((done: () => void) => {
+				finish = done
+			})
+			const output = new OutputInterceptor({
+				executionId: "12345",
+				taskId: "task",
+				command: "test",
+				storageDir,
+				previewSize: "small",
+			})
+			output.write("x".repeat(6000))
+			const write = output.finalize()
+			expect(output.finalize()).toBe(write)
+			vi.mocked(fs.promises.readdir).mockResolvedValueOnce([])
+			const disposal = OutputInterceptor.prune(storageDir)
+			await Promise.resolve()
+			expect(fs.promises.readdir).not.toHaveBeenCalled()
+			finish()
+			await Promise.all([write, disposal])
+			expect(fs.promises.readdir).toHaveBeenCalledWith(storageDir)
 		})
 
 		it("should close write stream when finalizing", async () => {

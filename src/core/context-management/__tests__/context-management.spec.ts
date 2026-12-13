@@ -282,6 +282,24 @@ describe("Context Management", () => {
 			{ role: "assistant", content: "Fourth message" },
 			{ role: "user", content: "Fifth message" },
 		]
+		it("does not fall back to truncation on a cancelled overflow", async () => {
+			const result = await manageContext({
+				messages,
+				totalTokens: 120_000,
+				contextWindow: 100_000,
+				maxTokens: 4096,
+				apiHandler: mockApiHandler,
+				autoCondenseContext: true,
+				autoCondenseContextPercent: 75,
+				systemPrompt: "system",
+				taskId,
+				profileThresholds: {},
+				currentProfileId: "default",
+				metadata: { taskId, abortSignal: AbortSignal.abort() },
+			})
+			expect(result.messages).toBe(messages)
+			expect(result.summary).toBe("")
+		})
 		it("should not truncate if tokens are below max tokens threshold", async () => {
 			const modelInfo = createModelInfo(100000, 30000)
 			const dynamicBuffer = modelInfo.contextWindow * TOKEN_BUFFER_PERCENTAGE // 10000

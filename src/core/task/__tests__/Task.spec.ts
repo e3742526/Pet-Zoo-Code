@@ -5568,7 +5568,7 @@ describe("Cline", () => {
 					expect(options.metadata?.abortSignal).toBe(task.currentRequestAbortController!.signal)
 				})
 
-				it("should omit abortSignal from condenseContext metadata when no current request exists", async () => {
+				it("cancels manual condensation even before a streaming request exists", async () => {
 					const task = new Task({
 						provider: mockProvider,
 						apiConfiguration: mockApiConfig,
@@ -5583,7 +5583,9 @@ describe("Cline", () => {
 					expect(summarizeConversation).toHaveBeenCalled()
 					const [options] = vi.mocked(summarizeConversation).mock.calls.at(-1)!
 					expect(options.metadata).toBeDefined()
-					expect("abortSignal" in (options.metadata ?? {})).toBe(false)
+					expect(options.metadata?.abortSignal?.aborted).toBe(false)
+					task.cancelCurrentRequest()
+					expect(options.metadata?.abortSignal?.aborted).toBe(true)
 				})
 
 				it("should pass AbortController signal to createMessage metadata", async () => {

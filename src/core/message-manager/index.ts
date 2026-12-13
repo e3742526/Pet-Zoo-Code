@@ -208,39 +208,37 @@ export class MessageManager {
 			apiHistory = cleanupAfterTruncation(apiHistory)
 		}
 
-		// Step 6: Cleanup orphaned command output artifacts
-		// Collect timestamps from remaining messages to identify valid artifact IDs
-		// Artifacts whose IDs don't match any remaining message timestamp will be removed
-		if (!skipCleanup) {
-			const validIds = new Set<string>()
-
-			// Collect timestamps from remaining clineMessages
-			for (const msg of this.task.clineMessages) {
-				if (msg.ts) {
-					validIds.add(String(msg.ts))
-				}
-			}
-
-			// Collect timestamps from remaining apiHistory
-			for (const msg of apiHistory) {
-				if (msg.ts) {
-					validIds.add(String(msg.ts))
-				}
-			}
-
-			// Cleanup artifacts asynchronously (fire-and-forget with error handling)
-			this.cleanupOrphanedArtifacts(validIds).catch((error) => {
-				console.error("[MessageManager] Error cleaning up orphaned command output artifacts:", error)
-			})
-		}
-
-		// Only write if the history actually changed
+		// Persist the rewind before removing files that the previous snapshot could still need.
 		const historyChanged =
 			apiHistory.length !== originalHistory.length || apiHistory.some((msg, i) => msg !== originalHistory[i])
 
 		if (historyChanged) {
 			await this.task.overwriteApiConversationHistory(apiHistory)
 		}
+		if (skipCleanup) return
+
+		const validIds = new Set<string>()
+		for (const msg of this.task.clineMessages) if (msg.ts) validIds.add(String(msg.ts))
+		for (const msg of apiHistory) {
+			if (msg.ts) validIds.add(String(msg.ts))
+			// A command result may have a later timestamp than the originating command.
+			if (!Array.isArray(msg.content)) continue
+			for (const block of msg.content) {
+				if (block.type !== "tool_result") continue
+				const parts =
+					typeof block.content === "string"
+						? [block.content]
+						: (block.content ?? []).map((part) => (part.type === "text" ? part.text : ""))
+				for (const text of parts) {
+					const id = /Artifact ID: cmd-(\d{1,32})\.txt/.exec(text)?.[1]
+					if (id) validIds.add(id)
+				}
+			}
+		}
+		for (const observation of this.task.commandHistory ?? []) {
+			if (observation.artifact && !validIds.has(observation.artifact.slice(4, -4))) delete observation.artifact
+		}
+		await this.cleanupOrphanedArtifacts(validIds)
 	}
 
 	/**
@@ -249,11 +247,8 @@ export class MessageManager {
 	 */
 	private async cleanupOrphanedArtifacts(validIds: Set<string>): Promise<void> {
 		try {
-			// Access globalStoragePath and taskId through the task reference
-			const task = this.task as any // Access private member
-			const globalStoragePath = task.globalStoragePath
-			const taskId = task.taskId
-
+			const globalStoragePath = this.task["globalStoragePath"]
+			const taskId = this.task.taskId
 			if (!globalStoragePath || !taskId) {
 				return
 			}

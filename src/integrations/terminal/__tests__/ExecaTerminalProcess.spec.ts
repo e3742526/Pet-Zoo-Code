@@ -1,6 +1,7 @@
 // npx vitest run integrations/terminal/__tests__/ExecaTerminalProcess.spec.ts
 
 const mockPid = 12345
+const streamInput = vitest.hoisted(() => ({ text: "test output\n" }))
 
 vitest.mock("execa", () => {
 	const mockKill = vitest.fn()
@@ -9,7 +10,7 @@ vitest.mock("execa", () => {
 			pid: mockPid,
 			iterable: (_opts: Record<string, unknown>) =>
 				(async function* () {
-					yield "test output\n"
+					yield streamInput.text
 				})(),
 			kill: mockKill,
 		})
@@ -38,6 +39,7 @@ describe("ExecaTerminalProcess", () => {
 
 	beforeEach(() => {
 		originalEnv = { ...process.env }
+		streamInput.text = "test output\n"
 		BaseTerminal.setExecaShellPath(undefined)
 		mockTerminal = {
 			provider: "execa",
@@ -164,6 +166,18 @@ describe("ExecaTerminalProcess", () => {
 			await terminalProcess.run("echo test")
 			expect(spy).toHaveBeenCalledWith({ exitCode: 0 })
 		})
+
+		it.each(["first\ntail", "one line", "first\nsecond\n"])(
+			"delivers the exact command tail for %j",
+			async (text) => {
+				streamInput.text = text
+				const pieces: string[] = []
+				terminalProcess.on("line", (line) => pieces.push(line))
+				await terminalProcess.run("echo test")
+				expect(pieces.join("")).toBe(text)
+				expect(terminalProcess.hasUnretrievedOutput()).toBe(false)
+			},
+		)
 
 		it("should emit completed event with full output", async () => {
 			const spy = vitest.fn()

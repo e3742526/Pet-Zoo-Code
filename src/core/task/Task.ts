@@ -422,6 +422,21 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	// after the task was cancelled or disposed.
 	cancellationGeneration: number = 0
 	currentRequestAbortController?: AbortController
+	// Context management can start before a streaming request owns a controller.
+	private contextAbortController?: AbortController
+
+	private contextSignal(): AbortSignal {
+		if (this.abort || this.abandoned) return AbortSignal.abort()
+		return (
+			this.currentRequestAbortController?.signal ?? (this.contextAbortController ??= new AbortController()).signal
+		)
+	}
+
+	private cancelContextWork(): void {
+		this.contextAbortController?.abort()
+		this.contextAbortController = undefined
+	}
+
 	/**
 	 * Controller for the waiter on an in-flight `ensureModelFetched()` call (see
 	 * safeEnsureModelFetched). Aborting it detaches this task from the provider-side
@@ -2733,6 +2748,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	}
 
 	private async condenseContextWithActiveApi(): Promise<void> {
+		const contextSignal = this.contextSignal()
 		// CRITICAL: Flush any pending tool results before condensing
 		// to ensure tool_use/tool_result pairs are complete in history
 		await this.flushPendingToolResultsToHistory()
@@ -2745,7 +2761,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 		// A cancellation landing during the bounded metadata wait must stop
 		// manual condensation before any prompt build or summarization request.
-		if (this.abort || this.abandoned) {
+		if (contextSignal.aborted || this.abort || this.abandoned) {
 			return
 		}
 
@@ -2753,7 +2769,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 		// A cancellation landing during the prompt build's bounded MCP wait must
 		// stop manual condensation before any summarization request is issued.
-		if (this.abort || this.abandoned) {
+		if (contextSignal.aborted || this.abort || this.abandoned) {
 			return
 		}
 
@@ -2787,11 +2803,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		const metadata: ApiHandlerCreateMessageMetadata = {
 			mode,
 			taskId: this.taskId,
-			...(this.currentRequestAbortController?.signal
-				? {
-						abortSignal: this.currentRequestAbortController.signal,
-					}
-				: {}),
+			abortSignal: contextSignal,
 			...(allTools.length > 0
 				? {
 						tools: allTools,
@@ -2807,7 +2819,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 		// A cancellation landing while the summarization inputs are gathered must
 		// stop manual condensation before any summarization request is issued.
-		if (this.abort || this.abandoned) {
+		if (contextSignal.aborted || this.abort || this.abandoned) {
 			return
 		}
 
@@ -2834,7 +2846,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		})
 		// A cancellation landing during the summarization request must stop
 		// manual condensation before it replaces and persists the history.
-		if (this.abort || this.abandoned) {
+		if (contextSignal.aborted || this.abort || this.abandoned) {
 			return
 		}
 		if (error) {
@@ -3582,6 +3594,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	 * This immediately aborts the underlying stream rather than waiting for the next chunk.
 	 */
 	public cancelCurrentRequest(): void {
+		this.cancelContextWork()
 		if (this.currentRequestAbortController) {
 			console.log(`[Task#${this.taskId}.${this.instanceId}] Aborting current HTTP request`)
 			this.currentRequestAbortController.abort()
@@ -3651,6 +3664,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	}
 
 	requestAbort(isAbandoned: boolean): void {
+		this.cancelContextWork()
 		if (isAbandoned) {
 			this.abandoned = true
 		}
@@ -3665,11 +3679,13 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	}
 
 	requestAbandon(): void {
+		this.cancelContextWork()
 		this.abandoned = true
 		this.driveRunEvent({ tag: "abandonRequested" })
 	}
 
 	requestDispose(): void {
+		this.cancelContextWork()
 		// A host teardown never calls abortTask(): disposal has to raise the same
 		// counter, or a write still parked on its path chain publishes after the
 		// task is gone.
@@ -3840,11 +3856,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			console.error("Error releasing terminals:", error)
 		}
 
-		// Cleanup command output artifacts
+		// Preserve recent output across task switches. Task deletion removes the directory.
 		const pendingCleanup = getTaskDirectoryPath(this.globalStoragePath, this.taskId)
 			.then((taskDir) => {
 				const outputDir = path.join(taskDir, "command-output")
-				return OutputInterceptor.cleanup(outputDir)
+				return OutputInterceptor.prune(outputDir)
 			})
 			.catch((error) => {
 				console.error("Error cleaning up command output artifacts:", error)
@@ -5693,6 +5709,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	}
 
 	private async handleContextWindowExceededError(requestModelInfo: ModelInfo): Promise<void> {
+		const contextSignal = this.contextSignal()
 		const state = await this.providerRef.deref()?.getState()
 		const { profileThresholds = {} } = state ?? {}
 		// Use task-local values, not provider state, to prevent cross-task configuration leaks.
@@ -5751,11 +5768,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		const metadata: ApiHandlerCreateMessageMetadata = {
 			mode,
 			taskId: this.taskId,
-			...(this.currentRequestAbortController?.signal
-				? {
-						abortSignal: this.currentRequestAbortController.signal,
-					}
-				: {}),
+			abortSignal: contextSignal,
 			...(allTools.length > 0
 				? {
 						tools: allTools,
@@ -5794,6 +5807,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				useAvailableInputForContextPercent,
 			})
 
+			if (contextSignal.aborted || this.abort || this.abandoned) return
 			if (truncateResult.messages !== this.apiConversationHistory) {
 				await this.overwriteApiConversationHistory(truncateResult.messages)
 			}
@@ -5853,6 +5867,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	}
 
 	private async *attemptApiRequestWithActiveApi(retryAttempt: number, options: ApiRequestOptions): ApiStream {
+		const contextSignal = this.contextSignal()
 		const state = await this.providerRef.deref()?.getState()
 
 		const {
@@ -5997,11 +6012,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			const contextMgmtMetadata: ApiHandlerCreateMessageMetadata = {
 				mode,
 				taskId: this.taskId,
-				...(this.currentRequestAbortController?.signal
-					? {
-							abortSignal: this.currentRequestAbortController.signal,
-						}
-					: {}),
+				abortSignal: contextSignal,
 				...(contextMgmtTools.length > 0
 					? {
 							tools: contextMgmtTools,
@@ -6046,6 +6057,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					rooIgnoreController: this.rooIgnoreController,
 					useAvailableInputForContextPercent,
 				})
+				if (contextSignal.aborted || this.abort || this.abandoned) return
 				if (truncateResult.messages !== this.apiConversationHistory) {
 					await this.overwriteApiConversationHistory(truncateResult.messages)
 				}

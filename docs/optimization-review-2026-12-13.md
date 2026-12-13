@@ -72,6 +72,17 @@ The final compact responses contained 84.8% fewer characters. The same six queri
 - `pnpm --dir src run check-types`, changed-file ESLint with suppression pruning, and the extension-host esbuild and Node syntax checks passed. The count for `no-explicit-any` fell by 11. No suppression count increased. Checks used Node 24.22.3 and pnpm 10.8.1. This checkout specifies Node 22.23.4.
 - The checks exclude live paid models, a live vector store, a packaged extension in an editor, Ubuntu, and the full test suite. They do not establish a provider-specific quality gain.
 
+## Follow-up after the Zoo Code review
+
+The first implementation at `b1d1f38df` introduced an extension import in the browser bundle. The production build succeeded, but the sidebar failed before it could send its first message. The follow-up moves instruction loading into the extension and checks the import boundary. The OpenAI Compatible header editor now updates the settings cache on each edit. Save still controls persistence.
+
+- Large tool arguments produce fewer partial previews. Dory parses the complete argument at the end. Snapshot matching handles timestamp collisions and preserves published delegation results. Large message batches no longer become function argument lists.
+- A terminal close without an exit code records an unknown outcome. The CLI receives the final output before the disk write finishes. The task directory keeps up to 64 completed command output files and 64 MiB in total. A single larger output has a preview only. The files can contain sensitive command output. Dory prunes them on output finalization and task disposal. Reads reject files older than seven days. An inactive task can retain expired files on disk until the next cleanup. Rewind removes orphaned files. Task deletion removes the directory.
+- The chat keeps full MCP text. The model gets a marked excerpt when text exceeds the remaining context allowance or 100,000 characters. Use the full chat response or request a narrower range to inspect the middle. Summary requests keep the instructions and check the estimated input size before dispatch. Cancellation stops a pending summary from replacing history.
+- Both index scans flush the hash cache before watcher startup. CLI search can resolve ripgrep from its installation when the direct path probes fail.
+
+The follow-up passed 1,027 focused tests across 35 files on macOS. The two compact search cases also passed with the CLI root. A fresh VSIX was extracted and run in a separate VS Code profile. The sidebar reported ready and responded to a message after the settings command. This supersedes the packaged startup exclusion in the earlier record. Live model and vector services, other platforms and the full suite remain outside this check.
+
 ## Deferred work
 
 - The editor overlay and context inspector need a separate user interface review. First measure declaration accuracy and follow-up reads on new tasks and languages. Keep full search available for negative results.

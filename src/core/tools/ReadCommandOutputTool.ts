@@ -4,6 +4,7 @@ import * as path from "path"
 import { Task } from "../task/Task"
 import { getTaskDirectoryPath } from "../../utils/storage"
 
+import { OutputInterceptor } from "../../integrations/terminal/OutputInterceptor"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 
 /** Default byte limit for read operations (40KB) */
@@ -139,7 +140,7 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 			try {
 				await fs.access(artifactPath)
 			} catch {
-				const errorMsg = `Artifact not found: "${artifact_id}". Please verify the artifact_id from the command output message. Available artifacts are created when command output exceeds the preview size.`
+				const errorMsg = `Artifact not found: "${artifact_id}". Check the ID. Output may have expired or been removed during rewind.`
 				await task.say("error", errorMsg)
 				task.didToolFailInCurrentTurn = true
 				pushToolResult(`Error: ${errorMsg}`)
@@ -148,6 +149,12 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 
 			// Get file stats for metadata
 			const stats = await fs.stat(artifactPath)
+			if (Date.now() - stats.mtimeMs > OutputInterceptor.retentionMs) {
+				await fs.unlink(artifactPath).catch(() => undefined)
+				task.didToolFailInCurrentTurn = true
+				pushToolResult("Error: This command output expired. Review the saved preview.")
+				return
+			}
 			const totalSize = stats.size
 
 			// Validate offset

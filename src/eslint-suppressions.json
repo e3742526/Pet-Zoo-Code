@@ -481,7 +481,7 @@
 	},
 	"core/condense/__tests__/index.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 24
+			"count": 23
 		}
 	},
 	"core/config/ContextProxy.ts": {
@@ -562,11 +562,6 @@
 	"core/message-manager/index.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
 			"count": 21
-		}
-	},
-	"core/message-manager/index.ts": {
-		"@typescript-eslint/no-explicit-any": {
-			"count": 1
 		}
 	},
 	"core/prompts/__tests__/add-custom-instructions.spec.ts": {

@@ -108,6 +108,35 @@ describe("OpenAICompatible Component - includeMaxTokens checkbox", () => {
 		providers: {},
 	}
 
+	it("updates the cache on each header edit and does not write on profile changes", () => {
+		const form = (headers: Record<string, string>) => (
+			<OpenAICompatible
+				apiConfiguration={{ openAiHeaders: headers }}
+				setApiConfigurationField={mockSetApiConfigurationField}
+				organizationAllowList={mockOrganizationAllowList}
+			/>
+		)
+		const first = { "X-Profile": "original" }
+		const view = render(form(first))
+		const value = () => screen.getByPlaceholderText("settings:providers.headerValue")
+		fireEvent.change(value(), { target: { value: "edited" } })
+		const edited = { "X-Profile": "edited" }
+		expect(mockSetApiConfigurationField).toHaveBeenCalledWith("openAiHeaders", edited)
+		view.rerender(form(edited))
+		view.rerender(form({ "X-Profile": "second" }))
+		expect(value()).toHaveValue("second")
+		view.rerender(form(edited))
+		expect(value()).toHaveValue("edited")
+		expect(mockSetApiConfigurationField).toHaveBeenCalledTimes(1)
+		fireEvent.click(screen.getByTitle("settings:common.remove").querySelector("button")!)
+		expect(mockSetApiConfigurationField).toHaveBeenLastCalledWith("openAiHeaders", {})
+		view.rerender(form({}))
+		fireEvent.click(screen.getByTitle("settings:common.add").querySelector("button")!)
+		fireEvent.change(screen.getByPlaceholderText("settings:providers.headerName"), { target: { value: "X-New" } })
+		fireEvent.change(value(), { target: { value: "test" } })
+		expect(mockSetApiConfigurationField).toHaveBeenLastCalledWith("openAiHeaders", { "X-New": "test" })
+	})
+
 	beforeEach(() => {
 		vi.clearAllMocks()
 	})

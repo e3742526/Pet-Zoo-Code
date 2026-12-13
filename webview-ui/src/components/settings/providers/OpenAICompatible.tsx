@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react"
+import { useState, useCallback, useLayoutEffect } from "react"
 import { useEvent } from "react-use"
 import { Checkbox } from "vscrui"
 import { VSCodeButton, VSCodeTextArea, VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
@@ -61,51 +61,31 @@ export const OpenAICompatible = ({
 	const extraBodyResult = parseOpenAiExtraBody(apiConfiguration.openAiExtraBody)
 	const extraBodyError = formatOpenAiExtraBodyValidationError(extraBodyResult, t)
 
-	const handleAddCustomHeader = useCallback(() => {
-		// Only update the local state to show the new row in the UI.
-		setCustomHeaders((prev) => [...prev, ["", ""]])
-		// Do not update the main configuration yet, wait for user input.
-	}, [])
+	// Profile loads may reuse this component. Only user events write to the settings cache.
+	useLayoutEffect(() => {
+		const incoming = apiConfiguration.openAiHeaders ?? {}
+		setCustomHeaders((rows) =>
+			JSON.stringify(convertHeadersToObject(rows)) === JSON.stringify(incoming) ? rows : Object.entries(incoming),
+		)
+	}, [apiConfiguration.openAiHeaders])
 
-	const handleUpdateHeaderKey = useCallback((index: number, newKey: string) => {
-		setCustomHeaders((prev) => {
-			const updated = [...prev]
+	const handleAddCustomHeader = () => setCustomHeaders((prev) => [...prev, ["", ""]])
 
-			if (updated[index]) {
-				updated[index] = [newKey, updated[index][1]]
-			}
+	function updateHeaders(rows: [string, string][]) {
+		setCustomHeaders(rows)
+		const headers = convertHeadersToObject(rows)
+		if (JSON.stringify(headers) !== JSON.stringify(apiConfiguration.openAiHeaders ?? {})) {
+			setApiConfigurationField("openAiHeaders", headers)
+		}
+	}
 
-			return updated
-		})
-	}, [])
-
-	const handleUpdateHeaderValue = useCallback((index: number, newValue: string) => {
-		setCustomHeaders((prev) => {
-			const updated = [...prev]
-
-			if (updated[index]) {
-				updated[index] = [updated[index][0], newValue]
-			}
-
-			return updated
-		})
-	}, [])
-
-	const handleRemoveCustomHeader = useCallback((index: number) => {
-		setCustomHeaders((prev) => prev.filter((_, i) => i !== index))
-	}, [])
-
-	// Helper to convert array of tuples to object
-
-	// Add effect to update the parent component's state when local headers change
-	useEffect(() => {
-		const timer = setTimeout(() => {
-			const headerObject = convertHeadersToObject(customHeaders)
-			setApiConfigurationField("openAiHeaders", headerObject, false)
-		}, 300)
-
-		return () => clearTimeout(timer)
-	}, [customHeaders, setApiConfigurationField])
+	function editHeader(index: number, column: 0 | 1, value: string) {
+		const rows = [...customHeaders]
+		const row = rows[index]
+		if (!row) return
+		rows[index] = column === 0 ? [value, row[1]] : [row[0], value]
+		updateHeaders(rows)
+	}
 
 	const handleInputChange = useCallback(
 		<K extends keyof ProviderSettings, E>(
@@ -259,16 +239,18 @@ export const OpenAICompatible = ({
 								value={key}
 								className="flex-1 mr-2"
 								placeholder={t("settings:providers.headerName")}
-								onInput={(e: any) => handleUpdateHeaderKey(index, e.target.value)}
+								onInput={(event) => editHeader(index, 0, inputEventTransform(event))}
 							/>
 							<VSCodeTextField
 								value={value}
 								className="flex-1 mr-2"
 								placeholder={t("settings:providers.headerValue")}
-								onInput={(e: any) => handleUpdateHeaderValue(index, e.target.value)}
+								onInput={(event) => editHeader(index, 1, inputEventTransform(event))}
 							/>
 							<StandardTooltip content={t("settings:common.remove")}>
-								<VSCodeButton appearance="icon" onClick={() => handleRemoveCustomHeader(index)}>
+								<VSCodeButton
+									appearance="icon"
+									onClick={() => updateHeaders(customHeaders.filter((_, i) => i !== index))}>
 									<span className="codicon codicon-trash"></span>
 								</VSCodeButton>
 							</StandardTooltip>

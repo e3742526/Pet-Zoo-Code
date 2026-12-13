@@ -7,7 +7,7 @@ import os from "node:os"
 import * as vscode from "vscode"
 
 import { getEnvironmentDetails } from "../getEnvironmentDetails"
-import { getFullModeDetails } from "../../../shared/modes"
+import { getFullModeDetails } from "../getFullModeDetails"
 import { isToolAllowedForMode } from "../../tools/validateToolUse"
 import { getApiMetrics } from "../../../shared/getApiMetrics"
 import { listFiles } from "../../../services/glob/list-files"
@@ -45,7 +45,7 @@ vi.mock("execa", () => ({
 	execa: vi.fn(),
 }))
 
-vi.mock("../../../shared/modes")
+vi.mock("../getFullModeDetails")
 vi.mock("../../../shared/getApiMetrics")
 vi.mock("../../../services/glob/list-files")
 vi.mock("../../../integrations/terminal/TerminalRegistry")

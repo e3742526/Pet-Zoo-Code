@@ -479,11 +479,6 @@
 			"count": 4
 		}
 	},
-	"core/condense/__tests__/foldedFileContext.spec.ts": {
-		"@typescript-eslint/no-explicit-any": {
-			"count": 10
-		}
-	},
 	"core/condense/__tests__/index.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
 			"count": 24
@@ -715,11 +710,6 @@
 		}
 	},
 	"core/tools/BaseTool.ts": {
-		"@typescript-eslint/no-explicit-any": {
-			"count": 1
-		}
-	},
-	"core/tools/CodebaseSearchTool.ts": {
 		"@typescript-eslint/no-explicit-any": {
 			"count": 1
 		}

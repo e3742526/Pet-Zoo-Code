@@ -1,5 +1,7 @@
 import type { NativeAgentAuth, NativeAgentQuestion, NativeAgentRow, NativeEngineId } from "@roo-code/types"
 
+import type { CommandObservation } from "../commandObservation"
+
 export type AgentRoute = {
 	engine: NativeEngineId
 	route: NativeAgentAuth
@@ -19,9 +21,11 @@ export type RuntimeIdentity = {
 	images: boolean
 }
 
+export type NativeRow = NativeAgentRow & { execution?: CommandObservation }
+
 export type NativeOutput = {
 	started: () => Promise<void>
-	row: (row: NativeAgentRow, append?: boolean) => void
+	row: (row: NativeRow, append?: boolean) => void
 	approval: (operation: string, detail: string) => Promise<boolean>
 	question: (questions: NativeAgentQuestion[]) => Promise<Record<string, string> | undefined>
 	usage: (input: number, output: number) => void

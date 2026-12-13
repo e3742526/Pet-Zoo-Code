@@ -9,6 +9,20 @@ describe("NativeToolCallParser - Additional Coverage", () => {
 		NativeToolCallParser.clearRawChunkState(scope)
 	})
 
+	it.each([
+		{ name: "codebase_search", args: { query: "function", path: null, mode: "locations" } },
+		{ name: "search_files", args: { regex: "function", path: ".", file_pattern: null, mode: "locations" } },
+	] as const)("passes the $name output mode through streaming and complete calls", ({ name, args }) => {
+		const input = { id: "search", name, arguments: JSON.stringify(args) }
+		expect(NativeToolCallParser.parseToolCall(input)).toMatchObject({ nativeArgs: args })
+		const key = NativeToolCallParser.makeStreamingKey(input.id, name)
+		NativeToolCallParser.startStreamingToolCall(input.id, name, scope)
+		expect(NativeToolCallParser.processStreamingChunk(key, input.arguments, scope)).toMatchObject({
+			nativeArgs: args,
+		})
+		expect(NativeToolCallParser.finalizeStreamingToolCall(key, scope)).toMatchObject({ nativeArgs: args })
+	})
+
 	describe("hasActiveStreamingToolCalls", () => {
 		it("should return false when no streaming tool calls are active", () => {
 			NativeToolCallParser.clearAllStreamingToolCalls(scope)

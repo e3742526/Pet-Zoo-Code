@@ -144,11 +144,11 @@ export type NativeToolArgs = {
 		question: string
 		follow_up: Array<{ text: string; mode?: string }>
 	}
-	codebase_search: { query: string; path?: string }
+	codebase_search: { query: string; path?: string; mode?: "locations" | "full" | null }
 	generate_image: GenerateImageParams
 	run_slash_command: { command: string; args?: string }
 	skill: { skill: string; args?: string }
-	search_files: { path: string; regex: string; file_pattern?: string | null }
+	search_files: { path: string; regex: string; file_pattern?: string | null; mode?: "locations" | "full" | null }
 	switch_mode: { mode_slug: string; reason: string }
 	update_todo_list: { todos: string }
 	use_mcp_tool: { server_name: string; tool_name: string; arguments?: Record<string, unknown> }

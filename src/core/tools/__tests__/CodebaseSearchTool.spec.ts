@@ -6,15 +6,19 @@ import type { ClineProvider } from "../../webview/ClineProvider"
 import type { CodeIndexManager } from "../../../services/code-index/manager"
 import type { VectorStoreSearchResult } from "../../../services/code-index/interfaces"
 import type { ToolUse } from "../../../shared/tools"
+import { compactSearch } from "../../../services/code-index/compactSearch"
 import { CodeIndexManagerRegistry } from "../../../services/code-index/code-index-manager-registry"
 import { makeExtensionContext } from "../../../test-utils/vscode"
 import { getWorkspacePath } from "../../../utils/path"
 import { formatResponse } from "../../prompts/responses"
 import type { ToolCallbacks } from "../BaseTool"
+import { searchFilesTool } from "../SearchFilesTool"
 import { CodebaseSearchTool, codebaseSearchTool } from "../CodebaseSearchTool"
 
+vi.mock("../../../services/code-index/compactSearch", () => ({ compactSearch: vi.fn() }))
 vi.mock("vscode", () => ({ workspace: { asRelativePath: vi.fn() } }))
-vi.mock("../../../utils/path", () => ({ getWorkspacePath: vi.fn() }))
+vi.mock("../../../utils/path", () => ({ getWorkspacePath: vi.fn(), getReadablePath: () => "src" }))
+vi.mock("../../../utils/pathUtils", () => ({ isPathOutsideWorkspace: () => false }))
 vi.mock("../../../services/code-index/code-index-manager-registry", () => ({
 	CodeIndexManagerRegistry: { getOrCreate: vi.fn() },
 }))
@@ -95,6 +99,42 @@ describe("CodebaseSearchTool", () => {
 			...overrides,
 		}
 	}
+
+	it.each([true, false])(
+		"respects local search policy and publishes only compact matches (local %s)",
+		async (allowed) => {
+			Object.defineProperty(task, "allowsLocalSearch", { value: allowed })
+			vi.mocked(compactSearch).mockImplementation(async (scope, search) => {
+				expect(scope).toMatchObject({ cwd: "/task", directory: "src" })
+				if (!("query" in search)) throw new Error("Expected semantic search")
+				expect(search.allowLocal).toBe(allowed)
+				await search.searchIndex()
+				return { results: [], output: "locations only" }
+			})
+			await tool.execute({ query, path: "src", mode: "locations" }, task, callbacks)
+			expect(manager.searchIndex).toHaveBeenCalledWith(query, "src")
+			expect(callbacks.pushToolResult).toHaveBeenCalledExactlyOnceWith("locations only")
+			expect(task.say).toHaveBeenCalledWith("codebase_search_result", expect.stringContaining('"results":[]'))
+		},
+	)
+
+	it.each([true, false])("shares local locations with the model only after approval (%s)", async (approved) => {
+		vi.mocked(compactSearch).mockResolvedValue({ results: [], output: "locations only" })
+		vi.mocked(callbacks.askApproval).mockResolvedValue(approved)
+		await searchFilesTool.execute(
+			{ path: "src", regex: "handler", file_pattern: "*.ts", mode: "locations" },
+			task,
+			callbacks,
+		)
+		expect(compactSearch).toHaveBeenCalledWith(expect.objectContaining({ cwd: "/task", directory: "src" }), {
+			regex: "handler",
+			glob: "*.ts",
+		})
+		expect(callbacks.askApproval).toHaveBeenCalledWith("tool", expect.stringContaining("locations only"))
+		if (approved) expect(callbacks.pushToolResult).toHaveBeenCalledExactlyOnceWith("locations only")
+		else expect(callbacks.pushToolResult).not.toHaveBeenCalled()
+		expect(callbacks.handleError).not.toHaveBeenCalled()
+	})
 
 	it("exports a named tool instance", () => {
 		expect(codebaseSearchTool).toBeInstanceOf(CodebaseSearchTool)
@@ -336,6 +376,21 @@ describe("CodebaseSearchTool", () => {
 		)
 		expect(task.say).toHaveBeenCalledBefore(vi.mocked(callbacks.pushToolResult))
 		expect(callbacks.handleError).not.toHaveBeenCalled()
+	})
+
+	it("filters ignored index results before publishing full snippets", async () => {
+		Object.defineProperty(task, "rooIgnoreController", {
+			value: { validateAccess: (file: string) => !file.endsWith("private.ts") },
+		})
+		vi.mocked(manager.searchIndex).mockResolvedValue([
+			result({ payload: { filePath: "/task/private.ts", startLine: 1, endLine: 1, codeChunk: "restricted" } }),
+			result(),
+		])
+		await tool.execute({ query, mode: "full" }, task, callbacks)
+		expect(vscode.workspace.asRelativePath).toHaveBeenCalledExactlyOnceWith("/task/src/result.ts", false)
+		expect(callbacks.pushToolResult).toHaveBeenCalledWith(expect.stringContaining("first"))
+		expect(callbacks.pushToolResult).not.toHaveBeenCalledWith(expect.stringContaining("restricted"))
+		expect(task.say).not.toHaveBeenCalledWith("codebase_search_result", expect.stringContaining("restricted"))
 	})
 
 	it("skips malformed entries while preserving a valid result", async () => {

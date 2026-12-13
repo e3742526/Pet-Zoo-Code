@@ -126,9 +126,9 @@ export async function getBinPath(vscodeAppRoot: string): Promise<string | undefi
 	return undefined
 }
 
-async function execRipgrep(bin: string, args: string[]): Promise<string> {
+async function execRipgrep(bin: string, args: string[], compact = false): Promise<string> {
 	return new Promise((resolve, reject) => {
-		const rgProcess = childProcess.spawn(bin, args)
+		const rgProcess = childProcess.spawn(bin, args, compact ? { timeout: 5000 } : {})
 		// cross-platform alternative to head, which is ripgrep author's recommendation for limiting output.
 		const rl = readline.createInterface({
 			input: rgProcess.stdout,
@@ -140,7 +140,7 @@ async function execRipgrep(bin: string, args: string[]): Promise<string> {
 		const maxLines = MAX_RESULTS * 5 // limiting ripgrep output with max lines since there's no other way to limit results. it's okay that we're outputting as json, since we're parsing it line by line and ignore anything that's not part of a match. This assumes each result is at most 5 lines.
 
 		rl.on("line", (line) => {
-			if (lineCount < maxLines) {
+			if (lineCount < maxLines && (!compact || output.length + line.length < 1024 * 1024)) {
 				output += line + "\n"
 				lineCount++
 			} else {
@@ -151,10 +151,12 @@ async function execRipgrep(bin: string, args: string[]): Promise<string> {
 
 		let errorOutput = ""
 		rgProcess.stderr.on("data", (data) => {
-			errorOutput += data.toString()
+			if (!compact || errorOutput.length < 4096) errorOutput += data.toString()
 		})
 		rl.on("close", () => {
-			if (errorOutput) {
+			if (compact && rgProcess.killed) {
+				reject(new Error("Local search timed out."))
+			} else if (errorOutput) {
 				reject(new Error(`ripgrep process error: ${errorOutput}`))
 			} else {
 				resolve(output)
@@ -164,6 +166,60 @@ async function execRipgrep(bin: string, args: string[]): Promise<string> {
 			reject(new Error(`ripgrep process error: ${error.message}`))
 		})
 	})
+}
+
+/** Candidate lines only. The compact search service checks the current file before ranking. */
+export async function searchMatchingLines(directory: string, regex: string, glob?: string) {
+	const binary = await getBinPath(vscode.env.appRoot)
+	if (!binary) throw new Error("Could not find ripgrep binary")
+	const args = [
+		"--no-config",
+		"--no-messages",
+		"--json",
+		"--sort",
+		"path",
+		"--max-count",
+		"12",
+		"--max-filesize",
+		"512K",
+		"-e",
+		regex,
+	]
+	if (glob) args.push("--glob", glob)
+	args.push("--", directory)
+	const raw = await execRipgrep(binary, args, true)
+	const matches: {
+		filePath: string
+		startLine: number
+		endLine: number
+		codeChunk: string
+		matchedText: string[]
+	}[] = []
+	const declarations: typeof matches = []
+	for (const line of raw.split("\n")) {
+		if (!line) continue
+		const { type, data } = JSON.parse(line)
+		if (type !== "match" || !data.path?.text || typeof data.lines?.text !== "string") continue
+		const codeChunk: string = data.lines.text.replace(/\r?\n$/, "")
+		const matchedText: string[] = data.submatches
+			.slice(0, 8)
+			.map((part: { match: { text?: string } }) => part.match.text ?? "")
+		// Give likely declarations a chance to reach the parser even when many
+		// earlier files mention the name. Only the parser can confirm a declaration.
+		const name =
+			/\b(?:function|class|interface|enum|type|const|fn|func|def|struct|trait)\s+([\p{L}\p{N}_$]+)/u.exec(
+				codeChunk,
+			)?.[1]
+		const group = name && matchedText.includes(name) ? declarations : matches
+		group.push({
+			filePath: data.path.text,
+			startLine: data.line_number,
+			endLine: data.line_number,
+			codeChunk,
+			matchedText,
+		})
+	}
+	return declarations.concat(matches).slice(0, 120)
 }
 
 export async function regexSearchFiles(

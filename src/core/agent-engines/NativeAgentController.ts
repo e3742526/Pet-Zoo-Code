@@ -12,7 +12,6 @@ import {
 	type NativeAgentAvailability,
 	type NativeAgentCommand,
 	type NativeAgentHandoff,
-	type NativeAgentRow,
 	type NativeAgentQuestion,
 	type NativeAgentSession,
 	type NativeAgentView,
@@ -32,7 +31,9 @@ import { openClaude, supportedClaudeImage } from "./claude"
 import { engineForProvider, resolveAgentConnection } from "./eligibility"
 import { executionHost, fingerprint, NativeDisconnectedError, NativeShutdownError, workspaceIdentity } from "./process"
 import { captureRecoveryPoint, exportRecoveryPoint, reviewWorkspace } from "./workspaceRecovery"
-import { canResume, type AgentRoute, type NativeRuntime } from "./runtime"
+import { captureHandoffState } from "./handoffState"
+import { commandObservationSchema, formatCommandHistory } from "../commandObservation"
+import { canResume, type AgentRoute, type NativeRow, type NativeRuntime } from "./runtime"
 import { deferred } from "./deferred"
 
 type NativeRun = {
@@ -53,6 +54,7 @@ const rowsSchema = z.array(
 		id: z.string(),
 		kind: z.enum(["user", "assistant", "action", "notice"]),
 		text: z.string(),
+		execution: commandObservationSchema.optional().catch(undefined),
 	}),
 )
 
@@ -256,7 +258,7 @@ export class NativeAgentController {
 		return answer.promise
 	}
 
-	private addRow(view: NativeAgentView, row: NativeAgentRow, append = false) {
+	private addRow(view: NativeAgentView, row: NativeRow, append = false) {
 		const index = view.rows.findIndex(({ id }) => id === row.id)
 		const previous = index === -1 ? undefined : view.rows[index]
 		const text = redactSecrets((append && previous ? previous.text + row.text : row.text).slice(0, MAX_ROW_TEXT))
@@ -348,6 +350,14 @@ export class NativeAgentController {
 					latest.workspace.checkout !== workspace.checkout
 				) {
 					throw new Error("The native connection changed during startup.")
+				}
+				// The scheduler can wait between the review click and acquisition of the checkout.
+				if (
+					continuation &&
+					(workspace.checkout !== continuation.checkout ||
+						(await captureHandoffState(workspace)).reviewedState !== continuation.reviewedState)
+				) {
+					throw new Error("The checkout changed after review. Prepare the handoff again.")
 				}
 				if (images.length && !runtime.identity.images)
 					throw new Error("The selected native model does not accept images.")
@@ -577,15 +587,6 @@ export class NativeAgentController {
 		await this.publish()
 	}
 
-	private async captureHandoffState(workspace: Awaited<ReturnType<typeof workspaceIdentity>>) {
-		const [base, changes, tracked] = await Promise.all([
-			workspace.git(["rev-parse", "HEAD"]).catch(() => "Unavailable"),
-			workspace.git(["status", "--porcelain=v1", "--untracked-files=all"]).catch(() => "Unavailable"),
-			workspace.git(["diff", "--no-ext-diff", "--no-textconv", "HEAD"]).catch(() => "Unavailable"),
-		])
-		return { base, changes, reviewedState: fingerprint(base, changes, tracked) }
-	}
-
 	private async prepareContinuation(
 		command: Extract<NativeAgentCommand, { kind: "prepare-continuation" }>,
 	): Promise<NativeAgentHandoff> {
@@ -608,6 +609,9 @@ export class NativeAgentController {
 		) {
 			throw new Error("Open the source checkout before continuing.")
 		}
+		// An unsupported workspace must not stop a running source just to report a failed review.
+		if ((await workspace.git(["rev-parse", "--is-inside-work-tree"]).catch(() => "")) !== "true")
+			throw new Error("Open a readable Git checkout before continuing with another engine.")
 		let availability: NativeAgentAvailability | undefined
 		if (command.engine !== "dory") {
 			availability = await this.discover(command.profileId, command.model)
@@ -626,7 +630,10 @@ export class NativeAgentController {
 		if ((this.active?.taskId ?? this.provider.getCurrentTask()?.taskId) !== currentId) {
 			throw new Error("The source task changed.")
 		}
-		const { base, changes, reviewedState } = await this.captureHandoffState(workspace)
+		const { base, changes, reviewedState } = await captureHandoffState(workspace)
+		const commands = native
+			? native.rows.flatMap((row: NativeRow) => (row.kind === "action" && row.execution ? [row.execution] : []))
+			: (dory?.commandHistory ?? [])
 		const draft: NativeAgentHandoff = {
 			id: randomUUID(),
 			engine: command.engine,
@@ -639,7 +646,8 @@ export class NativeAgentController {
 				"Objective and user constraints\n" + redactSecrets(source.task.slice(0, 4000)),
 				"Base revision\n" + base,
 				"Checkout changes\n" + (redactSecrets(changes.slice(0, 5000)) || "No changes reported."),
-				"Checks and results\nAdd any verified checks here. Check results from the earlier session are unavailable in this handoff.",
+				"Checks and results\n" +
+					(formatCommandHistory(commands) || "No command results are available. Add checks here."),
 				"Remaining work\nReview any interrupted changes and confirm what still needs to be done.",
 			].join("\n\n"),
 		}
@@ -673,7 +681,7 @@ export class NativeAgentController {
 		) {
 			throw new Error("The target connection, policy, or checkout changed. Prepare the handoff again.")
 		}
-		if ((await this.captureHandoffState(workspace)).reviewedState !== handoff.reviewedState) {
+		if ((await captureHandoffState(workspace)).reviewedState !== handoff.reviewedState) {
 			throw new Error("The checkout changed after review. Prepare the handoff again.")
 		}
 		if (handoff.draft.engine === "dory") {

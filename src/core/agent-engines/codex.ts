@@ -6,6 +6,7 @@ import { providerIdentifiers } from "@roo-code/types"
 import { CodexTransport } from "./codexTransport"
 import { fingerprint, installedRuntime, nativeEnvironment, NativeShutdownError, spawnNative } from "./process"
 import type { AgentRoute, NativeRuntime } from "./runtime"
+import { observeCommand } from "../commandObservation"
 import { deferred } from "./deferred"
 
 // Validated projection of the stable types emitted by 0.159.0 generate-ts.
@@ -28,6 +29,7 @@ const itemSchema = z.object({
 	type: z.string(),
 	text: z.string().optional(),
 	command: z.string().optional(),
+	exitCode: z.number().int().nullish().catch(undefined),
 	cwd: z.string().optional(),
 	status: z.string().optional(),
 	changes: z.array(z.object({ path: z.string() })).optional(),
@@ -35,6 +37,13 @@ const itemSchema = z.object({
 	server: z.string().optional(),
 	content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional(),
 })
+function commandObservation(item: z.infer<typeof itemSchema>) {
+	if (item.type !== "commandExecution") return undefined
+	if (item.status === "declined") return observeCommand(item.command, "declined")
+	const finished = item.status === "completed" || item.status === "failed"
+	return observeCommand(item.command, finished ? (item.exitCode ?? "unknown") : "unknown")
+}
+
 const turnSchema = z.object({ id: z.string(), status: z.string(), items: z.array(itemSchema).optional() })
 const threadSchema = z.object({
 	thread: z.object({ id: z.string() }),
@@ -185,9 +194,11 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 							item.command ??
 							item.changes?.map(({ path: file }) => file).join(", ") ??
 							[item.server, item.tool].filter(Boolean).join(" ")
+						const execution = commandObservation(item)
 						output.row({
 							id: item.id,
 							kind: "action",
+							...(execution ? { execution } : {}),
 							text: [detail || item.type, item.status].filter(Boolean).join(" · "),
 						})
 					}

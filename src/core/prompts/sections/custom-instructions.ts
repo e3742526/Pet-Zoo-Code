@@ -4,6 +4,7 @@ import { Dirent } from "fs"
 
 import { isLanguage } from "@roo-code/types"
 
+import { isScopedRuleFile, taskRuleDirectories, ruleObservations, type AgentRuleScope } from "../agentRuleScope"
 import type { SystemPromptSettings } from "../types"
 
 import { LANGUAGES } from "../../../shared/language"
@@ -298,15 +299,19 @@ async function loadAgentRulesFileFromDirectory(
 	directory: string,
 	showPath: boolean = false,
 	cwd?: string,
+	scope?: AgentRuleScope,
 ): Promise<string> {
 	// Try both filenames - AGENTS.md (standard) first, then AGENT.md (alternative)
 	const filenames = ["AGENTS.md", "AGENT.md"]
 	const results: string[] = []
-	const displayPath = cwd ? path.relative(cwd, directory) : directory
+	const displayPath = (cwd ? path.relative(cwd, directory) : directory)
+		.replaceAll("\n", "\\n")
+		.replaceAll("\r", "\\r")
 
 	for (const filename of filenames) {
 		try {
 			const agentPath = path.join(directory, filename)
+			if (scope && showPath && cwd && !(await isScopedRuleFile(agentPath, cwd, scope))) continue
 			const content = await readAgentRulesFile(agentPath)
 
 			if (content) {
@@ -328,7 +333,10 @@ async function loadAgentRulesFileFromDirectory(
 	try {
 		const localFilename = "AGENTS.local.md"
 		const localPath = path.join(directory, localFilename)
-		const localContent = await readAgentRulesFile(localPath)
+		const localContent =
+			scope && showPath && cwd && !(await isScopedRuleFile(localPath, cwd, scope))
+				? ""
+				: await readAgentRulesFile(localPath)
 
 		if (localContent) {
 			const localHeader = showPath
@@ -351,11 +359,15 @@ async function loadAgentRulesFileFromDirectory(
  * @param enableSubfolderRules - Whether to include AGENTS.md from subdirectories (default: false)
  * @returns Combined AGENTS.md content from all locations
  */
-async function loadAllAgentRulesFiles(cwd: string, enableSubfolderRules: boolean = false): Promise<string> {
+async function loadAllAgentRulesFiles(
+	cwd: string,
+	enableSubfolderRules: boolean = false,
+	scope?: AgentRuleScope,
+): Promise<string> {
 	const agentRules: string[] = []
 
 	// When subfolder rules are disabled, only load from root
-	if (!enableSubfolderRules) {
+	if (!enableSubfolderRules && !scope) {
 		const content = await loadAgentRulesFileFromDirectory(cwd, false, cwd)
 		if (content && content.trim()) {
 			agentRules.push(content.trim())
@@ -363,15 +375,16 @@ async function loadAllAgentRulesFiles(cwd: string, enableSubfolderRules: boolean
 		return agentRules.join("\n\n")
 	}
 
-	// When enabled, load from root and all subdirectories with .roo folders
-	const directories = await getAgentsDirectoriesForCwd(cwd)
+	// Task scope takes precedence over recursive discovery for agent rules only.
+	const directories = scope ? taskRuleDirectories(cwd, scope) : await getAgentsDirectoriesForCwd(cwd)
 
 	for (const directory of directories) {
 		// Show path for all directories except the root
 		const showPath = directory !== cwd
-		const content = await loadAgentRulesFileFromDirectory(directory, showPath, cwd)
+		const content = await loadAgentRulesFileFromDirectory(directory, showPath, cwd, scope)
 		if (content && content.trim()) {
-			agentRules.push(content.trim())
+			const observations = scope ? await ruleObservations(content, directory, cwd, scope) : ""
+			agentRules.push(content.trim() + observations)
 		}
 	}
 
@@ -474,7 +487,11 @@ export async function addCustomInstructions(
 	// Add AGENTS.md content if enabled (default: true)
 	// Load from root and optionally subdirectories with .roo folders based on enableSubfolderRules setting
 	if (options.settings?.useAgentRules !== false) {
-		const agentRulesContent = await loadAllAgentRulesFiles(cwd, enableSubfolderRules)
+		const agentRulesContent = await loadAllAgentRulesFiles(
+			cwd,
+			enableSubfolderRules,
+			options.settings?.agentRuleScope,
+		)
 		if (agentRulesContent && agentRulesContent.trim()) {
 			rules.push(agentRulesContent.trim())
 		}

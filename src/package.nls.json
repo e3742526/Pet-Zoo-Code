@@ -45,6 +45,7 @@
 	"settings.enableCodeActions.description": "Enable Dory Code quick fixes",
 	"settings.autoImportSettingsPath.description": "Path to a Dory Code configuration file to automatically import on extension startup. Supports absolute paths and paths relative to the home directory (e.g. '~/Documents/zoo-code-settings.json'). Leave empty to disable auto-import.",
 	"settings.maximumIndexedFilesForFileSearch.description": "Maximum number of files to index for the @ file search feature. Higher values provide better search results in large projects but may use more memory. Default: 10,000.",
+	"settings.scopeAgentRulesToTask.description": "Load root AGENTS.md rules and rules above the last 12 active files in the Dory task. This overrides subfolder discovery for AGENTS.md when Use Agent Rules is on. It does not change .roo rules.",
 	"settings.useAgentRules.description": "Enable loading of AGENTS.md files for agent-specific rules (see https://agent-rules.org/)",
 	"settings.apiRequestTimeout.description": "API response timeout (seconds, default: 600, range: 1–3600). Higher values are recommended for local providers. Unsupported providers: Amazon Bedrock, Google Gemini(directly or through the Vertex AI platform), Mistral, Moonshot, Ollama, Poe, VS Code LM API.",
 	"settings.newTaskRequireTodos.description": "Require todos parameter when creating new tasks with the new_task tool",

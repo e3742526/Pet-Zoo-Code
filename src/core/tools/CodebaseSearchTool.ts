@@ -5,14 +5,12 @@ import { CodeIndexManagerRegistry } from "../../services/code-index/code-index-m
 import { getWorkspacePath } from "../../utils/path"
 import { formatResponse } from "../prompts/responses"
 import { VectorStoreSearchResult } from "../../services/code-index/interfaces"
-import type { ToolUse } from "../../shared/tools"
+import { compactSearch } from "../../services/code-index/compactSearch"
+import type { NativeToolArgs, ToolUse } from "../../shared/tools"
 
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 
-interface CodebaseSearchParams {
-	query: string
-	path?: string
-}
+type CodebaseSearchParams = NativeToolArgs["codebase_search"]
 
 export class CodebaseSearchTool extends BaseTool<"codebase_search"> {
 	readonly name = "codebase_search" as const
@@ -78,6 +76,23 @@ export class CodebaseSearchTool extends BaseTool<"codebase_search"> {
 				throw new Error("Code Indexing is not initialized for this workspace.")
 			}
 
+			if (params.mode === "locations") {
+				const { results, output } = await compactSearch(
+					{ cwd: workspacePath, directory: directoryPrefix, ignore: task.rooIgnoreController },
+					{
+						query,
+						allowLocal: task.allowsLocalSearch,
+						searchIndex: () => manager.searchIndex(query, directoryPrefix),
+					},
+				)
+				await task.say(
+					"codebase_search_result",
+					JSON.stringify({ tool: "codebaseSearch", content: { query, results } }),
+				)
+				pushToolResult(output)
+				return
+			}
+
 			const searchResults: VectorStoreSearchResult[] = await manager.searchIndex(query, directoryPrefix)
 
 			if (!searchResults || searchResults.length === 0) {
@@ -102,6 +117,8 @@ export class CodebaseSearchTool extends BaseTool<"codebase_search"> {
 			searchResults.forEach((result) => {
 				if (!result.payload) return
 				if (!("filePath" in result.payload)) return
+				if (task.rooIgnoreController && !task.rooIgnoreController.validateAccess(result.payload.filePath))
+					return
 
 				const relativePath = vscode.workspace.asRelativePath(result.payload.filePath, false)
 
@@ -131,8 +148,8 @@ Code Chunk: ${result.codeChunk}
 	.join("\n")}`
 
 			pushToolResult(output)
-		} catch (error: any) {
-			await handleError("codebase_search", error)
+		} catch (error) {
+			await handleError("codebase_search", error instanceof Error ? error : new Error(String(error)))
 		}
 	}
 

@@ -10,6 +10,7 @@ import { maybeRemoveImageBlocks } from "../../api/transform/image-cleaning"
 import { findLast } from "../../shared/array"
 import { supportPrompt } from "../../shared/support-prompt"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
+import { formatCommandHistory, type CommandObservation } from "../commandObservation"
 import { generateFoldedFileContext } from "./foldedFileContext"
 
 export type { FoldedFileContextResult, FoldedFileContextOptions } from "./foldedFileContext"
@@ -255,6 +256,7 @@ export type SummarizeConversationOptions = {
 	metadata?: ApiHandlerCreateMessageMetadata
 	environmentDetails?: string
 	filesReadByRoo?: string[]
+	commandHistory?: readonly CommandObservation[]
 	cwd?: string
 	rooIgnoreController?: RooIgnoreController
 }
@@ -437,8 +439,11 @@ ${commandBlocks}
 		})
 	}
 
-	// Generate and add folded file context (smart code folding) if file paths are provided
-	// Each file gets its own <system-reminder> block as a separate content block
+	// Output artifacts are scoped to this task. Other engines only receive the exit history.
+	const history = formatCommandHistory(options.commandHistory ?? [], true)
+	if (history) summaryContent.push({ type: "text", text: history })
+
+	// Folded definitions are workspace data, separate from active workflow instructions.
 	if (filesReadByRoo && filesReadByRoo.length > 0 && cwd) {
 		try {
 			const foldedResult = await generateFoldedFileContext(filesReadByRoo, {

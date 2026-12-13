@@ -809,6 +809,29 @@ describe("summarizeConversation", () => {
 		expect(getEffectiveApiHistory(result.messages)).toEqual([result.messages.at(-1)])
 	})
 
+	it("retains recent command exits and local output references in the counted summary", async () => {
+		const result = await summarizeConversation({
+			messages: [
+				{ role: "user", content: "Check the configuration." },
+				{ role: "assistant", content: "Running checks." },
+				{ role: "user", content: "Continue." },
+			],
+			apiHandler: mockApiHandler,
+			systemPrompt: defaultSystemPrompt,
+			taskId,
+			commandHistory: [
+				{ schemaVersion: 1, command: "pytest", outcome: 1, artifact: "cmd-123.txt" },
+				{ schemaVersion: 1, command: "shell", outcome: "unknown" },
+			],
+		})
+		const block = { type: "text", text: expect.stringContaining("pytest (exit 1) read_command_output cmd-123.txt") }
+		const effective = getEffectiveApiHistory(result.messages)
+		expect(effective).toHaveLength(1)
+		expect(effective[0].content).toContainEqual(block)
+		expect(effective[0].content).toContainEqual({ type: "text", text: expect.stringContaining("shell (unknown)") })
+		expect(mockApiHandler.countTokens).toHaveBeenCalledWith(expect.arrayContaining([block]))
+	})
+
 	it("should not summarize when there are not enough messages", async () => {
 		const messages: ApiMessage[] = [{ role: "user", content: "Hello", ts: 1 }]
 

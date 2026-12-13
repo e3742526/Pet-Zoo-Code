@@ -418,6 +418,12 @@
 					"maximum": 500000,
 					"description": "%settings.maximumIndexedFilesForFileSearch.description%"
 				},
+				"pet-zoo-code.scopeAgentRulesToTask": {
+					"type": "boolean",
+					"default": false,
+					"scope": "application",
+					"description": "%settings.scopeAgentRulesToTask.description%"
+				},
 				"pet-zoo-code.useAgentRules": {
 					"type": "boolean",
 					"default": true,

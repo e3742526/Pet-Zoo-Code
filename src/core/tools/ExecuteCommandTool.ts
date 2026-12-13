@@ -1,3 +1,4 @@
+import { COMMAND_HISTORY_LIMIT, observeCommand } from "../commandObservation"
 import { markToolRejected } from "../task/toolExecutionContext"
 import fs from "fs/promises"
 import { constants as fsConstants } from "fs"
@@ -428,6 +429,7 @@ export async function executeCommandInTerminal(
 		return [false, workingDirectoryError]
 	}
 
+	const observation = observeCommand(command, "unknown")
 	let runInBackground = false
 	let completed = false
 	let result: string = ""
@@ -555,6 +557,9 @@ export async function executeCommandInTerminal(
 				// before we advertise the artifact_id to the LLM.
 				if (interceptor) {
 					persistedResult = await interceptor.finalize()
+					if (persistedResult.truncated && persistedResult.artifactPath) {
+						observation.artifact = path.basename(persistedResult.artifactPath)
+					}
 				}
 			} catch (error) {
 				console.error("[ExecuteCommandTool] interceptor.finalize() failed:", error)
@@ -587,6 +592,9 @@ export async function executeCommandInTerminal(
 			const status: CommandExecutionStatus = { executionId, status: "exited", exitCode: details.exitCode }
 			postCommandExecutionStatus(provider, status)
 			exitDetails = details
+			if (observation.outcome !== "timeout") {
+				observation.outcome = details.signalName ? "signal" : (details.exitCode ?? "unknown")
+			}
 		},
 	}
 
@@ -643,6 +651,7 @@ export async function executeCommandInTerminal(
 				new Promise<void>((_, reject) => {
 					userTimeoutId = setTimeout(() => {
 						isUserTimedOut = true
+						observation.outcome = "timeout"
 						process.abort()
 						reject(new Error(`Command execution timed out after ${commandExecutionTimeout}ms`))
 					}, commandExecutionTimeout)
@@ -668,6 +677,12 @@ export async function executeCommandInTerminal(
 		clearTimeout(userTimeoutId)
 		clearTimeout(pendingCommandOutputEmitTimer)
 		task.terminalProcesses.delete(toolCallId)
+		// Background callbacks can still update this record. Do not log the unsubmitted
+		// attempt that precedes a shell integration retry.
+		if (task.commandHistory && (!shellIntegrationError || shellIntegrationError.commandSubmitted)) {
+			task.commandHistory.push(observation)
+			if (task.commandHistory.length > COMMAND_HISTORY_LIMIT) task.commandHistory.shift()
+		}
 	}
 
 	if (shellIntegrationError) {

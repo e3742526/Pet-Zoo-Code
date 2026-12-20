@@ -23,11 +23,15 @@ The setting applies to new tasks for the selected profile. To disable native ses
 
 ## Continue and review files
 
-**Continue with Codex**, **Continue with Claude Agent**, and **Continue with Dory** open a handoff review for a new linked task. Dory stops the old run before it prepares the handoff. Review the objective, base revision, and current checkout status. Check the recent command results. Add any details the next engine needs. Select **Start linked task** when the target model and connection are correct. You can open the source and destination tasks from their history links.
+**Continue with Codex** and **Continue with Claude Agent** open a handoff review for a new linked task. Dory stops the old run before it prepares the handoff. Review the objective, base revision, and current checkout status. Check the recent command results. Add any details the next engine needs. Select **Start linked task** when the target model and connection are correct. You can open the source and destination tasks from their history links.
+
+**Continue with Dory** is unavailable. Dory cannot recheck the review at the first provider request without risking an incorrect history link. The source run continues when you select this action. Reopen the source task or choose a native engine.
 
 Dory shows up to eight recent commands. It omits arguments and output. It labels unrecognized commands as `shell`. A tool error or an unknown exit code does not establish a test result. Check the current files before you rely on earlier results. Native task history keeps these observations with the action rows. Dory tasks keep them for the open task.
 
-Dory compares the Git revision, status, staged changes, tracked diff, and untracked file contents when you start the linked task. Save editor changes first. Git exclusions still apply. Dory checks a symbolic link itself and skips its target. Review requires a readable Git checkout. Dory stops the handoff if it cannot read the Git data or if untracked files exceed 2,048 files or 64 MiB.
+Dory compares the Git revision, status, staged changes, tracked diff, and untracked file contents when you start the linked task. Git does not include unsaved editor changes or ignored files. Review those files separately. Dory checks a symbolic link itself and skips its target. Review requires a readable Git checkout. Dory stops the handoff if it cannot read the Git data or if untracked files exceed 2,048 files or 64 MiB.
+
+The native engine can wait after the last checkout check and before its first request. A change during that interval is not detected. Keep the checkout unchanged while the linked task starts, then review the files again.
 
 Use **Review changes** to check the original and current checkout status and tracked Git changes. Where the checkpoint service can capture a snapshot, **Export recovery files** saves a ZIP of the pre-task files outside the checkout. Review the files and copy back only what you need. Then use a linked continuation with an updated handoff so the next agent has the corrected file state. The archive follows Dory's checkpoint exclusions. It contains file contents and does not record index staging.
 

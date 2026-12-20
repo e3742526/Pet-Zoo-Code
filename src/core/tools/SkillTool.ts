@@ -13,6 +13,13 @@ interface SkillParams {
 	args?: string
 }
 
+const MAX_ERROR_SKILLS = 10
+const MAX_ERROR_NAME_LENGTH = 48
+
+function errorName(name: string): string {
+	return name.length > MAX_ERROR_NAME_LENGTH ? `${name.slice(0, MAX_ERROR_NAME_LENGTH)}…` : name
+}
+
 export class SkillTool extends BaseTool<"skill"> {
 	readonly name = "skill" as const
 
@@ -52,13 +59,15 @@ export class SkillTool extends BaseTool<"skill"> {
 			if (!skillContent) {
 				// Get available skills for error message
 				const availableSkills = skillsManager.getSkillsForMode(currentMode)
-				const skillNames = availableSkills.map((s) => s.name)
+				const skillNames = availableSkills.slice(0, MAX_ERROR_SKILLS).map((s) => errorName(s.name))
+				const omitted = availableSkills.length - skillNames.length
+				const available = `${skillNames.join(", ") || "(none)"}${omitted ? `, and ${omitted} more; see AVAILABLE SKILLS` : ""}`
 
 				task.recordToolError("skill")
 				task.didToolFailInCurrentTurn = true
 				pushToolResult(
 					formatResponse.toolError(
-						`Skill '${skillName}' not found. Available skills: ${skillNames.join(", ") || "(none)"}`,
+						`Skill '${errorName(skillName)}' not found. Available skills: ${available}`,
 					),
 				)
 				return

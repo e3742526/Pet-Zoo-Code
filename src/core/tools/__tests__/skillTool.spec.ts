@@ -108,6 +108,31 @@ describe("skillTool", () => {
 		)
 	})
 
+	it("bounds missing-skill errors for large catalogs", async () => {
+		mockSkillsManager.getSkillContent.mockResolvedValue(null)
+		mockSkillsManager.getSkillsForMode.mockReturnValue(
+			Array.from({ length: 196 }, (_, index) => ({ name: `skill-${index}` })),
+		)
+
+		await skillTool.handle(
+			mockTask as Task,
+			{
+				type: "tool_use",
+				name: "skill",
+				params: {},
+				partial: false,
+				nativeArgs: { skill: "missing" },
+			},
+			mockCallbacks,
+		)
+
+		const result = mockCallbacks.pushToolResult.mock.calls[0][0] as string
+		expect(result).toContain("skill-0")
+		expect(result).toContain("more")
+		expect(result).not.toContain("skill-195")
+		expect(result.length).toBeLessThan(1000)
+	})
+
 	it("should successfully load a global skill", async () => {
 		const block: ToolUse<"skill"> = {
 			type: "tool_use" as const,

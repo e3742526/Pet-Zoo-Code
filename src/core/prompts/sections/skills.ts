@@ -55,21 +55,22 @@ ${skillsXml}
 <mandatory_skill_check>
 REQUIRED PRECONDITION
 
-Before producing ANY user-facing response, you MUST perform a skill applicability check.
+Check whether skills apply to the user's request when a reusable workflow may help.
 
 Step 1: Skill Evaluation
 - Evaluate the user's request against ALL available skill <description> entries in <available_skills>.
-- Determine whether at least one skill clearly and unambiguously applies.
+- Compare the scope and limits of competing skills before choosing one.
+- Identify each requested stage in order, including repeated stages with different targets.
+- Respect plan-only requests and explicit exclusions. Discovery does not grant authority to act.
 
 Step 2: Branching Decision
 
 <if_skill_applies>
-- Select EXACTLY ONE skill.
-- Prefer the most specific skill when multiple skills match.
+- Select at most one applicable owner for each requested stage; stages can use different skills or repeat a skill.
+- Prefer the most specific skill when multiple skills match the same stage. Abstain if none applies.
 - Use the skill tool to load the skill by name.
-- Load the skill's instructions fully into context BEFORE continuing.
-- Follow the skill instructions precisely.
-- Do NOT respond outside the skill-defined flow.
+- Load the skill's instructions before beginning its stage, subject to the user's instructions and existing approvals.
+- Follow applicable skill instructions within the authority granted by the user.
 </if_skill_applies>
 
 <if_no_skill_applies>
@@ -80,19 +81,17 @@ Step 2: Branching Decision
 CONSTRAINTS:
 - Do NOT load every skill up front.
 - Load skills ONLY after a skill is selected.
-- Do NOT reload a skill whose instructions already appear in this conversation.
-- Do NOT skip this check.
-- FAILURE to perform this check is an error.
+- Reuse a loaded skill only if it is still applicable, available, and present in the current context, and its contents, required references, and resolved override are unchanged. Otherwise reload the skill and any required references before dependent work.
 </mandatory_skill_check>
 
 <linked_file_handling>
 - When a skill is loaded, ONLY the skill instructions are present.
 - Files linked from the skill are NOT loaded automatically.
-- The model MUST explicitly decide to read a linked file based on task relevance.
+- Read required references at the prescribed stage before dependent work. Read optional files only when relevant.
 - Do NOT assume the contents of linked files unless they have been explicitly read.
 - Prefer reading the minimum necessary linked file.
 - Avoid reading multiple linked files unless required.
-- Treat linked files as progressive disclosure, not mandatory context.
+- Required references remain mandatory when applicable; optional examples are available on demand.
 </linked_file_handling>
 
 <context_notes>

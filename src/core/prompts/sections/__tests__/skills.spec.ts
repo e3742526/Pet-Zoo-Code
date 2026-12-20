@@ -12,6 +12,41 @@ function policyFor(tools: string[]): EffectiveToolPolicy {
 }
 
 describe("getSkillsSection", () => {
+	it.each([0, 6, 50, 196])("keeps every skill reachable in a catalog of %i", async (count) => {
+		const skills = Array.from({ length: count }, (_, index) => ({
+			name: `skill-${index}`,
+			description: `Workflow for task ${index}`,
+			path: `/.agents/skills/skill-${index}/SKILL.md`,
+			source: "global" as const,
+		}))
+		const manager = { getSkillsForMode: () => skills }
+		const result = await getSkillsSection(manager, "code", policyFor(["skill"]))
+		expect(result).toBe(await getSkillsSection(manager, "code", policyFor(["skill"])))
+		if (count === 0) {
+			expect(result).toBe("")
+		} else {
+			for (const skill of skills) expect(result).toContain(`<name>${skill.name}</name>`)
+		}
+	})
+
+	it("keeps requested stages and required references in the skill protocol", async () => {
+		const result = await getSkillsSection(
+			{
+				getSkillsForMode: vi
+					.fn()
+					.mockReturnValue([{ name: "audit", description: "Audit", path: "/audit/SKILL.md" }]),
+			},
+			"code",
+			policyFor(["skill"]),
+		)
+
+		expect(result).toContain("each requested stage")
+		expect(result).toContain("required references")
+		expect(result).toContain("explicit exclusions")
+		expect(result).toContain("required references, and resolved override are unchanged")
+		expect(result).not.toContain("Select EXACTLY ONE skill")
+		expect(result).not.toContain("Do NOT reload a skill")
+	})
 	it("should emit <available_skills> XML with name, description, and location", async () => {
 		const mockSkillsManager = {
 			getSkillsForMode: vi.fn().mockReturnValue([

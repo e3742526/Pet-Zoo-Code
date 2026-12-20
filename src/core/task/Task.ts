@@ -3,6 +3,7 @@ import * as vscode from "vscode"
 import crypto from "crypto"
 import { v7 as uuidv7 } from "uuid"
 import EventEmitter from "events"
+import { isDeepStrictEqual } from "node:util"
 
 import { AskIgnoredError } from "./AskIgnoredError"
 import { RateLimitClock, createRateLimitClock } from "./RateLimitClock"
@@ -161,6 +162,9 @@ import {
 	isDivergenceCheckEnabled,
 	reportDivergence,
 } from "./run-state/runStateDivergence"
+
+/** Stops the request loop when a context replacement could not be persisted. */
+class ContextHistorySaveError extends Error {}
 
 const MAX_EXPONENTIAL_BACKOFF_SECONDS = 600 // 10 minutes
 const MAX_MID_STREAM_AUTO_RETRIES = 5
@@ -1591,10 +1595,22 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	// For API requests, consecutive same-role messages are merged via mergeConsecutiveApiMessages()
 	// so rewind/edit behavior can still reference original message boundaries.
 
-	/** Return the save result so rewind can keep artifacts if the disk write fails. */
+	/** Restore the prior history after a failed write when no newer edit has landed. */
 	async overwriteApiConversationHistory(newHistory: ApiMessage[], persist = true) {
+		const previousHistory = this.apiConversationHistory
 		this.hydrateApiConversationHistory(newHistory)
-		return persist ? this.saveApiConversationHistory(false) : undefined
+		if (!persist) return undefined
+		const replacement = this.apiConversationHistory
+		const replacementSnapshot = snapshotMessages(replacement)
+		const saved = await this.saveApiConversationHistory(false)
+		if (
+			!saved &&
+			this.apiConversationHistory === replacement &&
+			isDeepStrictEqual(replacement, replacementSnapshot)
+		) {
+			this.apiConversationHistory = previousHistory
+		}
+		return saved
 	}
 
 	/**
@@ -2748,7 +2764,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		const contextSignal = this.contextSignal()
 		// CRITICAL: Flush any pending tool results before condensing
 		// to ensure tool_use/tool_result pairs are complete in history
-		await this.flushPendingToolResultsToHistory()
+		if (!(await this.flushPendingToolResultsToHistory())) {
+			if (!contextSignal.aborted && !this.abort && !this.abandoned) {
+				await this.say("condense_context_error", "Could not save the pending tool results. Try again.")
+			}
+			return
+		}
 
 		// Capture provider state and one model-info snapshot once and thread them into
 		// getSystemPrompt so the prompt and the condensing tool array below resolve
@@ -2837,6 +2858,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			metadata,
 			environmentDetails,
 			commandHistory: this.commandHistory,
+			commandOutputStoragePath: this.globalStoragePath,
 			filesReadByRoo,
 			cwd: this.cwd,
 			rooIgnoreController: this.rooIgnoreController,
@@ -2858,7 +2880,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			)
 			return
 		}
-		await this.overwriteApiConversationHistory(messages)
+		const saved = await this.overwriteApiConversationHistory(messages)
+		if (contextSignal.aborted || this.abort || this.abandoned) return
+		if (saved === false) {
+			await this.say("condense_context_error", "Could not save the condensed history. Try again.")
+			return
+		}
 
 		const contextCondense: ContextCondense = {
 			summary,
@@ -3487,7 +3514,15 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					throw new Error(`[Task#resumeTaskFromHistory] task ${this.taskId}.${this.instanceId} aborted`)
 				}
 				// Replace history before the loop appends the combined user content.
-				await this.overwriteApiConversationHistory(modifiedApiConversationHistory)
+				const saved = await this.overwriteApiConversationHistory(modifiedApiConversationHistory)
+				if (
+					saved === false ||
+					this.abort ||
+					this.abandoned ||
+					this.cancellationGeneration !== preparationGeneration
+				) {
+					throw new Error("Could not save the task history for resumption.")
+				}
 				const blocks: Anthropic.Messages.ContentBlockParam[] = [...modifiedOldUserContent, ...content]
 
 				if (responseImages && responseImages.length > 0) {
@@ -4876,6 +4911,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					// it). Async-generator `return()` queues behind a pending `next()`,
 					// so this settles as soon as the aborted stream does.
 					Promise.resolve(stream.return?.(undefined)).catch(() => {})
+					if (error instanceof ContextHistorySaveError) {
+						await abortStream("streaming_failed", error.message)
+						return true
+					}
 
 					// Abandoned happens when extension is no longer waiting for the
 					// Cline instance to finish aborting (error is thrown here when
@@ -5705,7 +5744,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 	}
 
-	private async handleContextWindowExceededError(requestModelInfo: ModelInfo): Promise<void> {
+	private async handleContextWindowExceededError(requestModelInfo: ModelInfo): Promise<boolean> {
 		const contextSignal = this.contextSignal()
 		const state = await this.providerRef.deref()?.getState()
 		const { profileThresholds = {} } = state ?? {}
@@ -5740,8 +5779,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				`Current tokens: ${contextTokens}, Context window: ${contextWindow}. ` +
 				`Forcing truncation to ${FORCED_CONTEXT_REDUCTION_PERCENT}% of current context.`,
 		)
-		// Send condenseTaskContextStarted to show in-progress indicator
-		await this.providerRef.deref()?.postMessageToWebview({ type: "condenseTaskContextStarted", text: this.taskId })
 
 		// Build tools for condensing metadata (same tools used for normal API calls)
 		const provider = this.providerRef.deref()
@@ -5775,6 +5812,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				: {}),
 		}
 
+		// Send condenseTaskContextStarted to show in-progress indicator
+		await this.providerRef.deref()?.postMessageToWebview({ type: "condenseTaskContextStarted", text: this.taskId })
+
 		try {
 			// Generate environment details to include in the condensed summary
 			const environmentDetails = await getEnvironmentDetails(this, true)
@@ -5798,17 +5838,26 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				metadata,
 				environmentDetails,
 				commandHistory: this.commandHistory,
+				commandOutputStoragePath: this.globalStoragePath,
 				filesReadByRoo,
 				cwd: this.cwd,
 				rooIgnoreController: this.rooIgnoreController,
 				useAvailableInputForContextPercent,
 			})
 
-			if (contextSignal.aborted || this.abort || this.abandoned) return
-			if (truncateResult.messages !== this.apiConversationHistory) {
-				await this.overwriteApiConversationHistory(truncateResult.messages)
+			if (contextSignal.aborted || this.abort || this.abandoned) return false
+			if (truncateResult.messages === this.apiConversationHistory) {
+				await this.reportContextManagementResult(truncateResult)
+				return false
+			}
+			const saved = await this.overwriteApiConversationHistory(truncateResult.messages)
+			if (contextSignal.aborted || this.abort || this.abandoned) return false
+			if (saved === false) {
+				await this.say("condense_context_error", "Could not save the reduced history. Try again.")
+				return false
 			}
 			await this.reportContextManagementResult(truncateResult)
+			return true
 		} finally {
 			// Notify webview that context management is complete (removes in-progress spinner)
 			// IMPORTANT: Must always be sent to dismiss the spinner, even on error
@@ -5981,15 +6030,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				useAvailableInputForContextPercent,
 			})
 
-			// Send condenseTaskContextStarted BEFORE manageContext to show in-progress indicator
-			// This notification must be sent here (not earlier) because the early check uses stale token count
-			// (before user message is added to history), which could incorrectly skip showing the indicator
-			if (contextManagementWillRun && autoCondenseContext) {
-				await this.providerRef
-					.deref()
-					?.postMessageToWebview({ type: "condenseTaskContextStarted", text: this.taskId })
-			}
-
 			// Build tools for condensing metadata (same tools used for normal API calls)
 			// This ensures the condensing API call includes tool definitions for providers that need them
 			let contextMgmtTools: import("openai").default.Chat.ChatCompletionTool[] = []
@@ -6038,6 +6078,15 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					? await this.getFilesReadByRooSafely("attemptApiRequest")
 					: undefined
 
+			// Send condenseTaskContextStarted BEFORE manageContext to show in-progress indicator
+			// This notification must be sent here (not earlier) because the early check uses stale token count
+			// (before user message is added to history), which could incorrectly skip showing the indicator
+			if (contextManagementWillRun && autoCondenseContext) {
+				await this.providerRef
+					.deref()
+					?.postMessageToWebview({ type: "condenseTaskContextStarted", text: this.taskId })
+			}
+
 			try {
 				const truncateResult = await manageContext({
 					messages: this.apiConversationHistory,
@@ -6055,6 +6104,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					metadata: contextMgmtMetadata,
 					environmentDetails: contextMgmtEnvironmentDetails,
 					commandHistory: this.commandHistory,
+					commandOutputStoragePath: this.globalStoragePath,
 					filesReadByRoo: contextMgmtFilesReadByRoo,
 					cwd: this.cwd,
 					rooIgnoreController: this.rooIgnoreController,
@@ -6062,7 +6112,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				})
 				if (contextSignal.aborted || this.abort || this.abandoned) return
 				if (truncateResult.messages !== this.apiConversationHistory) {
-					await this.overwriteApiConversationHistory(truncateResult.messages)
+					const saved = await this.overwriteApiConversationHistory(truncateResult.messages)
+					if (contextSignal.aborted || this.abort || this.abandoned) return
+					if (saved === false) {
+						await this.say("condense_context_error", "Could not save the reduced history. Try again.")
+						throw new ContextHistorySaveError("Could not save the reduced history.")
+					}
 				}
 				await this.reportContextManagementResult(truncateResult)
 			} finally {
@@ -6240,8 +6295,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						`Retry attempt ${retryAttempt + 1}/${MAX_CONTEXT_WINDOW_RETRIES}. ` +
 						`Attempting automatic truncation...`,
 				)
-				await this.handleContextWindowExceededError(requestModelInfo)
+				const reduced = await this.handleContextWindowExceededError(requestModelInfo)
 				if (abortSignal.aborted || this.abort || this.abandoned) return
+				if (!reduced)
+					throw new ContextHistorySaveError("Could not reduce the history. Review the task and try again.")
 				// Retry the request after handling the context window error
 				yield* this.attemptApiRequest(retryAttempt + 1, retryOptions)
 				return

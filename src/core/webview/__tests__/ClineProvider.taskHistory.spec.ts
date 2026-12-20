@@ -246,6 +246,19 @@ describe("ClineProvider Task History Synchronization", () => {
 	let mockPostMessage: ReturnType<typeof vi.fn>
 	let taskHistoryState: HistoryItem[]
 
+	it.each([false, true])("clears the condensation indicator when the task fails: %s", async (fails) => {
+		const condenseContext = fails
+			? vi.fn().mockRejectedValue(new Error("save failed"))
+			: vi.fn().mockResolvedValue(undefined)
+		// This task double supplies the condensation entry point used by the provider.
+		vi.spyOn(provider["taskRegistry"], "getById").mockReturnValue({ condenseContext } as unknown as Task)
+		const post = vi.spyOn(provider, "postMessageToWebview").mockResolvedValue(undefined)
+		const result = provider.condenseTaskContext("task-1")
+		if (fails) await expect(result).rejects.toThrow("save failed")
+		else await expect(result).resolves.toBeUndefined()
+		expect(post).toHaveBeenCalledWith({ type: "condenseTaskContextResponse", text: "task-1" })
+	})
+
 	beforeEach(async () => {
 		vi.clearAllMocks()
 

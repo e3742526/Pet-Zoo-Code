@@ -1,6 +1,6 @@
 import type OpenAI from "openai"
 
-const SKILL_DESCRIPTION = `Load and execute a skill by name. Skills provide specialized instructions for common tasks like creating MCP servers or custom modes.
+const SKILL_DESCRIPTION = `Load a skill's instructions by name. Skills provide specialized instructions for common tasks like creating MCP servers or custom modes. Loading a skill does not grant authority to act.
 
 Use this tool when you need to follow specific procedures documented in a skill. Available skills are listed in the AVAILABLE SKILLS section of the system prompt.`
 

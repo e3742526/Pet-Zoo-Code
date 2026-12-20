@@ -11,6 +11,7 @@ import { findLast } from "../../shared/array"
 import { supportPrompt } from "../../shared/support-prompt"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import { formatCommandHistory, type CommandObservation } from "../commandObservation"
+import { availableCommandHistory } from "../commandOutputAvailability"
 import { detachOnAbort } from "../../api/providers/utils/abort-signal"
 import { fitSummaryRequest, summaryExcerpt, waitForContext } from "./requestBudget"
 import { generateFoldedFileContext } from "./foldedFileContext"
@@ -259,6 +260,7 @@ export type SummarizeConversationOptions = {
 	environmentDetails?: string
 	filesReadByRoo?: string[]
 	commandHistory?: readonly CommandObservation[]
+	commandOutputStoragePath?: string
 	cwd?: string
 	rooIgnoreController?: RooIgnoreController
 }
@@ -469,7 +471,12 @@ ${commandBlocks}
 	}
 
 	// Output artifacts are scoped to this task. Other engines only receive the exit history.
-	const history = formatCommandHistory(options.commandHistory ?? [], true)
+	const availableHistory = await availableCommandHistory(
+		options.commandHistory ?? [],
+		options.commandOutputStoragePath,
+		taskId,
+	)
+	const history = formatCommandHistory(availableHistory, true)
 	if (history) summaryContent.push({ type: "text", text: history })
 
 	// Folded definitions are workspace data, separate from active workflow instructions.

@@ -1,6 +1,9 @@
 // npx vitest core/condense/__tests__/index.spec.ts
 
 import type { Mock } from "vitest"
+import { mkdtemp, mkdir, rm, writeFile } from "fs/promises"
+import os from "os"
+import path from "path"
 
 import { Anthropic } from "@anthropic-ai/sdk"
 import { TelemetryService } from "@roo-code/telemetry"
@@ -924,26 +927,41 @@ describe("summarizeConversation", () => {
 	})
 
 	it("retains recent command exits and local output references in the counted summary", async () => {
-		const result = await summarizeConversation({
-			messages: [
-				{ role: "user", content: "Check the configuration." },
-				{ role: "assistant", content: "Running checks." },
-				{ role: "user", content: "Continue." },
-			],
-			apiHandler: mockApiHandler,
-			systemPrompt: defaultSystemPrompt,
-			taskId,
-			commandHistory: [
-				{ schemaVersion: 1, command: "pytest", outcome: 1, artifact: "cmd-123.txt" },
-				{ schemaVersion: 1, command: "shell", outcome: "unknown" },
-			],
-		})
-		const block = { type: "text", text: expect.stringContaining("pytest (exit 1) read_command_output cmd-123.txt") }
-		const effective = getEffectiveApiHistory(result.messages)
-		expect(effective).toHaveLength(1)
-		expect(effective[0].content).toContainEqual(block)
-		expect(effective[0].content).toContainEqual({ type: "text", text: expect.stringContaining("shell (unknown)") })
-		expect(mockApiHandler.countTokens).toHaveBeenCalledWith(expect.arrayContaining([block]))
+		const storage = await mkdtemp(path.join(os.tmpdir(), "summary-artifact-"))
+		const directory = path.join(storage, "tasks", taskId, "command-output")
+		await mkdir(directory, { recursive: true })
+		await writeFile(path.join(directory, "cmd-123.txt"), "output")
+		try {
+			const result = await summarizeConversation({
+				messages: [
+					{ role: "user", content: "Check the configuration." },
+					{ role: "assistant", content: "Running checks." },
+					{ role: "user", content: "Continue." },
+				],
+				apiHandler: mockApiHandler,
+				systemPrompt: defaultSystemPrompt,
+				taskId,
+				commandOutputStoragePath: storage,
+				commandHistory: [
+					{ schemaVersion: 1, command: "pytest", outcome: 1, artifact: "cmd-123.txt" },
+					{ schemaVersion: 1, command: "shell", outcome: "unknown" },
+				],
+			})
+			const block = {
+				type: "text",
+				text: expect.stringContaining("pytest (exit 1) read_command_output cmd-123.txt"),
+			}
+			const effective = getEffectiveApiHistory(result.messages)
+			expect(effective).toHaveLength(1)
+			expect(effective[0].content).toContainEqual(block)
+			expect(effective[0].content).toContainEqual({
+				type: "text",
+				text: expect.stringContaining("shell (unknown)"),
+			})
+			expect(mockApiHandler.countTokens).toHaveBeenCalledWith(expect.arrayContaining([block]))
+		} finally {
+			await rm(storage, { recursive: true, force: true })
+		}
 	})
 
 	it("should not summarize when there are not enough messages", async () => {

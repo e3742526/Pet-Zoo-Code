@@ -216,6 +216,8 @@ export class WindowAPI {
 						registerWebviewProvider: (viewId: string, provider: WebviewViewProvider) => void
 						isInInitialSetup: () => boolean
 						markWebviewReady: () => void
+						on: (event: "webviewMessage", listener: (message: unknown) => void) => void
+						off: (event: "webviewMessage", listener: (message: unknown) => void) => void
 					}
 				}
 			).__extensionHost
@@ -234,17 +236,15 @@ export class WindowAPI {
 					}
 					return Promise.resolve(true)
 				},
-				onDidReceiveMessage: (listener: (message: unknown) => void) => {
-					// This is how the extension listens for messages from the webview
-					// We need to connect this to our message bridge
-					if ((global as unknown as { __extensionHost?: unknown }).__extensionHost) {
-						;(
-							global as unknown as {
-								__extensionHost: { on: (event: string, listener: (message: unknown) => void) => void }
-							}
-						).__extensionHost.on("webviewMessage", listener)
+				onDidReceiveMessage: (listener: (message: unknown) => unknown) => {
+					// The startup sender waits for the settings handler. Ordinary messages
+					// keep the existing event delivery semantics.
+					const receive = (message: unknown, waitUntil?: (work: Promise<unknown>) => void) => {
+						if (waitUntil) waitUntil((async () => listener(message))())
+						else listener(message)
 					}
-					return { dispose: () => {} }
+					extensionHost.on("webviewMessage", receive)
+					return { dispose: () => extensionHost.off("webviewMessage", receive) }
 				},
 				asWebviewUri: (uriArg: Uri) => {
 					// Convert file URIs to webview-compatible URIs

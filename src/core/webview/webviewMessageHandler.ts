@@ -101,7 +101,13 @@ import { getWorkspacePath } from "../../utils/path"
 import { isPathOutsideWorkspace, decodeUntrustedPathToStable, isRealPathOutsideWorkspace } from "../../utils/pathUtils"
 import { Mode, defaultModeSlug } from "../../shared/modes"
 import { buildApiHandler, type ApiHandler } from "../../api"
-import { getModels, flushModels } from "../../api/providers/fetchers/modelCache"
+import {
+	getModels,
+	flushModels,
+	refreshModelsWithStatus,
+	type ModelRefreshResult,
+} from "../../api/providers/fetchers/modelCache"
+import { InvalidRequestyUrlError } from "../../shared/utils/requesty"
 import { GetModelsOptions } from "../../shared/api"
 import { generateSystemPrompt } from "./generateSystemPrompt"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../utils/export"
@@ -1417,15 +1423,22 @@ export const webviewMessageHandler = async (
 				? candidates.filter(({ key }) => key === providerFilter)
 				: candidates
 
-			// If refresh flag is set and we have a specific provider, flush its cache first
+			let requestyRefresh: ModelRefreshResult | undefined
 			if (shouldRefresh && providerFilter && modelFetchPromises.length > 0) {
 				const targetCandidate = modelFetchPromises[0]
-				await flushModels(targetCandidate.options, handlerFor(apiConfiguration, targetCandidate.key), true)
+				const handler = handlerFor(apiConfiguration, targetCandidate.key)
+				if (targetCandidate.key === providerIdentifiers.requesty) {
+					// Reuse this result. A second lookup on a cold cache would repeat a failed request.
+					requestyRefresh = await refreshModelsWithStatus(targetCandidate.options, handler)
+				} else {
+					await flushModels(targetCandidate.options, handler, true)
+				}
 			}
 
 			const results = await Promise.allSettled(
 				modelFetchPromises.map(async ({ key, options }) => {
-					const models = await safeGetModels(options, handlerFor(apiConfiguration, key))
+					const models =
+						requestyRefresh?.models ?? (await safeGetModels(options, handlerFor(apiConfiguration, key)))
 					return { key, models } // The key is `ProviderName` here.
 				}),
 			)
@@ -1465,6 +1478,16 @@ export const webviewMessageHandler = async (
 						}
 					: undefined,
 			})
+			// A nonempty catalog clears the alert, so report a failed refresh after the retained rows.
+			if (requestyRefresh && !requestyRefresh.refreshed) {
+				const { error } = requestyRefresh
+				await provider.postMessageToWebview({
+					type: RouterModelsMessageType.singleRouterModelFetchResponse,
+					values: { provider: providerIdentifiers.requesty },
+					success: false,
+					error: error instanceof InvalidRequestyUrlError ? error.message : undefined,
+				})
+			}
 			break
 		}
 		case OllamaModelsMessageType.requestOllamaModels: {

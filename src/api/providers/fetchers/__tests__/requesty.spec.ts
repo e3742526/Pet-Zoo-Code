@@ -25,6 +25,11 @@ function makeRawModel(overrides: Record<string, unknown>) {
 }
 
 describe("getRequestyModels", () => {
+	it("discards partial results when a later model cannot be read", async () => {
+		mockAxiosGet.mockResolvedValueOnce({ data: { data: [makeRawModel({ id: "valid" }), null] } })
+		expect(await getRequestyModels()).toEqual({})
+	})
+
 	it.each(["https://custom.example:bad/v1", "not-a-url", "ftp://custom.example/v1"])(
 		"does not send a key to a fallback for %s",
 		async (baseUrl) => {

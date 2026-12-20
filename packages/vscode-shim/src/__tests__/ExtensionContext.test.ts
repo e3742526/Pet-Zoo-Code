@@ -23,6 +23,19 @@ describe("ExtensionContextImpl", () => {
 	})
 
 	describe("constructor", () => {
+		it.skipIf(process.platform === "win32")("does not change permissions through a directory link", () => {
+			const storageDir = path.join(tempDir, "storage")
+			const target = path.join(tempDir, "shared")
+			fs.mkdirSync(storageDir)
+			fs.mkdirSync(target)
+			fs.chmodSync(target, 0o755)
+			fs.symlinkSync(target, path.join(storageDir, "global-storage"))
+
+			expect(() => new ExtensionContextImpl({ extensionPath, workspacePath, storageDir })).toThrow()
+			expect(fs.statSync(target).mode & 0o777).toBe(0o755)
+			expect(fs.readdirSync(target)).toEqual([])
+		})
+
 		it.each([false, true])("protects global storage (existing: %s) on Unix", (existing) => {
 			if (process.platform === "win32") return
 			const storageDir = path.join(tempDir, "storage")

@@ -140,6 +140,12 @@ printf '{"command":"start","requestId":"1","prompt":"1+1=?"}\n' | roo --print --
 printf '{"command":"start","requestId":"1","taskId":"018f7fc8-7c96-7f7c-98aa-2ec4ff7f6d87","prompt":"1+1=?"}\n' | roo --print --stdin-prompt-stream --output-format stream-json
 ```
 
+### Local extension storage
+
+The CLI stores extension settings and credentials in `~/.vscode-mock/global-storage`. The JSON files are plain text. On macOS and Linux, the CLI limits access to the owner. Use `--ephemeral` for a temporary store.
+
+If a storage file is unreadable or contains invalid JSON, the CLI stops and keeps the file. Back up the file before you repair it or restore a known good copy. Use regular files for settings and credentials. If `global-storage` is a link, its target must already be private.
+
 ### Legacy Roo Auth Token Cleanup
 
 Normal CLI usage is login-free. Use `--provider` with your own API key, or set the provider environment variable directly.

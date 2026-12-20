@@ -236,6 +236,58 @@ describe("ExtensionHost", () => {
 		})
 
 		describe("markWebviewReady", () => {
+			it("keeps a loaded extension without a settings handler out of service", () => {
+				const host = createTestHost()
+				setPrivate(host, "vscode", { context: {} })
+				host.markWebviewReady()
+				expect(host.isInInitialSetup()).toBe(true)
+				expect(host["startupError"]?.message).toContain("settings handler")
+			})
+
+			it.each(["success", "failure", "disposed"])(
+				"waits for the shim settings write before launch (%s)",
+				async (outcome) => {
+					const { WindowAPI } =
+						await vi.importActual<typeof import("@roo-code/vscode-shim")>("@roo-code/vscode-shim")
+					const host = createTestHost()
+					vi.stubGlobal("__extensionHost", host)
+					let finish: () => void = () => {}
+					const pending = new Promise<void>((resolve) => (finish = resolve))
+					const messages: string[] = []
+					try {
+						new WindowAPI().registerWebviewViewProvider("test", {
+							resolveWebviewView(view) {
+								view.webview.onDidReceiveMessage(async (message) => {
+									if (!message || typeof message !== "object" || !("type" in message)) return
+									messages.push(String(message.type))
+									if (message.type === "updateSettings") {
+										await pending
+										if (outcome === "failure") throw new Error("Write failed")
+									}
+								})
+							},
+						})
+						await vi.waitFor(() => expect(messages[0]).toBe("updateSettings"))
+						expect(host.isInInitialSetup()).toBe(true)
+						expect(messages).toEqual(["updateSettings"])
+						if (outcome === "disposed") await host.dispose()
+						finish()
+						await new Promise<void>((resolve) => setImmediate(resolve))
+						if (outcome === "success") {
+							expect(host.isInInitialSetup()).toBe(false)
+							expect(messages).toEqual(["updateSettings", "webviewDidLaunch"])
+						} else {
+							expect(host.isInInitialSetup()).toBe(true)
+							expect(messages).toEqual(["updateSettings"])
+							expect(() => host.sendToExtension({ type: "requestModes" })).toThrow()
+						}
+					} finally {
+						vi.unstubAllGlobals()
+						if (outcome !== "disposed") await host.dispose()
+					}
+				},
+			)
+
 			it("should set isReady to true", () => {
 				const host = createTestHost()
 				host.markWebviewReady()

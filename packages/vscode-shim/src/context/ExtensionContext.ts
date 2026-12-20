@@ -95,9 +95,14 @@ export class ExtensionContextImpl implements ExtensionContext {
 
 		// Ensure directories exist
 		fs.mkdirSync(this.globalStoragePath, { recursive: true, mode: 0o700 })
-		// Protect existing CLI stores before reading secrets from them.
+		// Never repair permissions on the target of a global-storage link.
 		if (process.platform !== "win32" && (fs.statSync(this.globalStoragePath).mode & 0o077) !== 0) {
-			fs.chmodSync(this.globalStoragePath, 0o700)
+			const fd = fs.openSync(this.globalStoragePath, fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW)
+			try {
+				fs.fchmodSync(fd, 0o700)
+			} finally {
+				fs.closeSync(fd)
+			}
 		}
 		ensureDirectoryExists(workspaceStoragePath)
 		ensureDirectoryExists(this.logPath)

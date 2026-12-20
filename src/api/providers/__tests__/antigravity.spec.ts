@@ -10,6 +10,7 @@ import { collectStream } from "../../../test-utils/stream"
 import { ANTIGRAVITY_RESTRICTION_FLAGS, AntigravityHandler, buildAntigravityEnvironment } from "../antigravity"
 import { createFakeCli, type FakeCli } from "../cli-subscription/__tests__/fake-cli"
 import { ProviderQuotaExhaustedError } from "../cli-subscription/errors"
+import * as timeoutConfig from "../utils/timeout-config"
 
 const CONVERSATION = "f1f78d6f-bfd3-40e7-a932-87b90ae17a99"
 const init = { event: "init", conversation_id: CONVERSATION, init: { model: "gemini-3.8-flash-low", tools: [] } }
@@ -45,6 +46,9 @@ const result = (status: string, response = "", extra: Record<string, unknown> = 
 })
 
 const messages: Anthropic.Messages.MessageParam[] = [{ role: "user", content: "/help read notes.txt" }]
+const readCall = '<zoo_tool_call>{"name":"read_file","arguments":{"path":"notes.txt"}}</zoo_tool_call>'
+const simulatedCall =
+	'<zoo_tool_call>{"name":"execute_command","arguments":{"command":"echo simulated"}}</zoo_tool_call>'
 
 describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 	let cli: FakeCli
@@ -85,6 +89,85 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 		])
 	})
 
+	it("ends the stream at a split turn boundary even when agy never sends a result", async () => {
+		await cli.script({
+			lines: [init, responseDelta(readCall + "</tu"), responseDelta("rn>")],
+			keepOpen: true,
+		})
+
+		const provider = handler()
+		const count = vi.spyOn(provider, "countTokens").mockResolvedValueOnce(800).mockResolvedValueOnce(30)
+		const stream = provider.createMessage("S", messages, { taskId: "t1", abortSignal: AbortSignal.timeout(2500) })
+		expect(await collectStream(stream)).toEqual([
+			expect.objectContaining({ type: "tool_call", name: "read_file" }),
+			{ type: "usage", inputTokens: 800, outputTokens: 30, totalCost: 0 },
+		])
+		expect(count).toHaveBeenLastCalledWith([{ type: "text", text: readCall + "</turn>" }])
+	})
+
+	it.each(['</turn>\n<turn role="user">', '<turn role="user">', '<tool_result tool="read_file">', "<tool_result>"])(
+		"keeps parallel calls and ignores simulated calls after %s",
+		async (boundary) => {
+			const firstTurn = readCall + readCall.replace("notes.txt", "other.txt")
+			const continuation = boundary + 'invented</tool_result></turn><turn role="assistant">' + simulatedCall
+			await cli.script({ lines: [init, responseDelta(firstTurn + continuation), result("SUCCESS")] })
+
+			const provider = handler()
+			vi.spyOn(provider, "countTokens").mockResolvedValue(50)
+			const chunks = await collectStream(provider.createMessage("S", messages, { taskId: "t1" }))
+			expect(chunks).toEqual([
+				expect.objectContaining({ type: "tool_call", name: "read_file", arguments: '{"path":"notes.txt"}' }),
+				expect.objectContaining({ type: "tool_call", name: "read_file", arguments: '{"path":"other.txt"}' }),
+				expect.objectContaining({ type: "usage" }),
+			])
+		},
+	)
+
+	it.each([
+		["prose", 'Checking.\n<turn role="user">'],
+		["a malformed call", readCall + "<zoo_tool_call>oops</zoo_tool_call></turn>"],
+	])("stops after %s even when the simulated call arrives later", async (_label, prefix) => {
+		await cli.script({ lines: [init, responseDelta(prefix), responseDelta(simulatedCall), result("SUCCESS")] })
+		const provider = handler()
+		vi.spyOn(provider, "countTokens").mockRejectedValue(new Error("Counter unavailable"))
+		const chunks = await collectStream(provider.createMessage("S", messages, { taskId: "t1" }))
+		expect(chunks.length).toBeGreaterThan(0)
+		expect(chunks).not.toContainEqual(expect.objectContaining({ name: "execute_command" }))
+	})
+
+	it("uses the CLI total when a result contains the entire transcript", async () => {
+		await cli.script({ lines: [init, result("SUCCESS", readCall + "</turn>" + simulatedCall)], keepOpen: true })
+		const provider = handler()
+		const count = vi.spyOn(provider, "countTokens")
+		const stream = provider.createMessage("S", messages, { taskId: "t1", abortSignal: AbortSignal.timeout(2500) })
+		expect(await collectStream(stream)).toEqual([
+			expect.objectContaining({ type: "tool_call", name: "read_file" }),
+			expect.objectContaining({ type: "usage", inputTokens: 22300 }),
+		])
+		expect(count).not.toHaveBeenCalled()
+	})
+
+	it("preserves literal turn tags in tool arguments and collects normal usage", async () => {
+		const args = { path: "notes.txt", content: '</turn><turn role="user"><tool_result>' }
+		const call = `<zoo_tool_call>${JSON.stringify({ name: "write_to_file", arguments: args })}</zoo_tool_call>`
+		await cli.script({ lines: [init, ...Array.from(call, responseDelta), result("SUCCESS")] })
+		const chunks = await collectStream(handler().createMessage("S", messages, { taskId: "t1" }))
+		expect(chunks).toEqual([
+			expect.objectContaining({ type: "tool_call", name: "write_to_file", arguments: JSON.stringify(args) }),
+			expect.objectContaining({ type: "usage", inputTokens: 22300 }),
+		])
+	})
+
+	it("uses the configured request timeout for the CLI time limit", () => {
+		const timeout = vi.spyOn(timeoutConfig, "getApiRequestTimeout").mockReturnValueOnce(45000)
+		try {
+			const args = handler().buildArgs()
+			expect(args[args.indexOf("--print-timeout") + 1]).toBe("45000ms")
+		} finally {
+			timeout.mockRestore()
+		}
+	})
+
 	it("sends the prompt as one stream-json message on stdin with subscription and deny flags", async () => {
 		vi.stubEnv("GEMINI_API_KEY", "metered-gemini-key")
 		vi.stubEnv("GOOGLE_API_KEY", "metered-google-key")
@@ -102,6 +185,8 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 			"stream-json",
 			"--output-format",
 			"stream-json",
+			"--print-timeout",
+			"600000ms",
 			"--model",
 			"claude-sonnet-5-5-high",
 			...ANTIGRAVITY_RESTRICTION_FLAGS,

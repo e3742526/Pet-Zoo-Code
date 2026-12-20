@@ -84,6 +84,8 @@ export const ANTIGRAVITY_RESTRICTION_FLAGS = [...ANTIGRAVITY_SESSION_FLAGS, "--d
 
 export class AntigravityHandler extends CliSubscriptionHandler {
 	protected readonly providerId = providerIdentifiers.antigravity
+	// agy can continue the transcript with invented results. Only Dory can supply the next turn.
+	protected override readonly turnEndTags = ["</turn>", '<turn role="user"', "<tool_result ", "<tool_result>"]
 
 	constructor(private readonly options: ApiHandlerOptions) {
 		super()
@@ -111,6 +113,9 @@ export class AntigravityHandler extends CliSubscriptionHandler {
 			"stream-json",
 			"--output-format",
 			"stream-json",
+			// Internal retries and status updates can keep the inactivity watchdog alive.
+			"--print-timeout",
+			`${this.timeoutMs}ms`,
 			"--model",
 			this.getModel().id,
 			...ANTIGRAVITY_RESTRICTION_FLAGS,
@@ -152,13 +157,13 @@ export class AntigravityHandler extends CliSubscriptionHandler {
 			label: LABEL,
 		})) {
 			if (item.type === "event") {
-				for (const event of reducer.consume(item.value)) {
-					if (event.type === "usage") {
-						usage = event
-						continue
-					}
+				const events = reducer.consume(item.value)
+				usage = events.find((event) => event.type === "usage") ?? usage
+				for (const event of events) {
+					if (event.type === "usage") continue
 					if (event.type === "text" || output === "none") output = event.type
-					yield event
+					// A result-only reply can contain a turn boundary. Preserve its total on early close.
+					yield event.type === "text" && usage ? { ...event, resultUsage: usage } : event
 				}
 				continue
 			}

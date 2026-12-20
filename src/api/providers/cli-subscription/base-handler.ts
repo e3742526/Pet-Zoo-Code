@@ -15,12 +15,14 @@ import type {
 	ApiStreamUsageChunk,
 } from "../../transform/stream"
 import { BaseProvider } from "../base-provider"
+import { mergeAbortSignalAndTimeout, settleOnAbort } from "../utils/abort-signal"
 
 import { buildAgentPrompt, buildCompletionPrompt } from "./prompt"
 import { ToolCallStreamParser, type ToolCallProtocolEvent } from "./tool-call-protocol"
 
 /** Normalized output of one CLI turn. */
-export type CliTurnEvent = ApiStreamTextChunk | ApiStreamReasoningChunk | ApiStreamUsageChunk
+export type CliTurnEvent =
+	(ApiStreamTextChunk & { resultUsage?: ApiStreamUsageChunk }) | ApiStreamReasoningChunk | ApiStreamUsageChunk
 
 export interface CliTurnRequest {
 	prompt: string
@@ -83,6 +85,8 @@ export function createCliToolCallId(): string {
 export abstract class CliSubscriptionHandler extends BaseProvider implements SingleCompletionHandler {
 	/** Provider identifier, used for the working directory name. */
 	protected abstract readonly providerId: string
+	/** Transcript markers that end a provider's reply outside tool arguments. */
+	protected readonly turnEndTags: readonly string[] = []
 
 	/** Runs one CLI turn and yields its normalized output. Throws on failure. */
 	protected abstract runTurn(request: CliTurnRequest): AsyncGenerator<CliTurnEvent>
@@ -114,7 +118,9 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 			parallelToolCalls: metadata?.parallelToolCalls,
 		})
 		const singleToolCall = metadata?.parallelToolCalls === false
-		const parser = new ToolCallStreamParser()
+		const parser = new ToolCallStreamParser(this.turnEndTags)
+		const streamedOutput: string[] = []
+		let receivedUsage = false
 		const deferToolCalls = this.deferToolCallsUntilTurnEnds
 		const deferredOutput: Array<ApiStreamTextChunk | ApiStreamToolCallChunk> = []
 		let toolCallCount = 0
@@ -148,14 +154,39 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 		}
 
 		for await (const event of this.runTurnWithDirectories(prompt, metadata?.abortSignal)) {
+			if (this.turnEndTags.length && event.type !== "usage") streamedOutput.push(event.text)
 			if (event.type === "text") {
 				yield* convert(parser.push(event.text))
+				// Closing the iterator stops the CLI even if it continues generating simulated turns.
+				if (parser.turnEnded) {
+					if (event.resultUsage) {
+						receivedUsage = true
+						yield event.resultUsage
+					}
+					break
+				}
 			} else {
+				if (event.type === "usage") receivedUsage = true
 				yield event
 			}
 		}
 		yield* convert(parser.finish())
 		yield* deferredOutput
+
+		// An early stop skips the CLI's final totals. Count locally so the request can finish in chat.
+		if (parser.turnEnded && !receivedUsage && !metadata?.abortSignal?.aborted) {
+			const signal = mergeAbortSignalAndTimeout(metadata?.abortSignal, 5_000)
+			const counts = await settleOnAbort(
+				Promise.all(
+					[prompt, streamedOutput.join("")].map((text) => this.countTokens([{ type: "text", text }])),
+				),
+				signal,
+				this.providerId,
+			).catch(() => undefined)
+			if (counts && !metadata?.abortSignal?.aborted) {
+				yield { type: "usage", inputTokens: counts[0], outputTokens: counts[1], totalCost: 0 }
+			}
+		}
 	}
 
 	async completePrompt(prompt: string, options?: CompletePromptOptions): Promise<string> {

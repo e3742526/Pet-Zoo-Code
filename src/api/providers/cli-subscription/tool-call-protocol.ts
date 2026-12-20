@@ -118,19 +118,27 @@ const AFTER_JSON = /^\s*(?:```\s*)?/
  *
  * Text is released as soon as it cannot be the start of a tool call block. A block is released
  * as one `tool_call` event when its JSON object is complete. A block that is not valid is
- * released as plain text so that nothing the model wrote is lost.
+ * released as plain text. Optional turn markers exclude simulated conversation history.
  */
 export class ToolCallStreamParser {
 	private buffer = ""
 	private inToolCall = false
+	private ended = false
+
+	constructor(private readonly turnEndTags: readonly string[] = []) {}
+
+	get turnEnded(): boolean {
+		return this.ended
+	}
 
 	push(delta: string): ToolCallProtocolEvent[] {
+		if (this.ended) return []
 		this.buffer += delta
 		return this.drain(false)
 	}
 
 	finish(): ToolCallProtocolEvent[] {
-		return this.drain(true)
+		return this.ended ? [] : this.drain(true)
 	}
 
 	private drain(final: boolean): ToolCallProtocolEvent[] {
@@ -140,18 +148,13 @@ export class ToolCallStreamParser {
 			if (!this.inToolCall) {
 				const openIndex = this.buffer.indexOf(TOOL_CALL_OPEN_TAG)
 				if (openIndex === -1) {
-					const held = final ? 0 : partialTagSuffixLength(this.buffer, TOOL_CALL_OPEN_TAG)
-					const text = this.buffer.slice(0, this.buffer.length - held)
-					if (text) {
-						events.push({ type: "text", text })
-					}
-					this.buffer = this.buffer.slice(this.buffer.length - held)
-					return events
+					return this.releaseText(events, final)
 				}
 
-				const text = this.buffer.slice(0, openIndex)
-				if (text) {
-					events.push({ type: "text", text })
+				this.emitText(events, this.buffer.slice(0, openIndex))
+				if (this.ended) {
+					this.buffer = ""
+					return events
 				}
 				this.buffer = this.buffer.slice(openIndex + TOOL_CALL_OPEN_TAG.length)
 				this.inToolCall = true
@@ -163,12 +166,12 @@ export class ToolCallStreamParser {
 				if (!final && braceIndex === -1 && mayStillPrecedeJson(this.buffer)) {
 					return events
 				}
-				return this.releaseAsText(events)
+				return this.releaseText(events, final)
 			}
 
 			const jsonEnd = findJsonObjectEnd(this.buffer, braceIndex)
 			if (jsonEnd === -1) {
-				return final ? this.releaseAsText(events) : events
+				return final ? this.releaseText(events, final) : events
 			}
 
 			const rest = this.buffer.slice(jsonEnd)
@@ -190,7 +193,7 @@ export class ToolCallStreamParser {
 				call = undefined
 			}
 			if (!call) {
-				return this.releaseAsText(events)
+				return this.releaseText(events, final)
 			}
 
 			events.push({ type: "tool_call", ...call })
@@ -202,10 +205,29 @@ export class ToolCallStreamParser {
 		}
 	}
 
-	private releaseAsText(events: ToolCallProtocolEvent[]): ToolCallProtocolEvent[] {
-		events.push({ type: "text", text: TOOL_CALL_OPEN_TAG + this.buffer })
-		this.buffer = ""
+	/** Check plain text, including malformed calls, but never scan the arguments of a valid call. */
+	private emitText(events: ToolCallProtocolEvent[], text: string): void {
+		for (const tag of this.turnEndTags) {
+			const index = text.indexOf(tag)
+			if (index >= 0) {
+				text = text.slice(0, index)
+				this.ended = true
+			}
+		}
+		if (text) events.push({ type: "text", text })
+	}
+
+	private releaseText(events: ToolCallProtocolEvent[], final: boolean): ToolCallProtocolEvent[] {
+		const text = this.inToolCall ? TOOL_CALL_OPEN_TAG + this.buffer : this.buffer
 		this.inToolCall = false
+		// A boundary can straddle two deltas, including one that contains a malformed call.
+		let held = 0
+		if (!final) {
+			held = partialTagSuffixLength(text, TOOL_CALL_OPEN_TAG)
+			for (const tag of this.turnEndTags) held = Math.max(held, partialTagSuffixLength(text, tag))
+		}
+		this.emitText(events, text.slice(0, text.length - held))
+		this.buffer = this.ended ? "" : text.slice(text.length - held)
 		return events
 	}
 }

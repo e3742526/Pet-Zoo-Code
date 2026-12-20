@@ -56,6 +56,7 @@ Dory Code removes the upstream account, gateway, billing, and analytics services
 - **Privacy.** The fork collects no data and has no server. Prompts and files go only to the provider that you configure. See [PRIVACY.md](PRIVACY.md).
 - **Performance work.** [Optimization review](docs/optimization-review-2026-11-24.md) lists each finding and its status. See also the [November upstream survey](gem-hydro-parentrepo-survey-24NOV2026.md).
 - **Upstream changes.** The [December 20 audit](docs/upstream-audit-2026-12-20.md) lists the Zoo Code fixes in this build and the changes that need more tests.
+- **CLI storage and provider profiles.** The CLI reports storage failures before it starts a task. MiMo profile changes use the selected profile's key. See [local extension storage](apps/cli/README.md#local-extension-storage) and the follow-up results in the upstream audit.
 - **Local settings.** Set the automatic import path and debug proxy in your VS Code user settings. Dory ignores workspace values for these settings. Inline terminals use an allowed shell or the platform default. See the [CLI options](apps/cli/README.md#usage) for custom tools and manual approval.
 
 ## Draft commit messages

@@ -2,6 +2,16 @@
 
 20 December 2026
 
+## Follow-up after integration
+
+The follow-up in [commit 845bd131a](https://github.com/e3742526/Pet-Zoo-Code/commit/845bd131a80d222ba8f335e15a1601c6dec925c6) repaired the CLI storage, startup, MiMo profile, and Requesty refresh cases found after the first integration. The CLI keeps unreadable or invalid storage files for recovery and reports a failed settings write before it starts a task. MiMo profile changes clear an omitted key and preserve the previous endpoint if the key change fails. Requesty keeps the last available model list and reports a failed manual refresh.
+
+The follow-up passed 1,434 selected source tests and 46 distribution tests. VS Code 1.151.1 activated the rebuilt extension and completed the sidebar launch in a temporary profile. The rebuilt VSIX was then installed in the regular VS Code profile and its 1,728 files were checked against the package. Reload an open VS Code window to activate the update.
+
+The follow-up package is `bin/dory-code-3.98.2-845bd131a.vsix`. Its SHA-256 is `38d134abaf7555899a4e25d7e0bc21441444a63eea309b3e40e861d1b918cbc6`. It is a local package. The earlier package listed below records the first integration build.
+
+The file-store tests cover sequential edits by separate instances. Simultaneous writes remain unverified. Profile changes span separate stores and can remain partial after a later write fails. Ubuntu, Windows, real provider accounts, and the full workspace test suite were not tested in this follow-up.
+
 ## Decision
 
 Keep Dory Code independent. Keep the GitHub fork link for comparisons and attribution. Select fixes by behavior. A full merge would remove the CLI and bring back services that Dory removed.

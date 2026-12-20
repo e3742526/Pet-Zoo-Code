@@ -146,6 +146,8 @@ The CLI stores extension settings and credentials in `~/.vscode-mock/global-stor
 
 If a storage file is unreadable or contains invalid JSON, the CLI stops and keeps the file. Back up the file before you repair it or restore a known good copy. Use regular files for settings and credentials. If `global-storage` is a link, its target must already be private.
 
+The CLI waits for its settings to save before it starts a task. If the save fails, check the storage files and their permissions, then retry. Back up the files before you change them. Sequential edits from separate CLI instances preserve completed changes to other keys. Simultaneous writes have not been verified.
+
 ### Legacy Roo Auth Token Cleanup
 
 Normal CLI usage is login-free. Use `--provider` with your own API key, or set the provider environment variable directly.

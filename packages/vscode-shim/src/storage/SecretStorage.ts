@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto"
-import * as fs from "fs"
 import * as path from "path"
+import { readStorageFile, writeStorageFile } from "./storageFile.js"
 import { EventEmitter } from "../classes/EventEmitter.js"
 import type { SecretStorage, SecretStorageChangeEvent } from "../types.js"
 
@@ -19,7 +18,7 @@ import type { SecretStorage, SecretStorageChangeEvent } from "../types.js"
  *
  * @example
  * ```typescript
- * const storage = new FileSecretStorage('/path/to/secrets.json')
+ * const storage = new FileSecretStorage('/path/to/storage')
  *
  * // Store a secret
  * await storage.store('apiKey', 'sk-...')
@@ -34,9 +33,9 @@ import type { SecretStorage, SecretStorageChangeEvent } from "../types.js"
  * ```
  */
 export class FileSecretStorage implements SecretStorage {
-	private secrets: Record<string, string> = {}
+	private secrets: Record<string, string>
 	private _onDidChange = new EventEmitter<SecretStorageChangeEvent>()
-	private filePath: string
+	private readonly filePath: string
 
 	/**
 	 * Create a new FileSecretStorage
@@ -45,49 +44,17 @@ export class FileSecretStorage implements SecretStorage {
 	 */
 	constructor(storagePath: string) {
 		this.filePath = path.join(storagePath, "secrets.json")
-		this.loadFromFile()
+		this.secrets = this.readSecrets()
 	}
 
-	/**
-	 * Load secrets from the JSON file
-	 */
-	private loadFromFile(): void {
-		try {
-			if (fs.existsSync(this.filePath)) {
-				const content = fs.readFileSync(this.filePath, "utf-8")
-				this.secrets = JSON.parse(content)
-			}
-		} catch (error) {
-			console.warn(`Failed to load secrets from ${this.filePath}:`, error)
-			this.secrets = {}
-		}
+	private readSecrets(): Record<string, string> {
+		const values = readStorageFile(this.filePath)
+		if (!isSecretMap(values)) throw new Error(`Expected string values in ${this.filePath}`)
+		return values
 	}
 
-	/**
-	 * Save secrets to the JSON file with restrictive permissions
-	 */
 	private saveToFile(secrets: Record<string, string>): void {
-		const dir = path.dirname(this.filePath)
-		fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-
-		// A new inode keeps the prior file's permissions and open handles from applying to the new contents.
-		const tempPath = path.join(dir, `.secrets-${randomUUID()}.tmp`)
-		const fd = fs.openSync(tempPath, "wx", 0o600)
-		try {
-			try {
-				if (process.platform !== "win32") {
-					// Set the exact owner permissions before writing, even under a stricter umask.
-					fs.fchmodSync(fd, 0o600)
-				}
-				fs.writeFileSync(fd, JSON.stringify(secrets, null, 2))
-			} finally {
-				fs.closeSync(fd)
-			}
-			fs.renameSync(tempPath, this.filePath)
-		} catch (error) {
-			fs.rmSync(tempPath, { force: true })
-			throw error
-		}
+		writeStorageFile(this.filePath, secrets)
 		this.secrets = secrets
 	}
 
@@ -98,7 +65,7 @@ export class FileSecretStorage implements SecretStorage {
 	 * @returns The secret value or undefined if not found
 	 */
 	async get(key: string): Promise<string | undefined> {
-		return this.secrets[key]
+		return Object.hasOwn(this.secrets, key) ? this.secrets[key] : undefined
 	}
 
 	/**
@@ -108,7 +75,9 @@ export class FileSecretStorage implements SecretStorage {
 	 * @param value - The secret value
 	 */
 	async store(key: string, value: string): Promise<void> {
-		this.saveToFile({ ...this.secrets, [key]: value })
+		if (typeof value !== "string") throw new TypeError("Expected a string secret")
+		// A different CLI instance may have saved other keys since this one opened.
+		this.saveToFile({ ...this.readSecrets(), [key]: value })
 		this._onDidChange.fire({ key })
 	}
 
@@ -118,7 +87,7 @@ export class FileSecretStorage implements SecretStorage {
 	 * @param key - The secret key to delete
 	 */
 	async delete(key: string): Promise<void> {
-		const secrets = { ...this.secrets }
+		const secrets = this.readSecrets()
 		delete secrets[key]
 		this.saveToFile(secrets)
 		this._onDidChange.fire({ key })
@@ -135,6 +104,11 @@ export class FileSecretStorage implements SecretStorage {
 	 * Clear all secrets (useful for testing)
 	 */
 	clearAll(): void {
+		this.readSecrets()
 		this.saveToFile({})
 	}
+}
+
+function isSecretMap(values: Record<string, unknown>): values is Record<string, string> {
+	return Object.values(values).every((value) => typeof value === "string")
 }

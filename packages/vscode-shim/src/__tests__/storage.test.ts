@@ -48,6 +48,47 @@ describe("FileMemento", () => {
 		expect(memento2.get("persisted")).toBe("value")
 	})
 
+	it("keeps completed edits from other instances when removing a legacy setting", async () => {
+		const first = new FileMemento(mementoPath)
+		await first.update("legacy", "old")
+		const second = new FileMemento(mementoPath)
+		await first.update("profiles", [{ id: "saved", selected: false }])
+		await second.update("legacy", undefined)
+		await first.update("mode", "ask")
+
+		const reopened = new FileMemento(mementoPath)
+		expect(reopened.get("profiles")).toEqual([{ id: "saved", selected: false }])
+		expect(reopened.get("mode")).toBe("ask")
+		expect(reopened.get("legacy")).toBeUndefined()
+	})
+
+	it("reports a failed cleanup and preserves the previous state until retry", async () => {
+		const memento = new FileMemento(mementoPath)
+		await memento.update("legacy", "old")
+		const write = vi.mocked(fs.writeFileSync).mockImplementationOnce(() => {
+			throw new Error("Disk full")
+		})
+		try {
+			await expect(memento.update("legacy", undefined)).rejects.toThrow("Disk full")
+		} finally {
+			write.mockRestore()
+		}
+		expect(memento.get("legacy")).toBe("old")
+		expect(new FileMemento(mementoPath).get("legacy")).toBe("old")
+		expect(fs.readdirSync(tempDir)).toEqual(["state.json"])
+		await memento.update("legacy", undefined)
+		expect(new FileMemento(mementoPath).get("legacy")).toBeUndefined()
+	})
+
+	it("does not overwrite an invalid state file on update or clear", async () => {
+		const memento = new FileMemento(mementoPath)
+		fs.writeFileSync(mementoPath, "[")
+		expect(() => new FileMemento(mementoPath)).toThrow()
+		await expect(memento.update("key", 1)).rejects.toThrow()
+		expect(() => memento.clear()).toThrow()
+		expect(fs.readFileSync(mementoPath, "utf8")).toBe("[")
+	})
+
 	it("should delete values when updated with undefined", async () => {
 		const memento = new FileMemento(mementoPath)
 
@@ -114,6 +155,35 @@ describe("FileSecretStorage", () => {
 		expect(result).toBeUndefined()
 	})
 
+	it.each(["constructor", "__proto__"])("treats %s like any other stored key", async (key) => {
+		const storage = new FileSecretStorage(tempDir)
+		expect(await storage.get(key)).toBeUndefined()
+		await storage.store(key, "saved")
+		expect(await new FileSecretStorage(tempDir).get(key)).toBe("saved")
+		await storage.delete(key)
+		expect(await storage.get(key)).toBeUndefined()
+	})
+
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"respects a read-only file in a writable directory",
+		async () => {
+			const file = path.join(tempDir, "secrets.json")
+			fs.writeFileSync(file, '{"token":"keep"}', { mode: 0o400 })
+			const storage = new FileSecretStorage(tempDir)
+			await expect(storage.delete("token")).rejects.toThrow()
+			expect(await new FileSecretStorage(tempDir).get("token")).toBe("keep")
+		},
+	)
+
+	it.skipIf(process.platform === "win32")("does not read or replace a linked file", () => {
+		const target = path.join(tempDir, "other.json")
+		const file = path.join(tempDir, "secrets.json")
+		fs.writeFileSync(target, "{}")
+		fs.symlinkSync(target, file)
+		expect(() => new FileSecretStorage(tempDir)).toThrow(/regular file/)
+		expect(fs.readlinkSync(file)).toBe(target)
+	})
+
 	it("should delete secrets", async () => {
 		const storage = new FileSecretStorage(tempDir)
 
@@ -132,6 +202,75 @@ describe("FileSecretStorage", () => {
 		const value = await storage2.get("token")
 
 		expect(value).toBe("persistent-value")
+	})
+
+	it.each(['{"token":"fixture",', "null", "[]", '{"token":42}'])(
+		"preserves invalid secrets on open and on later writes (%s)",
+		async (invalid) => {
+			const file = path.join(tempDir, "secrets.json")
+			const storage = new FileSecretStorage(tempDir)
+			const listener = vi.fn()
+			storage.onDidChange(listener)
+			fs.writeFileSync(file, invalid)
+
+			expect(() => new FileSecretStorage(tempDir)).toThrow(/secrets.json/)
+			await expect(storage.store("token", "new")).rejects.toThrow()
+			await expect(storage.delete("token")).rejects.toThrow()
+			expect(() => storage.clearAll()).toThrow()
+			expect(fs.readFileSync(file, "utf8")).toBe(invalid)
+			expect(listener).not.toHaveBeenCalled()
+		},
+	)
+
+	it("keeps the original file when a read fails and can retry after recovery", async () => {
+		const storage = new FileSecretStorage(tempDir)
+		await storage.store("other", "original")
+		const read = vi.mocked(fs.readFileSync).mockImplementationOnce(() => {
+			throw new Error("Cannot read file")
+		})
+		try {
+			await expect(storage.store("new", "added")).rejects.toThrow()
+		} finally {
+			read.mockRestore()
+		}
+		expect(await storage.get("new")).toBeUndefined()
+		expect(await new FileSecretStorage(tempDir).get("other")).toBe("original")
+		await storage.store("new", "added")
+		expect(await new FileSecretStorage(tempDir).get("new")).toBe("added")
+	})
+
+	it("preserves completed writes and deletions from other instances", async () => {
+		const first = new FileSecretStorage(tempDir)
+		await first.store("token", "original")
+		const second = new FileSecretStorage(tempDir)
+		await first.store("token", "updated")
+		await second.store("other", "preserve")
+		expect(await new FileSecretStorage(tempDir).get("token")).toBe("updated")
+		await second.delete("token")
+		await first.store("third", "added")
+		const reopened = new FileSecretStorage(tempDir)
+		expect(await reopened.get("token")).toBeUndefined()
+		expect(await reopened.get("other")).toBe("preserve")
+		expect(await reopened.get("third")).toBe("added")
+	})
+
+	it("rejects a failed replacement without publishing the attempted deletion", async () => {
+		const storage = new FileSecretStorage(tempDir)
+		await storage.store("token", "original")
+		const listener = vi.fn()
+		storage.onDidChange(listener)
+		const rename = vi.mocked(fs.renameSync).mockImplementationOnce(() => {
+			throw new Error("Cannot rename")
+		})
+		try {
+			await expect(storage.delete("token")).rejects.toThrow("Cannot rename")
+		} finally {
+			rename.mockRestore()
+		}
+		expect(listener).not.toHaveBeenCalled()
+		expect(fs.readdirSync(tempDir)).toEqual(["secrets.json"])
+		expect(await storage.get("token")).toBe("original")
+		expect(await new FileSecretStorage(tempDir).get("token")).toBe("original")
 	})
 
 	it("should fire onDidChange event when secret changes", async () => {

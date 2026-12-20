@@ -12,6 +12,7 @@ import {
 	type SecretState,
 	type GlobalState,
 	type RooCodeSettings,
+	providerIdentifiers,
 	providerSettingsSchema,
 	globalSettingsSchema,
 	isSecretStateKey,
@@ -119,6 +120,15 @@ export class ContextProxy {
 		this._isInitialized = true
 	}
 
+	// A Memento can forget a key in memory even when its persistent update rejects.
+	private mimoCleanupPending = false
+
+	private async clearLegacyMimoKey(): Promise<void> {
+		this.mimoCleanupPending = true
+		await this.originalContext.globalState.update("mimoApiKey", undefined)
+		this.mimoCleanupPending = false
+	}
+
 	/** Older versions wrote the MiMo key to global state. Keep it until secret storage succeeds. */
 	private async migrateLegacyMimoKey(): Promise<void> {
 		const key = "mimoApiKey"
@@ -135,7 +145,7 @@ export class ContextProxy {
 			} else {
 				this.secretCache[key] = current
 			}
-			await this.originalContext.globalState.update(key, undefined)
+			await this.clearLegacyMimoKey()
 		} catch {
 			// A secret provider's error can include sensitive data.
 			console.error("[ContextProxy] Could not move the MiMo key to secret storage.")
@@ -450,7 +460,8 @@ export class ContextProxy {
 		// Update cache.
 		const owner = {}
 		this.secretWriteOwner.set(key, owner)
-		this.secretWriteCount.set(key, (this.secretWriteCount.get(key) ?? 0) + 1)
+		const write = (this.secretWriteCount.get(key) ?? 0) + 1
+		this.secretWriteCount.set(key, write)
 		this.secretCache[key] = value
 
 		// Write directly to context. If the write rejects, the cache is read back from the secret storage while this
@@ -461,10 +472,18 @@ export class ContextProxy {
 		const release = () => {
 			if (this.secretWriteOwner.get(key) === owner) this.secretWriteOwner.delete(key)
 		}
-		const stored = (async () =>
-			value === undefined
-				? this.originalContext.secrets.delete(key)
-				: this.originalContext.secrets.store(key, value))()
+		const stored = (async () => {
+			if (value !== undefined) return this.originalContext.secrets.store(key, value)
+			if (
+				key === "mimoApiKey" &&
+				(this.mimoCleanupPending || this.originalContext.globalState.get(key) !== undefined)
+			) {
+				// If migration cleanup failed, the next launch could import the deleted key again.
+				await this.clearLegacyMimoKey()
+				if (this.secretWriteCount.get(key) !== write) return
+			}
+			return this.originalContext.secrets.delete(key)
+		})()
 		return stored.then(release, async (error: unknown) => {
 			try {
 				if (this.secretWriteOwner.get(key) === owner) {
@@ -620,6 +639,21 @@ export class ContextProxy {
 	}
 
 	public async setProviderSettings(values: ProviderSettings) {
+		// A complete MiMo profile replaces the key even if it omits it. A rejected key change
+		// must not move the previous key to the new endpoint or erase a failed migration's source.
+		if (values.apiProvider === providerIdentifiers.mimo) {
+			const { mimoApiKey, ...settings } = values
+			if (
+				mimoApiKey === undefined &&
+				this.secretCache.mimoApiKey === undefined &&
+				this.originalContext.globalState.get("mimoApiKey")
+			) {
+				throw new Error("Cannot switch MiMo profiles until the previous key is stored safely.")
+			}
+			await this.setValues({ mimoApiKey })
+			values = settings
+		}
+
 		// Explicitly clear out any old API configuration values before that
 		// might not be present in the new configuration.
 		// If a value is not present in the new configuration, then it is assumed
@@ -726,13 +760,15 @@ export class ContextProxy {
 	 * @returns A promise that resolves when all reset operations are complete
 	 */
 	public async resetAllState() {
+		// Refuse the reset before removing any current key if a legacy copy could survive it.
+		await this.clearLegacyMimoKey()
+
 		// Clear in-memory caches
 		this.stateCache = {}
 		this.secretCache = {}
 
 		await Promise.all([
 			...GLOBAL_STATE_KEYS.map((key) => this.originalContext.globalState.update(key, undefined)),
-			this.originalContext.globalState.update("mimoApiKey", undefined),
 			...MANAGED_SECRET_KEYS.map((key) => this.originalContext.secrets.delete(key)),
 		])
 

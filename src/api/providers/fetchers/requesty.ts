@@ -69,12 +69,14 @@ export async function getRequestyModels(
 
 			models[rawModel.id] = modelInfo
 		}
-	} catch (error) {
+	} catch {
 		// Surface cancellation as a rejection: logging and returning here would
 		// present an aborted fetch to callers as a successful (partial) catalog.
 		throwIfAborted(opts?.signal)
 
-		console.error(`Error fetching Requesty models: ${JSON.stringify(error, Object.getOwnPropertyNames(error), 2)}`)
+		// Transport errors can include request credentials. Do not publish a partial catalog.
+		console.error("Error fetching Requesty models")
+		return {}
 	}
 
 	return models

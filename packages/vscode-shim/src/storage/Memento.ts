@@ -1,6 +1,4 @@
-import * as fs from "fs"
-import * as path from "path"
-import { ensureDirectoryExists } from "../utils/paths.js"
+import { readStorageFile, writeStorageFile } from "./storageFile.js"
 import type { Memento } from "../types.js"
 
 /**
@@ -24,46 +22,15 @@ import type { Memento } from "../types.js"
  * ```
  */
 export class FileMemento implements Memento {
-	private data: Record<string, unknown> = {}
-	private filePath: string
+	private data: Record<string, unknown>
 
-	/**
-	 * Create a new FileMemento
-	 *
-	 * @param filePath - Path to the JSON file for persistence
-	 */
-	constructor(filePath: string) {
-		this.filePath = filePath
-		this.loadFromFile()
+	constructor(private readonly filePath: string) {
+		this.data = readStorageFile(filePath)
 	}
 
-	/**
-	 * Load data from the JSON file
-	 */
-	private loadFromFile(): void {
-		try {
-			if (fs.existsSync(this.filePath)) {
-				const content = fs.readFileSync(this.filePath, "utf-8")
-				this.data = JSON.parse(content)
-			}
-		} catch (error) {
-			console.warn(`Failed to load state from ${this.filePath}:`, error)
-			this.data = {}
-		}
-	}
-
-	/**
-	 * Save data to the JSON file
-	 */
-	private saveToFile(): void {
-		try {
-			// Ensure directory exists
-			const dir = path.dirname(this.filePath)
-			ensureDirectoryExists(dir)
-			fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2))
-		} catch (error) {
-			console.warn(`Failed to save state to ${this.filePath}:`, error)
-		}
+	private saveToFile(data: Record<string, unknown>): void {
+		writeStorageFile(this.filePath, data)
+		this.data = data
 	}
 
 	/**
@@ -76,7 +43,7 @@ export class FileMemento implements Memento {
 	get<T>(key: string): T | undefined
 	get<T>(key: string, defaultValue: T): T
 	get<T>(key: string, defaultValue?: T): T | undefined {
-		const value = this.data[key]
+		const value = Object.hasOwn(this.data, key) ? this.data[key] : undefined
 		return value !== undefined && value !== null ? (value as T) : defaultValue
 	}
 
@@ -88,12 +55,13 @@ export class FileMemento implements Memento {
 	 * @returns A promise that resolves when the update is complete
 	 */
 	async update(key: string, value: unknown): Promise<void> {
+		const data = readStorageFile(this.filePath)
 		if (value === undefined) {
-			delete this.data[key]
+			delete data[key]
+			this.saveToFile(data)
 		} else {
-			this.data[key] = value
+			this.saveToFile({ ...data, [key]: value })
 		}
-		this.saveToFile()
 	}
 
 	/**
@@ -109,7 +77,7 @@ export class FileMemento implements Memento {
 	 * Clear all data from storage
 	 */
 	clear(): void {
-		this.data = {}
-		this.saveToFile()
+		readStorageFile(this.filePath)
+		this.saveToFile({})
 	}
 }

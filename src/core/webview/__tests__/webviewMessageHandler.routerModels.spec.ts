@@ -62,9 +62,11 @@ vi.mock("axios")
 // Mock modelCache getModels/flushModels used by the handler
 const getModelsMock = vi.fn()
 const flushModelsMock = vi.fn()
-vi.mock("../../../api/providers/fetchers/modelCache", () => ({
-	getModels: (...args: any[]) => getModelsMock(...args),
-	flushModels: (...args: any[]) => flushModelsMock(...args),
+vi.mock("../../../api/providers/fetchers/modelCache", async (importOriginal) => ({
+	refreshModelsWithStatus: (await importOriginal<typeof import("../../../api/providers/fetchers/modelCache")>())
+		.refreshModelsWithStatus,
+	getModels: (...args: unknown[]) => getModelsMock(...args),
+	flushModels: (...args: unknown[]) => flushModelsMock(...args),
 }))
 
 // Real handlers eagerly fetch models in their constructors, so use lightweight doubles.
@@ -152,7 +154,9 @@ describe("webviewMessageHandler - requestRouterModels provider filter", () => {
 		{ baseUrl: "https://username-only@custom.example/v1", valid: false },
 		{ baseUrl: "https://:password-only@custom.example/v1", valid: false },
 		{ baseUrl: "https://router.custom.example/v1", valid: true },
-	])("replies to a Requesty refresh with the real handler: $baseUrl", async ({ baseUrl, valid }) => {
+		{ baseUrl: "https://router.custom.example/v1", valid: true, failure: "warm" },
+		{ baseUrl: "https://router.custom.example/v1", valid: true, failure: "cold" },
+	])("refreshes Requesty models at $baseUrl ($failure)", async ({ baseUrl, valid, failure }) => {
 		const factory = vi.mocked(buildApiHandler)
 		const originalFactory = factory.getMockImplementation()
 		const originalGetModels = getModelsMock.getMockImplementation()
@@ -193,8 +197,13 @@ describe("webviewMessageHandler - requestRouterModels provider filter", () => {
 				requestyApiKey: "custom-key",
 			},
 		})
+		const refresh = () =>
+			webviewMessageHandler(mockProvider, {
+				type: RouterModelsMessageType.requestRouterModels,
+				values: { provider: providerIdentifiers.requesty, refresh: true },
+			})
 		try {
-			if (valid) {
+			if (valid && failure !== "cold") {
 				vi.mocked(axios.get).mockResolvedValueOnce({
 					data: {
 						data: [
@@ -210,10 +219,37 @@ describe("webviewMessageHandler - requestRouterModels provider filter", () => {
 				})
 				expect(await actualCache.getModels(options, requesty)).toHaveProperty("stale/model")
 			}
-			await webviewMessageHandler(mockProvider, {
-				type: RouterModelsMessageType.requestRouterModels,
-				values: { provider: providerIdentifiers.requesty, refresh: true },
-			})
+			if (failure) {
+				vi.mocked(axios.get).mockClear().mockRejectedValueOnce(new Error("private transport detail"))
+				await refresh()
+
+				expect(axios.get).toHaveBeenCalledTimes(1)
+				// A nonempty catalog clears the current alert. Publish a failed refresh after the retained rows.
+				expect(mockProvider.postMessageToWebview).toHaveBeenNthCalledWith(
+					1,
+					expect.objectContaining({
+						type: RouterModelsMessageType.routerModels,
+						routerModels: {
+							requesty:
+								failure === "warm"
+									? expect.objectContaining({ "stale/model": expect.any(Object) })
+									: {},
+						},
+					}),
+				)
+				expect(mockProvider.postMessageToWebview).toHaveBeenLastCalledWith(
+					expect.objectContaining({
+						type: RouterModelsMessageType.singleRouterModelFetchResponse,
+						success: false,
+						values: { provider: providerIdentifiers.requesty },
+					}),
+				)
+				expect(JSON.stringify(mockProvider.postMessageToWebview.mock.calls)).not.toContain(
+					"private transport detail",
+				)
+				mockProvider.postMessageToWebview.mockClear()
+			}
+			await refresh()
 			expect(mockProvider.postMessageToWebview).toHaveBeenCalledWith(
 				expect.objectContaining({
 					type: RouterModelsMessageType.routerModels,
@@ -223,6 +259,12 @@ describe("webviewMessageHandler - requestRouterModels provider filter", () => {
 				}),
 			)
 			if (valid) {
+				expect(mockProvider.postMessageToWebview).not.toHaveBeenCalledWith(
+					expect.objectContaining({
+						type: RouterModelsMessageType.singleRouterModelFetchResponse,
+						success: false,
+					}),
+				)
 				expect(axios.get).toHaveBeenCalledWith(
 					"https://router.custom.example/v1/models",
 					expect.objectContaining({ headers: { Authorization: "Bearer custom-key" } }),
@@ -241,6 +283,7 @@ describe("webviewMessageHandler - requestRouterModels provider filter", () => {
 			expect(logged).not.toContain(baseUrl)
 			expect(logged).not.toContain("username-only")
 			expect(logged).not.toContain("password-only")
+			expect(logged).not.toContain("private transport detail")
 		} finally {
 			await actualCache.flushModels(options, requesty, false)
 			log.mockRestore()

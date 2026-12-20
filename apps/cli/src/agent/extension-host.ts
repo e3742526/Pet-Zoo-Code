@@ -122,6 +122,8 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	private readonly requireApproval: boolean
 	private options: ExtensionHostOptions
 	private isReady = false
+	private startupError?: Error
+	private disposed = false
 	private messageListener: ((message: ExtensionMessage) => void) | null = null
 	private initialSettings: RooCodeSettings
 
@@ -434,7 +436,13 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		this.messageListener = (message: ExtensionMessage) => this.client.handleMessage(message)
 		this.on("extensionWebviewMessage", this.messageListener)
 
-		await pWaitFor(() => this.isReady, { interval: 100, timeout: 10_000 })
+		await pWaitFor(
+			() => {
+				if (this.startupError) throw this.startupError
+				return this.isReady
+			},
+			{ interval: 100, timeout: 10_000 },
+		)
 	}
 
 	public registerWebviewProvider(_viewId: string, _provider: WebviewViewProvider): void {}
@@ -442,18 +450,29 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	public unregisterWebviewProvider(_viewId: string): void {}
 
 	public markWebviewReady(): void {
-		this.isReady = true
-
-		// Apply CLI settings to the runtime config and context proxy BEFORE
-		// sending webviewDidLaunch. This prevents a race condition where the
-		// webviewDidLaunch handler's first-time init sync reads default state
-		// (apiProvider: "anthropic") instead of the CLI-provided settings.
+		if (this.disposed) return
 		setRuntimeConfigValues(EXTENSION_CONFIG_SECTION, this.initialSettings as Record<string, unknown>)
-		this.sendToExtension({ type: "updateSettings", updatedSettings: this.initialSettings })
-
-		// Now trigger extension initialization. The context proxy should already
-		// have CLI-provided values when the webviewDidLaunch handler runs.
-		this.sendToExtension({ type: "webviewDidLaunch" })
+		// EventEmitter does not await async listeners. Wait for the shim's settings write
+		// so a task cannot start with an earlier session's provider or approval policy.
+		const writes: Promise<unknown>[] = []
+		const message: WebviewMessage = { type: "updateSettings", updatedSettings: this.initialSettings }
+		this.emit("webviewMessage", message, (work: Promise<unknown>) => writes.push(work))
+		const launch = () => {
+			if (this.disposed || this.startupError) return
+			this.isReady = true
+			this.sendToExtension({ type: "webviewDidLaunch" })
+		}
+		if (!writes.length) {
+			// An activated extension must have registered its settings handler during view resolution.
+			if (this.vscode) this.startupError = new Error("The extension did not register a settings handler.")
+			else launch()
+			return
+		}
+		void Promise.all(writes).then(launch, () => {
+			this.startupError = new Error(
+				"Could not apply the CLI settings. Check the extension storage and try again.",
+			)
+		})
 	}
 
 	public isInInitialSetup(): boolean {
@@ -575,6 +594,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 	// ==========================================================================
 
 	async dispose(): Promise<void> {
+		this.disposed = true
 		// Clear managers.
 		this.outputManager.clear()
 		this.askDispatcher.clear()

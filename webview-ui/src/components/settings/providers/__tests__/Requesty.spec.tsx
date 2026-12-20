@@ -124,7 +124,10 @@ describe("Requesty", () => {
 		},
 	)
 
-	it("shows refresh errors and clears them after a successful refresh", () => {
+	it.each([
+		{ error: "Refresh failed", expected: "Refresh failed" },
+		{ error: undefined, expected: "settings:providers.refreshModels.error" },
+	])("shows $expected and clears it after a successful refresh", ({ error, expected }) => {
 		render(
 			<Requesty
 				apiConfiguration={{ apiProvider: providerIdentifiers.requesty }}
@@ -140,16 +143,16 @@ describe("Requesty", () => {
 					type: "singleRouterModelFetchResponse",
 					values: { provider: providerIdentifiers.requesty },
 					success: false,
-					error: "Refresh failed",
+					error,
 				},
 			}),
 		)
-		expect(screen.getByRole("alert")).toHaveTextContent("Refresh failed")
+		expect(screen.getByRole("alert")).toHaveTextContent(expected)
 		fireEvent(
 			window,
 			new MessageEvent("message", { data: { type: "routerModels", routerModels: { requesty: {} } } }),
 		)
-		expect(screen.getByRole("alert")).toHaveTextContent("Refresh failed")
+		expect(screen.getByRole("alert")).toHaveTextContent(expected)
 		fireEvent(
 			window,
 			new MessageEvent("message", {
@@ -161,7 +164,7 @@ describe("Requesty", () => {
 				},
 			}),
 		)
-		expect(screen.getByRole("alert")).toHaveTextContent("Refresh failed")
+		expect(screen.getByRole("alert")).toHaveTextContent(expected)
 		fireEvent(
 			window,
 			new MessageEvent("message", {

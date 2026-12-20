@@ -451,7 +451,17 @@ export const refreshModels = async (
 	options: GetModelsOptions,
 	handler: ApiHandler,
 	selectedModelId?: string,
-): Promise<ModelRecord> => {
+): Promise<ModelRecord> => (await refreshModelsWithStatus(options, handler, selectedModelId)).models
+
+export type ModelRefreshResult =
+	{ refreshed: true; models: ModelRecord } | { refreshed: false; models: ModelRecord; error?: unknown }
+
+/** A manual refresh needs to distinguish retained rows from a successful fetch. */
+export const refreshModelsWithStatus = async (
+	options: GetModelsOptions,
+	handler: ApiHandler,
+	selectedModelId?: string,
+): Promise<ModelRefreshResult> => {
 	const { provider } = options
 	const cacheKey = getCacheKey(options, handler)
 
@@ -485,7 +495,7 @@ export const refreshModels = async (
 				hasExistingCache: existingCount > 0,
 				existingCacheSize: existingCount,
 			})
-			return existingCache ? selectModels(existingCache, selectedModelId, true) : {}
+			return { refreshed: false, models: existingCache ? selectModels(existingCache, selectedModelId, true) : {} }
 		}
 
 		reportedEmptyModelResponse.delete(cacheKey)
@@ -498,17 +508,14 @@ export const refreshModels = async (
 			)
 		}
 
-		return selectModels(models, selectedModelId, false)
+		return { refreshed: true, models: selectModels(models, selectedModelId, false) }
 	} catch (error) {
 		// Log the error for debugging, then return existing cache if available (graceful degradation).
 		// For auth-scoped providers we MUST NOT return cached models from a prior
 		// session, since they could belong to a different user -- return empty instead.
 		console.error(`[refreshModels] Failed to refresh ${cacheKeyToFilename(cacheKey)} models:`, error)
-		if (shouldSkipCache) {
-			return {}
-		}
-		const cached = await readCachedModels(cacheKey)
-		return cached ? selectModels(cached, selectedModelId, true) : {}
+		const cached = shouldSkipCache ? undefined : await readCachedModels(cacheKey)
+		return { refreshed: false, models: cached ? selectModels(cached, selectedModelId, true) : {}, error }
 	}
 }
 

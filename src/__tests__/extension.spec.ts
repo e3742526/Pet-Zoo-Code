@@ -217,6 +217,18 @@ describe("extension.ts", () => {
 		} as unknown as vscode.ExtensionContext
 	})
 
+	test("reports failure to initialize allowed commands before starting the sidebar", async () => {
+		vi.resetModules()
+		const { activate } = await import("../extension")
+		const { ClineProvider } = await import("../core/webview/ClineProvider")
+		const failure = new Error("Cannot save allowed commands")
+		vi.mocked(mockContext.globalState.update).mockImplementation(async (key) => {
+			if (key === "allowedCommands") throw failure
+		})
+		await expect(activate(mockContext)).rejects.toBe(failure)
+		expect(ClineProvider).not.toHaveBeenCalled()
+	})
+
 	test("shares the extension-owned focus tracker with the sidebar and code actions and disposes its listeners", async () => {
 		vi.resetModules()
 		const { WebviewFocusTracker } = await import("../core/webview/WebviewFocusTracker")

@@ -13,6 +13,34 @@ import {
 // https://baseten.co/products/model-apis/
 
 export const basetenModels = {
+	// Prices: https://www.baseten.co/pricing/ (checked 2026-12-17).
+	"deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+		displayName: "DeepSeek V4.1 Flash 1214",
+		maxTokens: 262_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsMaxTokens: true,
+		inputPrice: 0.25,
+		outputPrice: 1,
+		cacheReadsPrice: 0.005,
+		description:
+			"DeepSeek V4.1 Flash 1214 is DeepSeek's updated Flash checkpoint with stronger agentic capabilities and parallel tool calls for long-horizon coding and computer-use agents, with text and image input.",
+	},
+	// Use the base model output limit until Baseten confirms a separate Fast limit.
+	"deepseek-ai/DeepSeek-V4.1-Flash-1214-Fast": {
+		displayName: "DeepSeek V4.1 Flash 1214 Fast",
+		maxTokens: 262_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		supportsMaxTokens: true,
+		inputPrice: 0.5,
+		outputPrice: 2,
+		cacheReadsPrice: 0.01,
+		description:
+			"DeepSeek V4.1 Flash 1214 Fast serves the 1214 checkpoint on a high-throughput Baseten endpoint for coding agents and computer-use agents where wall-clock time matters.",
+	},
 	"moonshotai/Kimi-K2-Thinking": {
 		maxTokens: 16_384,
 		contextWindow: 262_000,

@@ -461,6 +461,7 @@
 		"getRequestyApiKey": "Requesty API 키 받기",
 		"getRequestyBaseUrl": "기본 URL",
 		"requestyUseCustomBaseUrl": "사용자 정의 기본 URL 사용",
+		"requestyInvalidBaseUrl": "사용자 이름이나 비밀번호가 없는 유효한 HTTP 또는 HTTPS 기본 URL을 입력하세요.",
 		"anthropicApiKey": "Anthropic API 키",
 		"getAnthropicApiKey": "Anthropic API 키 받기",
 		"anthropicUseAuthToken": "X-Api-Key 대신 Authorization 헤더로 Anthropic API 키 전달",

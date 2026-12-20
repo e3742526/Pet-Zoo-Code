@@ -79,6 +79,7 @@ export interface ExtensionHostOptions {
 	debug: boolean
 	exitOnComplete: boolean
 	terminalShell?: string
+	enableCustomTools?: boolean
 	/**
 	 * When true, exit the process on API request errors instead of retrying.
 	 */
@@ -225,7 +226,7 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 			commandExecutionTimeout: 300,
 			enableCheckpoints: false,
 			experiments: {
-				customTools: true,
+				customTools: this.requireApproval && options.enableCustomTools === true,
 			},
 			...getProviderSettings(this.options.provider, this.options.apiKey, this.options.model),
 		}
@@ -522,15 +523,25 @@ export class ExtensionHost extends EventEmitter implements ExtensionHostInterfac
 		configuration?: RooCodeSettings,
 		images?: string[],
 	): Promise<void> {
+		// Task input cannot enable custom tools or weaken manual approval.
+		const taskConfiguration = configuration && { ...configuration }
+		if (taskConfiguration) {
+			if (this.requireApproval) taskConfiguration.autoApprovalEnabled = false
+			if (taskConfiguration.experiments) {
+				taskConfiguration.experiments = {
+					...taskConfiguration.experiments,
+					customTools:
+						this.initialSettings.experiments?.customTools === true &&
+						taskConfiguration.experiments.customTools === true,
+				}
+			}
+		}
+
 		this.sendToExtension({
 			type: "newTask",
 			text: prompt,
 			taskId,
-			// Task input must not weaken the operator's manual-approval policy.
-			taskConfiguration:
-				configuration && this.requireApproval
-					? { ...configuration, autoApprovalEnabled: false }
-					: configuration,
+			taskConfiguration,
 			...(images !== undefined ? { images } : {}),
 		})
 		return this.waitForTaskCompletion()

@@ -12,9 +12,11 @@ program
 	.version(VERSION)
 	.enablePositionalOptions()
 	.passThroughOptions()
+	.allowExcessArguments(false)
+	.showHelpAfterError("Put options before the prompt. Use quotes around a prompt with spaces.")
 
 program
-	.argument("[prompt]", "Your prompt")
+	.argument("[prompt]", "Your prompt after all options")
 	.option("--prompt-file <path>", "Read prompt from a file instead of command line argument")
 	.option("--create-with-session-id <session-id>", "Create a new task with a specific session ID (must be a UUID)")
 	.option("--session-id <session-id>", "Resume a specific task by session ID")
@@ -34,6 +36,7 @@ program
 	.option("-e, --extension <path>", "Path to the extension bundle directory")
 	.option("-d, --debug", "Enable debug output (includes detailed debug information)", false)
 	.option("-a, --require-approval", "Require manual approval for actions", false)
+	.option("--enable-custom-tools", "Load custom tools and require manual approval", false)
 	.option("-k, --api-key <key>", "API key for the LLM provider")
 	.option("--provider <provider>", "API provider (anthropic, openai-native, gemini, openrouter, etc.)")
 	// The model, mode, and reasoning-effort options have no Commander default: a default would always be set and

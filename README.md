@@ -54,7 +54,9 @@ Dory Code removes the upstream account, gateway, billing, and analytics services
 - **Safer command approval.** A command that has a double quote and also a `$(...)` or backtick substitution needs your approval. The command parser does not check substitutions inside double quotes. Automatic approval is not a sandbox. An allowed command can still write files, for example with `>` or `--output`.
 - **Commit messages.** Draft a commit message from the staged changes in Source Control. See [Draft commit messages](#draft-commit-messages).
 - **Privacy.** The fork collects no data and has no server. Prompts and files go only to the provider that you configure. See [PRIVACY.md](PRIVACY.md).
-- **Performance work.** [Optimization review](docs/optimization-review-2026-11-24.md) lists each finding and its status. The upstream survey is in [gem-hydro-parentrepo-survey-24NOV2026.md](gem-hydro-parentrepo-survey-24NOV2026.md).
+- **Performance work.** [Optimization review](docs/optimization-review-2026-11-24.md) lists each finding and its status. See also the [November upstream survey](gem-hydro-parentrepo-survey-24NOV2026.md).
+- **Upstream changes.** The [December 20 audit](docs/upstream-audit-2026-12-20.md) lists the Zoo Code fixes in this build and the changes that need more tests.
+- **Local settings.** Set the automatic import path and debug proxy in your VS Code user settings. Dory ignores workspace values for these settings. Inline terminals use an allowed shell or the platform default. See the [CLI options](apps/cli/README.md#usage) for custom tools and manual approval.
 
 ## Draft commit messages
 

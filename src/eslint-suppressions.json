@@ -9,11 +9,6 @@
 			"count": 7
 		}
 	},
-	"api/providers/__tests__/base-openai-compatible-provider-timeout.spec.ts": {
-		"@typescript-eslint/no-explicit-any": {
-			"count": 5
-		}
-	},
 	"api/providers/__tests__/base-openai-compatible-provider.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
 			"count": 1
@@ -96,7 +91,7 @@
 	},
 	"api/providers/__tests__/native-ollama.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 21
+			"count": 18
 		}
 	},
 	"api/providers/__tests__/openai-codex-native-tool-calls.spec.ts": {
@@ -191,7 +186,7 @@
 	},
 	"api/providers/base-openai-compatible-provider.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 6
+			"count": 4
 		}
 	},
 	"api/providers/base-provider.ts": {

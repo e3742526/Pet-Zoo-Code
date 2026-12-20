@@ -159,6 +159,19 @@ describe("ExtensionHost", () => {
 			expect(process.env.ROO_CLI_RUNTIME).toBe("1")
 		})
 
+		it.each([
+			{ nonInteractive: false, enableCustomTools: undefined, expected: false },
+			{ nonInteractive: false, enableCustomTools: true, expected: true },
+			{ nonInteractive: true, enableCustomTools: true, expected: false },
+			{ nonInteractive: true, enableCustomTools: false, expected: false },
+		])(
+			"requires opt-in and manual approval for custom tools %j",
+			({ nonInteractive, enableCustomTools, expected }) => {
+				const host = createTestHost({ nonInteractive, enableCustomTools })
+				expect(host["initialSettings"].experiments?.customTools).toBe(expected)
+			},
+		)
+
 		it("should set execaShellPath in initialSettings when terminalShell is provided", () => {
 			const host = createTestHost({ terminalShell: "/bin/bash" })
 			const emitSpy = vi.spyOn(host, "emit")
@@ -541,7 +554,12 @@ describe("ExtensionHost", () => {
 			const host = createTestHost({ nonInteractive })
 			host.markWebviewReady()
 			const emitSpy = vi.spyOn(host, "emit")
-			const configuration = { alwaysAllowExecute: true, allowedCommands: ["*"], mode: "code" }
+			const configuration = {
+				alwaysAllowExecute: true,
+				allowedCommands: ["*"],
+				mode: "code",
+				experiments: { customTools: true },
+			}
 			if (autoApprovalEnabled !== undefined) Object.assign(configuration, { autoApprovalEnabled })
 			const before = structuredClone(configuration)
 
@@ -563,8 +581,11 @@ describe("ExtensionHost", () => {
 				type: "newTask",
 				text: "test prompt",
 				taskId: "task-123",
-				taskConfiguration:
-					expected === undefined ? configuration : { ...configuration, autoApprovalEnabled: expected },
+				taskConfiguration: {
+					...configuration,
+					...(expected === undefined ? {} : { autoApprovalEnabled: expected }),
+					experiments: { customTools: false },
+				},
 			})
 			expect(configuration).toEqual(before)
 		})

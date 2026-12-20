@@ -11,6 +11,7 @@
 		"requesty_deep_link_detail": "Dit vervangt de actieve provider. Toekomstige verzoeken kunnen je gespreks- en werkruimte-inhoud verzenden naar:\n{{url}}\n\nGa alleen verder als je deze referenties hebt aangevraagd en deze bestemming vertrouwt."
 	},
 	"errors": {
+		"invalid_requesty_url": "De instelling voor de Requesty-basis-URL is ongeldig",
 		"invalid_data_uri": "Ongeldig data-URI-formaat",
 		"error_copying_image": "Fout bij kopiëren van afbeelding: {{errorMessage}}",
 		"error_saving_image": "Fout bij opslaan van afbeelding: {{errorMessage}}",

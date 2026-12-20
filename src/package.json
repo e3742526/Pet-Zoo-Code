@@ -407,6 +407,7 @@
 					"description": "%settings.enableCodeActions.description%"
 				},
 				"pet-zoo-code.autoImportSettingsPath": {
+					"scope": "machine",
 					"type": "string",
 					"default": "",
 					"description": "%settings.autoImportSettingsPath.description%"
@@ -454,18 +455,21 @@
 					"description": "%settings.debug.description%"
 				},
 				"pet-zoo-code.debugProxy.enabled": {
+					"scope": "machine",
 					"type": "boolean",
 					"default": false,
 					"description": "%settings.debugProxy.enabled.description%",
 					"markdownDescription": "%settings.debugProxy.enabled.description%"
 				},
 				"pet-zoo-code.debugProxy.serverUrl": {
+					"scope": "machine",
 					"type": "string",
 					"default": "http://127.0.0.1:8888",
 					"description": "%settings.debugProxy.serverUrl.description%",
 					"markdownDescription": "%settings.debugProxy.serverUrl.description%"
 				},
 				"pet-zoo-code.debugProxy.tlsInsecure": {
+					"scope": "machine",
 					"type": "boolean",
 					"default": false,
 					"description": "%settings.debugProxy.tlsInsecure.description%",
@@ -557,7 +561,7 @@
 		"http-proxy-agent": "^7.0.0",
 		"https-proxy-agent": "^7.0.0",
 		"gray-matter": "^4.0.3",
-		"i18next": "^25.0.0",
+		"i18next": "^26.0.0",
 		"ignore": "^7.0.3",
 		"isbinaryfile": "^5.0.7",
 		"json-stream-stringify": "^3.1.7",

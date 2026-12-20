@@ -25,7 +25,7 @@ export interface ApplyPatchFileChange {
 	path: string
 	/** New path if the file was moved/renamed */
 	movePath?: string
-	/** Original content (for delete/update) */
+	/** Original content for updates */
 	originalContent?: string
 	/** New content (for add/update) */
 	newContent?: string
@@ -160,14 +160,9 @@ export async function processHunk(
 				newContent: hunk.contents,
 			}
 
-		case "DeleteFile": {
-			const content = await readFile(hunk.path)
-			return {
-				type: "delete",
-				path: hunk.path,
-				originalContent: content,
-			}
-		}
+		case "DeleteFile":
+			// Removing an entry never needs the contents of its symlink target.
+			return { type: "delete", path: hunk.path }
 
 		case "UpdateFile": {
 			const originalContent = await readFile(hunk.path)

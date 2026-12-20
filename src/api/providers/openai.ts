@@ -23,10 +23,11 @@ import { TagMatcher } from "../../utils/tag-matcher"
 import { convertToOpenAiMessages } from "../transform/openai-format"
 import { sanitizeSurrogates } from "../transform/sanitize-surrogates"
 import { convertToR1Format } from "../transform/r1-format"
+import { isDatabricksEndpoint } from "./utils/databricks-endpoint"
 import { isOSeriesModelId } from "./utils/is-o-series-model"
 import { buildResponsesRequest } from "./utils/openai-compatible-responses"
 import { processResponsesApiStream, createUsageNormalizer } from "../transform/responses-api-stream"
-import { ApiStream, ApiStreamUsageChunk } from "../transform/stream"
+import { ApiStream, ApiStreamChunk, ApiStreamUsageChunk } from "../transform/stream"
 import { assertResponsesApiSuccess } from "../transform/responses-api-error"
 import {
 	readResponsesReasoningItem,
@@ -45,8 +46,7 @@ import {
 	bridgeExternalAbortSignal,
 	createAbortError,
 	isRequestAborted,
-	hasUsableTimeout,
-	toSdkTimeoutMs,
+	openAiRequestOverrides,
 } from "./utils/abort-signal"
 
 function isAzureV1BaseUrl(baseUrl?: string): boolean {
@@ -54,6 +54,16 @@ function isAzureV1BaseUrl(baseUrl?: string): boolean {
 		return /\/openai\/v1\/?$/.test(new URL(baseUrl ?? "").pathname)
 	} catch {
 		return false
+	}
+}
+
+// A question can block presentation until the user replies. Show its explanation first.
+function* nonStreamingChunks(message?: OpenAI.Chat.Completions.ChatCompletionMessage): Generator<ApiStreamChunk> {
+	if (message?.content) yield { type: "text", text: message.content }
+	for (const call of message?.tool_calls ?? []) {
+		if (call.type === "function") {
+			yield { type: "tool_call", id: call.id, name: call.function.name, arguments: call.function.arguments }
+		}
 	}
 }
 
@@ -75,11 +85,13 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 	protected options: ApiHandlerOptions
 	protected client: OpenAI
 	private readonly providerName = "OpenAI"
+	private readonly isDatabricks: boolean
 	private readonly extraBody: Record<string, unknown>
 	private responsesReasoning: OpenAI.Responses.ResponseReasoningItem[] = []
 
 	constructor(options: ApiHandlerOptions) {
 		super()
+		this.isDatabricks = isDatabricksEndpoint(options.openAiBaseUrl)
 		this.options = {
 			...options,
 			includeMaxTokens: options.includeMaxTokens ?? DEFAULT_OPEN_AI_INCLUDE_MAX_TOKENS,
@@ -247,7 +259,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 				...(reasoning && reasoning),
 				tools: this.convertToolsForOpenAI(metadata?.tools, strictToolSchemas),
 				tool_choice: metadata?.tool_choice,
-				parallel_tool_calls: metadata?.parallelToolCalls ?? true,
+				...(this.isDatabricks ? {} : { parallel_tool_calls: metadata?.parallelToolCalls ?? true }),
 			}
 
 			// Add max_tokens if needed
@@ -257,7 +269,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			let stream
 			try {
 				stream = await this.client.chat.completions.create(requestOptions, {
-					signal: metadata?.abortSignal,
+					...openAiRequestOverrides(metadata),
 					...(isAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {}),
 				})
 			} catch (error) {
@@ -315,7 +327,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 				// Tools are always present (minimum ALWAYS_AVAILABLE_TOOLS)
 				tools: this.convertToolsForOpenAI(metadata?.tools, strictToolSchemas),
 				tool_choice: metadata?.tool_choice,
-				parallel_tool_calls: metadata?.parallelToolCalls ?? true,
+				...(this.isDatabricks ? {} : { parallel_tool_calls: metadata?.parallelToolCalls ?? true }),
 			}
 
 			// Add max_tokens if needed
@@ -325,33 +337,14 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			let response
 			try {
 				response = await this.client.chat.completions.create(requestOptions, {
-					signal: metadata?.abortSignal,
+					...openAiRequestOverrides(metadata),
 					...(this._isAzureAiInference(modelUrl) ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {}),
 				})
 			} catch (error) {
 				throw handleOpenAIError(error, this.providerName)
 			}
 
-			const message = response.choices?.[0]?.message
-
-			if (message?.tool_calls) {
-				for (const toolCall of message.tool_calls) {
-					if (toolCall.type === "function") {
-						yield {
-							type: "tool_call",
-							id: toolCall.id,
-							name: toolCall.function.name,
-							arguments: toolCall.function.arguments,
-						}
-					}
-				}
-			}
-
-			yield {
-				type: "text",
-				text: message?.content || "",
-			}
-
+			yield* nonStreamingChunks(response.choices?.[0]?.message)
 			yield this.processUsageMetrics(response.usage, modelInfo)
 		}
 	}
@@ -394,7 +387,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		)
 
 		try {
-			const requestOptions = abortSignal ? { signal: abortSignal } : undefined
+			const requestOptions = openAiRequestOverrides(metadata, abortSignal)
 			if (body.stream) {
 				const stream = await this.client.responses.create({ ...body, stream: true }, requestOptions)
 				let completed = false
@@ -519,10 +512,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 				})
 				const response = await this.client.responses.create(
 					{ ...body, stream: false },
-					{
-						...(options?.abortSignal ? { signal: options.abortSignal } : {}),
-						...(hasUsableTimeout(options?.timeoutMs) ? { timeout: toSdkTimeoutMs(options.timeoutMs) } : {}),
-					},
+					openAiRequestOverrides(options) ?? {},
 				)
 				assertResponsesApiSuccess(response)
 				return response.output
@@ -551,10 +541,10 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 
 			let response
 			try {
-				response = await this.client.chat.completions.create(
-					requestOptions,
-					isAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {},
-				)
+				response = await this.client.chat.completions.create(requestOptions, {
+					...openAiRequestOverrides(options),
+					...(isAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {}),
+				})
 			} catch (error) {
 				throw handleOpenAIError(error, this.providerName)
 			}
@@ -609,7 +599,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 				// Tools are always present (minimum ALWAYS_AVAILABLE_TOOLS)
 				tools: this.convertToolsForOpenAI(metadata?.tools, strictToolSchemas),
 				tool_choice: metadata?.tool_choice,
-				parallel_tool_calls: metadata?.parallelToolCalls ?? true,
+				...(this.isDatabricks ? {} : { parallel_tool_calls: metadata?.parallelToolCalls ?? true }),
 			}
 
 			// O3 family models do not support the deprecated max_tokens parameter
@@ -621,7 +611,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			let stream
 			try {
 				stream = await this.client.chat.completions.create(requestOptions, {
-					signal: metadata?.abortSignal,
+					...openAiRequestOverrides(metadata),
 					...(methodIsAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {}),
 				})
 			} catch (error) {
@@ -644,7 +634,7 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 				// Tools are always present (minimum ALWAYS_AVAILABLE_TOOLS)
 				tools: this.convertToolsForOpenAI(metadata?.tools, strictToolSchemas),
 				tool_choice: metadata?.tool_choice,
-				parallel_tool_calls: metadata?.parallelToolCalls ?? true,
+				...(this.isDatabricks ? {} : { parallel_tool_calls: metadata?.parallelToolCalls ?? true }),
 			}
 
 			// O3 family models do not support the deprecated max_tokens parameter
@@ -656,31 +646,14 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 			let response
 			try {
 				response = await this.client.chat.completions.create(requestOptions, {
-					signal: metadata?.abortSignal,
+					...openAiRequestOverrides(metadata),
 					...(methodIsAzureAiInference ? { path: OPENAI_AZURE_AI_INFERENCE_PATH } : {}),
 				})
 			} catch (error) {
 				throw handleOpenAIError(error, this.providerName)
 			}
 
-			const message = response.choices?.[0]?.message
-			if (message?.tool_calls) {
-				for (const toolCall of message.tool_calls) {
-					if (toolCall.type === "function") {
-						yield {
-							type: "tool_call",
-							id: toolCall.id,
-							name: toolCall.function.name,
-							arguments: toolCall.function.arguments,
-						}
-					}
-				}
-			}
-
-			yield {
-				type: "text",
-				text: message?.content || "",
-			}
+			yield* nonStreamingChunks(response.choices?.[0]?.message)
 			yield this.processUsageMetrics(response.usage)
 		}
 	}

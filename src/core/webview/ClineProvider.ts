@@ -1356,8 +1356,6 @@ export class ClineProvider
 			return
 		}
 
-		webviewView.webview.html = html
-
 		// Initialize out-of-scope variables that need to receive persistent
 		// global state values.
 		// NOTE: this intentionally stays a full getState() hydration (not a
@@ -1395,14 +1393,15 @@ export class ClineProvider
 		)
 
 		// State hydration can also finish after the view was disposed or replaced.
-		// A stale resolve must not install listeners on a view the provider no longer owns.
+		// A stale resolve cannot publish HTML or install listeners on a replacement view.
 		if (this.isStaleViewResolve(webviewView, epoch)) {
 			return
 		}
 
-		// Sets up an event listener to listen for messages passed from the webview view context
-		// and executes code based on the message that is received.
+		// The webview can send webviewDidLaunch as soon as it receives the HTML.
+		// Hydrate the settings first and listen before the webview can send messages.
 		this.setWebviewMessageListener(webviewView)
+		webviewView.webview.html = html
 		this.webviewDisposables.push(this.webviewFocusTracker.init(this, webviewView))
 
 		// Detect a dead webview renderer process (gray screen) via heartbeat timeout.

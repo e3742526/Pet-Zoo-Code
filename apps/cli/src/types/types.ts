@@ -39,6 +39,7 @@ export type FlagOptions = {
 	model?: string
 	mode?: string
 	terminalShell?: string
+	enableCustomTools?: boolean
 	reasoningEffort?: ReasoningEffortFlagOptions
 	consecutiveMistakeLimit?: number
 	ephemeral: boolean

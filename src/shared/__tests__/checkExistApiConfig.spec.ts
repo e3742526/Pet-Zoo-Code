@@ -1,10 +1,23 @@
 // npx vitest run src/shared/__tests__/checkExistApiConfig.spec.ts
 
-import { providerIdentifiers, retiredProviderIdentifiers, type ProviderSettings } from "@roo-code/types"
+import {
+	isSecretStateKey,
+	providerIdentifiers,
+	retiredProviderIdentifiers,
+	type ProviderSettings,
+} from "@roo-code/types"
 
 import { checkExistKey } from "../checkExistApiConfig"
 
 describe("checkExistKey", () => {
+	it.each([
+		{ key: "test-key", ready: true },
+		{ key: undefined, ready: false },
+	])("checks the MiMo key in secret storage (ready=$ready)", ({ key, ready }) => {
+		expect(isSecretStateKey("mimoApiKey")).toBe(true)
+		expect(checkExistKey({ apiProvider: providerIdentifiers.mimo, mimoApiKey: key })).toBe(ready)
+	})
+
 	it("should return false for undefined config", () => {
 		expect(checkExistKey(undefined)).toBe(false)
 	})

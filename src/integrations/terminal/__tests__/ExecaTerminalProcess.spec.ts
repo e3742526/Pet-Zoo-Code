@@ -127,13 +127,18 @@ describe("ExecaTerminalProcess", () => {
 			expect(calledOptions.env.LC_ALL).toBe("en_US.UTF-8")
 		})
 
-		it("should use execaShellPath when set", async () => {
-			BaseTerminal.setExecaShellPath("/bin/bash")
+		it("should use an allowlisted execaShellPath verbatim when set", async () => {
+			// A Windows-style allowlisted path: normalize-stable on every host,
+			// so the allowlist hits and the spawn passes the value through
+			// unchanged (#1743: unlisted paths must fall back instead).
+			// Restore the real getShell: the first test in this block spied it.
+			vi.spyOn(shellUtils, "getShell").mockRestore()
+			BaseTerminal.setExecaShellPath("C:\\Windows\\System32\\cmd.exe")
 			await terminalProcess.run("echo test")
 			const execaMock = vitest.mocked(execa)
 			expect(execaMock).toHaveBeenCalledWith(
 				expect.objectContaining({
-					shell: "/bin/bash",
+					shell: "C:\\Windows\\System32\\cmd.exe",
 				}),
 			)
 		})
@@ -282,6 +287,44 @@ describe("ExecaTerminalProcess", () => {
 			expect(getShellSpy).toHaveBeenCalledTimes(1)
 			expect(capturedShellOption().shell).not.toBe(true)
 			expect(capturedShellOption().shell).toBe("/opt/custom/fish")
+		})
+	})
+
+	describe("configured shell validation", () => {
+		const originalPlatform = process.platform
+		const originalIntegration = BaseTerminal.getShellIntegrationDisabled()
+
+		beforeEach(() => {
+			// Other tests stub this function. Exercise the real allowlist at the spawn boundary.
+			vi.spyOn(shellUtils, "getShell").mockRestore()
+			BaseTerminal.setShellIntegrationDisabled(true)
+		})
+
+		afterEach(() => {
+			Object.defineProperty(process, "platform", { value: originalPlatform })
+			BaseTerminal.setExecaShellPath(undefined)
+			BaseTerminal.setShellIntegrationDisabled(originalIntegration)
+		})
+
+		const cases: [NodeJS.Platform, string | undefined, string][] = [
+			["darwin", "/tmp/custom-shell", "/bin/zsh"],
+			["linux", "/tmp/custom-shell", "/bin/bash"],
+			["win32", "C:\\Tools\\myshell.exe", "C:\\Windows\\System32\\cmd.exe"],
+			["win32", undefined, "C:\\Windows\\System32\\cmd.exe"],
+		]
+		// Node loads the native path implementation before the simulated platform is set.
+		if (originalPlatform !== "win32") {
+			cases.push(
+				["darwin", "/opt/homebrew/bin/bash", "/opt/homebrew/bin/bash"],
+				["linux", "/bin/zsh", "/bin/zsh"],
+			)
+		}
+		it.each(cases)("validates %s shell %s before starting a process", async (platform, setting, expected) => {
+			Object.defineProperty(process, "platform", { value: platform })
+			process.env.COMSPEC = "C:\\Tools\\myshell.exe"
+			BaseTerminal.setExecaShellPath(setting)
+			await terminalProcess.run("echo test")
+			expect(execa).toHaveBeenCalledWith(expect.objectContaining({ shell: expected }))
 		})
 	})
 })

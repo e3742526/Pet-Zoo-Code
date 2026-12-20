@@ -80,6 +80,7 @@ export function useExtensionHost({
 	exitOnComplete,
 	consecutiveMistakeLimit,
 	terminalShell,
+	enableCustomTools,
 	exitOnError,
 	onExtensionMessage,
 	createExtensionHost,
@@ -121,6 +122,7 @@ export function useExtensionHost({
 					exitOnComplete,
 					consecutiveMistakeLimit,
 					terminalShell,
+					enableCustomTools,
 					exitOnError,
 					disableOutput: true,
 				})

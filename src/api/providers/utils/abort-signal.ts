@@ -134,6 +134,16 @@ export type OpenAiRequestOptions = {
 	signal?: AbortSignal
 }
 
+/** Preserve the SDK defaults when the caller supplies no cancellation or deadline. */
+export function openAiRequestOverrides(
+	options?: { abortSignal?: AbortSignal; timeoutMs?: number },
+	signal = options?.abortSignal,
+): (OpenAiRequestOptions & { timeout?: number }) | undefined {
+	const timeout = hasUsableTimeout(options?.timeoutMs) ? toSdkTimeoutMs(options.timeoutMs) : undefined
+	if (!signal && timeout === undefined) return undefined
+	return { ...(signal && { signal }), ...(timeout !== undefined && { timeout }) }
+}
+
 /**
  * Whether a failure indicates an aborted request: the caller's signal fired,
  * an `Error` carries a native abort error name (`AbortError`,

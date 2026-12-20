@@ -126,6 +126,28 @@ describe("run command option resolution", () => {
 		vi.restoreAllMocks()
 	})
 
+	it.each([true, false])("sets the host approval policy for custom tool opt-in %s", async (enableCustomTools) => {
+		runCommandMocks.loadSettings.mockResolvedValue({ requireApproval: false })
+		vi.spyOn(process, "exit").mockImplementation(() => undefined as never)
+		await run("test prompt", {
+			continue: false,
+			workspace: workspacePath,
+			print: true,
+			stdinPromptStream: false,
+			signalOnlyExit: false,
+			debug: false,
+			requireApproval: false,
+			enableCustomTools,
+			exitOnError: false,
+			provider: providerIdentifiers.museCode,
+			ephemeral: true,
+			oneshot: false,
+		})
+		expect(runCommandMocks.options).toEqual([
+			expect.objectContaining({ enableCustomTools, nonInteractive: !enableCustomTools }),
+		])
+	})
+
 	it("passes resolved settings and workspace values to the extension host", async () => {
 		runCommandMocks.loadSettings.mockResolvedValue({
 			model: "settings-model",

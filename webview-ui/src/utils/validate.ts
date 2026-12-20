@@ -196,6 +196,11 @@ function validateModelsAndKeysProvided(apiConfiguration: ProviderSettings, t: TF
 				return t("settings:validation.apiKey")
 			}
 			break
+		case providerIdentifiers.mimo:
+			if (!apiConfiguration.mimoApiKey) {
+				return t("settings:validation.apiKey")
+			}
+			break
 	}
 
 	return undefined

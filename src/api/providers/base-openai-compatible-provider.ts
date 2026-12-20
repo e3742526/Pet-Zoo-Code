@@ -14,6 +14,7 @@ import { BaseProvider } from "./base-provider"
 import { handleOpenAIError } from "./utils/error-handler"
 import { calculateApiCostOpenAI } from "../../shared/cost"
 import { extractReasoningFromDelta } from "./utils/extract-reasoning"
+import { openAiRequestOverrides } from "./utils/abort-signal"
 
 type BaseOpenAiCompatibleProviderOptions<ModelName extends string> = ApiHandlerOptions & {
 	providerName: string
@@ -100,11 +101,15 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 
 		// Add thinking parameter if reasoning is enabled and model supports it
 		if (this.options.enableReasoningEffort && info.supportsReasoningBinary) {
-			;(params as any).thinking = { type: "enabled" }
+			Object.assign(params, { thinking: { type: "enabled" } })
 		}
 
 		try {
-			return this.client.chat.completions.create(params, requestOptions)
+			const overrides = openAiRequestOverrides(metadata)
+			return this.client.chat.completions.create(
+				params,
+				overrides ? { ...requestOptions, ...overrides } : requestOptions,
+			)
 		} catch (error) {
 			throw handleOpenAIError(error, this.providerName)
 		}
@@ -212,7 +217,7 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 		}
 	}
 
-	async completePrompt(prompt: string, _options?: CompletePromptOptions): Promise<string> {
+	async completePrompt(prompt: string, options?: CompletePromptOptions): Promise<string> {
 		const { id: modelId, info: modelInfo } = this.getModel()
 
 		const params: OpenAI.Chat.Completions.ChatCompletionCreateParams = {
@@ -222,11 +227,14 @@ export abstract class BaseOpenAiCompatibleProvider<ModelName extends string>
 
 		// Add thinking parameter if reasoning is enabled and model supports it
 		if (this.options.enableReasoningEffort && modelInfo.supportsReasoningBinary) {
-			;(params as any).thinking = { type: "enabled" }
+			Object.assign(params, { thinking: { type: "enabled" } })
 		}
 
 		try {
-			const response = await this.client.chat.completions.create(params)
+			const overrides = openAiRequestOverrides(options)
+			const response = await (overrides
+				? this.client.chat.completions.create(params, overrides)
+				: this.client.chat.completions.create(params))
 
 			// Check for provider-specific error responses (e.g., MiniMax base_resp)
 			const responseAny = response as any

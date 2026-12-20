@@ -58,6 +58,15 @@ export const OpenAICompatible = ({
 		const headers = apiConfiguration.openAiHeaders || {}
 		return Object.entries(headers)
 	})
+	const savedContextWindow =
+		apiConfiguration.openAiCustomModelInfo?.contextWindow ?? openAiModelInfoSaneDefaults.contextWindow
+	// Hold the empty draft locally. Only a number can update the settings cache.
+	const [contextWindowText, setContextWindowText] = useState(savedContextWindow.toString())
+
+	useLayoutEffect(() => {
+		setContextWindowText((text) => (parseInt(text) === savedContextWindow ? text : savedContextWindow.toString()))
+	}, [savedContextWindow])
+
 	const extraBodyResult = parseOpenAiExtraBody(apiConfiguration.openAiExtraBody)
 	const extraBodyError = formatOpenAiExtraBodyValidationError(extraBodyResult, t)
 
@@ -373,11 +382,7 @@ export const OpenAICompatible = ({
 
 				<div>
 					<VSCodeTextField
-						value={
-							apiConfiguration.openAiCustomModelInfo?.contextWindow?.toString() ||
-							openAiModelInfoSaneDefaults.contextWindow?.toString() ||
-							""
-						}
+						value={contextWindowText}
 						type="text"
 						style={{
 							borderColor: (() => {
@@ -390,15 +395,21 @@ export const OpenAICompatible = ({
 								return value > 0 ? "var(--vscode-charts-green)" : "var(--vscode-errorForeground)"
 							})(),
 						}}
-						onInput={handleInputChange("openAiCustomModelInfo", (e) => {
+						onInput={(e) => {
 							const value = (e.target as HTMLInputElement).value
+							setContextWindowText(value)
 							const parsed = parseInt(value)
 
-							return {
-								...(apiConfiguration.openAiCustomModelInfo || openAiModelInfoSaneDefaults),
-								contextWindow: isNaN(parsed) ? openAiModelInfoSaneDefaults.contextWindow : parsed,
+							if (isNaN(parsed)) {
+								return
 							}
-						})}
+
+							setApiConfigurationField("openAiCustomModelInfo", {
+								...(apiConfiguration.openAiCustomModelInfo || openAiModelInfoSaneDefaults),
+								contextWindow: parsed,
+							})
+						}}
+						onBlur={() => setContextWindowText(savedContextWindow.toString())}
 						placeholder={t("settings:placeholders.numbers.contextWindow")}
 						className="w-full">
 						<label className="block font-medium mb-1">

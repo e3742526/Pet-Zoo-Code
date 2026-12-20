@@ -15,6 +15,7 @@ import { clearAllMocks } from "../../../test-utils/reset"
 
 // Mock OpenAI and capture constructor calls
 const mockOpenAIConstructor = vitest.fn()
+const mockCreate = vitest.fn()
 
 vitest.mock("openai", () => {
 	return {
@@ -24,7 +25,7 @@ vitest.mock("openai", () => {
 			return {
 				chat: {
 					completions: {
-						create: vitest.fn(),
+						create: mockCreate,
 					},
 				},
 			}
@@ -57,12 +58,47 @@ class TestOpenAiCompatibleProvider extends BaseOpenAiCompatibleProvider<"test-mo
 }
 
 describe("BaseOpenAiCompatibleProvider Timeout Configuration", () => {
+	it.each([undefined, Number.NaN])("keeps the SDK timeout untouched for %s", async (timeoutMs) => {
+		const provider = new TestOpenAiCompatibleProvider("test-key")
+		const signal = new AbortController().signal
+		await provider["createStream"]("system", [], { taskId: "task", timeoutMs, abortSignal: signal })
+
+		expect(mockCreate.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({ signal }))
+		expect(mockCreate.mock.calls.at(-1)?.[1]).not.toHaveProperty("timeout")
+		await provider["createStream"]("system", [], { taskId: "task", timeoutMs })
+		expect(mockCreate.mock.calls.at(-1)?.[1]).toBeUndefined()
+	})
+
+	it("passes the caller-owned deadline and cancellation signal through to the SDK", async () => {
+		const provider = new TestOpenAiCompatibleProvider("test-key")
+		const controller = new AbortController()
+		await provider["createStream"]("system", [], {
+			taskId: "task",
+			timeoutMs: 86_400_000,
+			abortSignal: controller.signal,
+		})
+		expect(mockCreate).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ timeout: 86_400_000, signal: controller.signal }),
+		)
+	})
+
+	it("forwards cancellation and a bounded timeout to a single completion", async () => {
+		const provider = new TestOpenAiCompatibleProvider("test-key")
+		const { signal } = new AbortController()
+		mockCreate.mockResolvedValueOnce({ choices: [{ message: { content: "done" } }] })
+		await expect(provider.completePrompt("hello", { abortSignal: signal, timeoutMs: 3_000_000_000 })).resolves.toBe(
+			"done",
+		)
+		expect(mockCreate).toHaveBeenCalledWith(expect.anything(), { signal, timeout: 2_147_483_647 })
+	})
+
 	beforeEach(() => {
 		clearAllMocks()
 	})
 
 	it("should call getApiRequestTimeout when creating the provider", () => {
-		;(getApiRequestTimeout as any).mockReturnValue(600000)
+		vi.mocked(getApiRequestTimeout).mockReturnValue(600000)
 
 		new TestOpenAiCompatibleProvider("test-api-key")
 
@@ -70,7 +106,7 @@ describe("BaseOpenAiCompatibleProvider Timeout Configuration", () => {
 	})
 
 	it("should pass the default timeout to the OpenAI client constructor", () => {
-		;(getApiRequestTimeout as any).mockReturnValue(600000) // 600 seconds in ms
+		vi.mocked(getApiRequestTimeout).mockReturnValue(600000) // 600 seconds in ms
 
 		new TestOpenAiCompatibleProvider("test-api-key")
 
@@ -84,7 +120,7 @@ describe("BaseOpenAiCompatibleProvider Timeout Configuration", () => {
 	})
 
 	it("should use custom timeout value from getApiRequestTimeout", () => {
-		;(getApiRequestTimeout as any).mockReturnValue(1800000) // 30 minutes in ms
+		vi.mocked(getApiRequestTimeout).mockReturnValue(1_800_000) // 30 minutes in ms
 
 		new TestOpenAiCompatibleProvider("test-api-key")
 
@@ -96,7 +132,7 @@ describe("BaseOpenAiCompatibleProvider Timeout Configuration", () => {
 	})
 
 	it("should handle zero timeout (no timeout)", () => {
-		;(getApiRequestTimeout as any).mockReturnValue(0)
+		vi.mocked(getApiRequestTimeout).mockReturnValue(0)
 
 		new TestOpenAiCompatibleProvider("test-api-key")
 
@@ -108,7 +144,7 @@ describe("BaseOpenAiCompatibleProvider Timeout Configuration", () => {
 	})
 
 	it("should pass DEFAULT_HEADERS to the OpenAI client constructor", () => {
-		;(getApiRequestTimeout as any).mockReturnValue(600000)
+		vi.mocked(getApiRequestTimeout).mockReturnValue(600000)
 
 		new TestOpenAiCompatibleProvider("test-api-key")
 

@@ -5,6 +5,7 @@ import { v7 as uuidv7 } from "uuid"
 import EventEmitter from "events"
 import { isDeepStrictEqual } from "node:util"
 
+import { InvalidRequestyUrlError } from "../../shared/utils/requesty"
 import { AskIgnoredError } from "./AskIgnoredError"
 import { RateLimitClock, createRateLimitClock } from "./RateLimitClock"
 
@@ -6305,7 +6306,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			}
 
 			// This handler owns first-chunk retries. The outer loop cleans up a partial stream before deciding on a retry.
-			if (autoApprovalEnabled) {
+			// Invalid provider settings require a user edit before another request can succeed.
+			if (autoApprovalEnabled && !(error instanceof InvalidRequestyUrlError)) {
 				// Apply shared exponential backoff and countdown UX
 				await this.backoffAndAnnounce(retryAttempt, error)
 

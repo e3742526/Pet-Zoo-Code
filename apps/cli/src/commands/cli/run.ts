@@ -170,7 +170,8 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 		settings.requireApproval,
 		settings.dangerouslySkipPermissions,
 	)
-	const effectiveRequireApproval = flagOptions.requireApproval || legacyRequireApprovalFromSettings || false
+	const effectiveRequireApproval =
+		flagOptions.enableCustomTools || flagOptions.requireApproval || legacyRequireApprovalFromSettings || false
 	const effectiveExitOnComplete = flagOptions.print || flagOptions.oneshot || settings.oneshot || false
 	const rawConsecutiveMistakeLimit =
 		flagOptions.consecutiveMistakeLimit ?? settings.consecutiveMistakeLimit ?? DEFAULT_FLAGS.consecutiveMistakeLimit
@@ -217,6 +218,7 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 		debug: flagOptions.debug,
 		exitOnComplete: effectiveExitOnComplete,
 		terminalShell,
+		enableCustomTools: flagOptions.enableCustomTools === true,
 	}
 
 	if (isOnboardingEnabled) {
@@ -336,7 +338,7 @@ export async function run(promptArg: string | undefined, flagOptions: FlagOption
 				)
 			} else {
 				console.error("[CLI] Error: prompt is required in non-interactive mode")
-				console.error("[CLI] Usage: roo <prompt> [options]")
+				console.error("[CLI] Usage: roo [options] <prompt>")
 				console.error("[CLI] Run without -p for interactive mode")
 			}
 

@@ -70,6 +70,9 @@ pnpm --filter @roo-code/cli build
 
 ## Usage
 
+Put all options before the prompt. Use quotes around a prompt with spaces.
+If you put an option after the prompt, the CLI stops before it starts a task.
+
 ### Interactive Mode (Default)
 
 By default, the CLI auto-approves actions and runs in interactive TUI mode:
@@ -77,7 +80,7 @@ By default, the CLI auto-approves actions and runs in interactive TUI mode:
 ```bash
 export OPENROUTER_API_KEY=sk-or-v1-...
 
-roo "What is this project?" -w ~/Documents/my-project
+roo -w ~/Documents/my-project "What is this project?"
 ```
 
 You can also run without a prompt and enter it interactively in TUI mode:
@@ -98,13 +101,20 @@ In interactive mode:
 If you want manual approval prompts, enable approval-required mode:
 
 ```bash
-roo "Refactor the utils.ts file" --require-approval -w ~/Documents/my-project
+roo --require-approval -w ~/Documents/my-project "Refactor the utils.ts file"
 ```
 
 In approval-required mode:
 
 - Tool, command, browser, and MCP actions prompt for yes/no approval
 - Followup questions wait for manual input (no auto-timeout)
+
+### Custom tools
+
+Custom tools are off by default. Use `--enable-custom-tools` only if you trust
+the project and the installed global tools. The CLI can run tool code when it
+loads the tools, before it asks for approval. This option also enables manual
+approval for actions.
 
 ### Print Mode (`--print`)
 
@@ -158,12 +168,13 @@ If you never used Roo Code Router, you can ignore this section entirely.
 | `--stdin-prompt-stream`                 | Read NDJSON control commands from stdin (requires `--print`)                            | `false`                     |
 | `-e, --extension <path>`                | Path to the extension bundle directory                                                  | Auto-detected               |
 | `-d, --debug`                           | Enable debug output (includes detailed debug information, prompts, paths, etc)          | `false`                     |
+| `--enable-custom-tools`                 | Load custom tools and require manual approval                                           | `false`                     |
 | `-a, --require-approval`                | Require manual approval before actions execute                                          | `false`                     |
 | `-k, --api-key <key>`                   | API key for the LLM provider                                                            | From env var                |
 | `--provider <provider>`                 | API provider (anthropic, openai-native, gemini, openrouter, vercel-ai-gateway)          | `openrouter`                |
 | `-m, --model <model>`                   | Model to use                                                                            | `anthropic/claude-opus-4.6` |
 | `--mode <mode>`                         | Mode to start in (code, architect, ask, debug, etc.)                                    | `code`                      |
-| `--terminal-shell <path>`               | Absolute shell path for inline terminal command execution                               | Auto-detected shell         |
+| `--terminal-shell <path>`               | Absolute path to an allowed shell. Other paths use the platform fallback.               | Auto-detected shell         |
 | `-r, --reasoning-effort <effort>`       | Reasoning effort level (unspecified, disabled, none, minimal, low, medium, high, xhigh) | `medium`                    |
 | `--consecutive-mistake-limit <n>`       | Consecutive error/repetition limit before guidance prompt (`0` disables the limit)      | `10`                        |
 | `--ephemeral`                           | Run without persisting state (uses temporary storage)                                   | `false`                     |

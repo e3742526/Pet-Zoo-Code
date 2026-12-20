@@ -461,6 +461,7 @@
 		"getRequestyApiKey": "获取 Requesty API 密钥",
 		"getRequestyBaseUrl": "基础 URL",
 		"requestyUseCustomBaseUrl": "使用自定义基础 URL",
+		"requestyInvalidBaseUrl": "请输入不含用户名或密码的有效 HTTP 或 HTTPS 基础 URL。",
 		"anthropicApiKey": "Anthropic API 密钥",
 		"getAnthropicApiKey": "获取 Anthropic API 密钥",
 		"anthropicUseAuthToken": "将 Anthropic API 密钥作为 Authorization 标头传递，而不是 X-Api-Key",

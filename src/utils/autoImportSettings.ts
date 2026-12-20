@@ -19,9 +19,11 @@ export async function autoImportSettings(
 ): Promise<void> {
 	try {
 		// Get the auto-import settings path from VSCode settings
-		const settingsPath = vscode.workspace.getConfiguration(Package.name).get<string>("autoImportSettingsPath")
+		const settingsPath = vscode.workspace
+			.getConfiguration(Package.name)
+			.inspect?.<string>("autoImportSettingsPath")?.globalValue
 
-		if (!settingsPath || settingsPath.trim() === "") {
+		if (typeof settingsPath !== "string" || settingsPath.trim() === "") {
 			outputChannel.appendLine("[AutoImport] No auto-import settings path specified, skipping auto-import")
 			return
 		}

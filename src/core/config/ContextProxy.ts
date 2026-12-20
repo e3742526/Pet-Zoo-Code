@@ -99,6 +99,7 @@ export class ContextProxy {
 		}
 
 		await this.refreshSecrets()
+		await this.migrateLegacyMimoKey()
 
 		// Migration: Check for old nested image generation settings and migrate them
 		await this.migrateImageGenerationSettings()
@@ -116,6 +117,29 @@ export class ContextProxy {
 		await this.migrateOldDefaultCondensingPrompt()
 
 		this._isInitialized = true
+	}
+
+	/** Older versions wrote the MiMo key to global state. Keep it until secret storage succeeds. */
+	private async migrateLegacyMimoKey(): Promise<void> {
+		const key = "mimoApiKey"
+		try {
+			const legacy = this.originalContext.globalState.get<unknown>(key)
+			if (typeof legacy !== "string" || !legacy || this.secretWriteCount.has(key)) return
+
+			// Enumeration may be stale and refreshSecrets can tolerate a failed read.
+			// Confirm absence before writing. A newer local write takes precedence.
+			const current = await this.originalContext.secrets.get(key)
+			if (this.secretWriteCount.has(key)) return
+			if (current === undefined) {
+				await this.storeSecret(key, legacy)
+			} else {
+				this.secretCache[key] = current
+			}
+			await this.originalContext.globalState.update(key, undefined)
+		} catch {
+			// A secret provider's error can include sensitive data.
+			console.error("[ContextProxy] Could not move the MiMo key to secret storage.")
+		}
 	}
 
 	/**
@@ -708,6 +732,7 @@ export class ContextProxy {
 
 		await Promise.all([
 			...GLOBAL_STATE_KEYS.map((key) => this.originalContext.globalState.update(key, undefined)),
+			this.originalContext.globalState.update("mimoApiKey", undefined),
 			...MANAGED_SECRET_KEYS.map((key) => this.originalContext.secrets.delete(key)),
 		])
 

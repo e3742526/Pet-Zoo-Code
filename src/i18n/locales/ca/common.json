@@ -15,6 +15,7 @@
 		"requesty_deep_link_detail": "Això substituirà el proveïdor actiu. Les sol·licituds següents poden enviar el contingut de la teva conversa i espai de treball a:\n{{url}}\n\nContinua només si has sol·licitat aquestes credencials i confies en aquest destí."
 	},
 	"errors": {
+		"invalid_requesty_url": "La configuració de l'URL base de Requesty no és vàlida",
 		"invalid_data_uri": "Format d'URI de dades no vàlid",
 		"error_copying_image": "Error copiant la imatge: {{errorMessage}}",
 		"error_saving_image": "Error desant la imatge: {{errorMessage}}",

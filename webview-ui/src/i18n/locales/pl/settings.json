@@ -464,6 +464,7 @@
 		"getRequestyApiKey": "Uzyskaj klucz API Requesty",
 		"getRequestyBaseUrl": "Bazowy URL",
 		"requestyUseCustomBaseUrl": "Użyj niestandardowego bazowego URL",
+		"requestyInvalidBaseUrl": "Wprowadź prawidłowy bazowy adres URL HTTP lub HTTPS bez nazwy użytkownika i hasła.",
 		"anthropicApiKey": "Klucz API Anthropic",
 		"getAnthropicApiKey": "Uzyskaj klucz API Anthropic",
 		"anthropicUseAuthToken": "Przekaż klucz API Anthropic jako nagłówek Authorization zamiast X-Api-Key",

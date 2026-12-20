@@ -90,6 +90,7 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 		ephemeral,
 		consecutiveMistakeLimit,
 		terminalShell,
+		enableCustomTools,
 		exitOnError,
 		version,
 	} = extensionHostOptions
@@ -194,6 +195,7 @@ function AppInner({ createExtensionHost, ...extensionHostOptions }: TUIAppProps)
 		exitOnComplete,
 		consecutiveMistakeLimit,
 		terminalShell,
+		enableCustomTools,
 		exitOnError,
 		onExtensionMessage: handleExtensionMessage,
 		createExtensionHost,

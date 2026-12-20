@@ -29,7 +29,13 @@ export type AnthropicReasoningParams = BetaThinkingConfigParam
  * full thinking tokens, not the summary).
  */
 export type AnthropicProviderReasoningParams =
-	AnthropicReasoningParams | { type: "adaptive"; display?: "summarized" | "omitted" } | { type: "between_tools" }
+	| AnthropicReasoningParams
+	| {
+			type: "adaptive"
+			display?: "summarized" | "omitted"
+			block_binding?: { prefix_mismatch_behavior?: "error" | "drop_block" }
+	  }
+	| { type: "between_tools" }
 
 export type OpenAiReasoningParams = { reasoning_effort: OpenAI.Chat.ChatCompletionCreateParams["reasoning_effort"] }
 
@@ -132,6 +138,16 @@ export const getAnthropicProviderReasoning = ({
 	reasoningBudget,
 	settings,
 }: GetModelReasoningOptions & { modelId?: string }): AnthropicProviderReasoningParams | undefined => {
+	// These models always use adaptive thinking. After truncation or a prompt
+	// edit, let the provider discard blocks that no longer match the prefix.
+	if (modelId === "claude-fable-5-2" || modelId === "claude-mythos-5-2") {
+		return {
+			type: "adaptive",
+			...(settings.enableReasoningEffort ? { display: "summarized" as const } : {}),
+			block_binding: { prefix_mismatch_behavior: "drop_block" },
+		}
+	}
+
 	if (model.supportsReasoningBinary && settings.enableReasoningEffort) {
 		return { type: "adaptive", display: "summarized" }
 	}

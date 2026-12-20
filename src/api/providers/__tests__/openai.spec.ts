@@ -211,6 +211,31 @@ describe("OpenAiHandler", () => {
 	})
 
 	describe("createMessage", () => {
+		it.each([
+			["gpt-4o", true],
+			["gpt-4o", false],
+			["o3-mini", true],
+			["o3-mini", false],
+		])("honors a caller-owned deadline for %s with streaming=%s", async (openAiModelId, openAiStreamingEnabled) => {
+			const handler = new OpenAiHandler({ ...mockOptions, openAiModelId, openAiStreamingEnabled })
+			const signal = new AbortController().signal
+			const messages: Anthropic.Messages.MessageParam[] = [{ role: "user", content: "Summarize this task." }]
+
+			await collectStream(
+				handler.createMessage("system", messages, {
+					taskId: "task",
+					timeoutMs: 86_400_000,
+					abortSignal: signal,
+				}),
+			)
+
+			expect(mockCreate).toHaveBeenCalledWith(
+				expect.objectContaining({ model: openAiModelId }),
+				expect.objectContaining({ timeout: 86_400_000, signal }),
+			)
+			expect(mockCreate.mock.calls.at(-1)?.[0]?.stream ?? false).toBe(openAiStreamingEnabled)
+		})
+
 		const systemPrompt = "You are a helpful assistant."
 		const messages: Anthropic.Messages.MessageParam[] = [
 			{
@@ -244,51 +269,59 @@ describe("OpenAiHandler", () => {
 			expect(usageChunk?.outputTokens).toBe(5)
 		})
 
-		it("should handle tool calls in non-streaming mode", async () => {
-			mockCreate.mockResolvedValueOnce({
-				choices: [
-					{
-						message: {
-							role: "assistant",
-							content: null,
-							tool_calls: [
-								{
-									id: "call_1",
-									type: "function",
-									function: {
-										name: "test_tool",
-										arguments: '{"arg":"value"}',
+		it.each([null, "", "Check this before you continue."])(
+			"orders standard non-streaming tool calls after content %j",
+			async (content) => {
+				mockCreate.mockResolvedValueOnce({
+					choices: [
+						{
+							message: {
+								role: "assistant",
+								content,
+								tool_calls: [
+									{
+										id: "call_1",
+										type: "function",
+										function: {
+											name: "test_tool",
+											arguments: '{"arg":"value"}',
+										},
 									},
-								},
-							],
+								],
+							},
+							finish_reason: "tool_calls",
 						},
-						finish_reason: "tool_calls",
+					],
+					usage: {
+						prompt_tokens: 10,
+						completion_tokens: 5,
+						total_tokens: 15,
 					},
-				],
-				usage: {
-					prompt_tokens: 10,
-					completion_tokens: 5,
-					total_tokens: 15,
-				},
-			})
+				})
 
-			const handler = new OpenAiHandler({
-				...mockOptions,
-				openAiStreamingEnabled: false,
-			})
+				const handler = new OpenAiHandler({
+					...mockOptions,
+					openAiStreamingEnabled: false,
+				})
 
-			const stream = handler.createMessage(systemPrompt, messages)
-			const chunks = await collectStream(stream)
+				const stream = handler.createMessage(systemPrompt, messages)
+				const chunks = await collectStream(stream)
 
-			const toolCallChunks = chunks.filter((chunk) => chunk.type === "tool_call")
-			expect(toolCallChunks).toHaveLength(1)
-			expect(toolCallChunks[0]).toEqual({
-				type: "tool_call",
-				id: "call_1",
-				name: "test_tool",
-				arguments: '{"arg":"value"}',
-			})
-		})
+				expect(chunks.map((chunk) => chunk.type)).toEqual(
+					content ? ["text", "tool_call", "usage"] : ["tool_call", "usage"],
+				)
+				if (content) expect(chunks[0]).toEqual({ type: "text", text: content })
+
+				const toolCallChunks = chunks.filter((chunk) => chunk.type === "tool_call")
+				expect(toolCallChunks).toHaveLength(1)
+				expect(toolCallChunks[0]).toEqual({
+					type: "tool_call",
+					id: "call_1",
+					name: "test_tool",
+					arguments: '{"arg":"value"}',
+				})
+			},
+		)
 
 		it("should handle streaming responses", async () => {
 			const stream = handler.createMessage(systemPrompt, messages)
@@ -661,7 +694,7 @@ describe("OpenAiHandler", () => {
 		})
 
 		it("should still send temperature when the user sets a custom value of 0", async () => {
-			// A deliberate 0 must be distinguished from "unset" — it is sent, not omitted.
+			// A deliberate 0 must be distinguished from "unset" â€” it is sent, not omitted.
 			const zeroTempHandler = new OpenAiHandler({ ...mockOptions, modelTemperature: 0 })
 			const stream = zeroTempHandler.createMessage(systemPrompt, messages)
 			await collectStream(stream)
@@ -1234,7 +1267,7 @@ describe("OpenAiHandler", () => {
 					],
 					stream: true,
 					stream_options: { include_usage: true },
-					// No custom temperature set → `temperature` is omitted.
+					// No custom temperature set â†’ `temperature` is omitted.
 					tools: undefined,
 					tool_choice: undefined,
 					parallel_tool_calls: true,
@@ -1751,51 +1784,59 @@ describe("OpenAiHandler", () => {
 			expect(callArgs).not.toHaveProperty("stream")
 		})
 
-		it("should handle tool calls with O3 model in non-streaming mode", async () => {
-			const o3Handler = new OpenAiHandler({
-				...o3Options,
-				openAiStreamingEnabled: false,
-			})
+		it.each([null, "", "Check this before you continue."])(
+			"orders O3 non-streaming tool calls after content %j",
+			async (content) => {
+				const o3Handler = new OpenAiHandler({
+					...o3Options,
+					openAiStreamingEnabled: false,
+				})
 
-			mockCreate.mockResolvedValueOnce({
-				choices: [
-					{
-						message: {
-							role: "assistant",
-							content: null,
-							tool_calls: [
-								{
-									id: "call_1",
-									type: "function",
-									function: {
-										name: "test_tool",
-										arguments: "{}",
+				mockCreate.mockResolvedValueOnce({
+					choices: [
+						{
+							message: {
+								role: "assistant",
+								content,
+								tool_calls: [
+									{
+										id: "call_1",
+										type: "function",
+										function: {
+											name: "test_tool",
+											arguments: "{}",
+										},
 									},
-								},
-							],
+								],
+							},
+							finish_reason: "tool_calls",
 						},
-						finish_reason: "tool_calls",
+					],
+					usage: {
+						prompt_tokens: 10,
+						completion_tokens: 5,
+						total_tokens: 15,
 					},
-				],
-				usage: {
-					prompt_tokens: 10,
-					completion_tokens: 5,
-					total_tokens: 15,
-				},
-			})
+				})
 
-			const stream = o3Handler.createMessage("system", [])
-			const chunks = await collectStream(stream)
+				const stream = o3Handler.createMessage("system", [])
+				const chunks = await collectStream(stream)
 
-			const toolCallChunks = chunks.filter((chunk) => chunk.type === "tool_call")
-			expect(toolCallChunks).toHaveLength(1)
-			expect(toolCallChunks[0]).toEqual({
-				type: "tool_call",
-				id: "call_1",
-				name: "test_tool",
-				arguments: "{}",
-			})
-		})
+				expect(chunks.map((chunk) => chunk.type)).toEqual(
+					content ? ["text", "tool_call", "usage"] : ["tool_call", "usage"],
+				)
+				if (content) expect(chunks[0]).toEqual({ type: "text", text: content })
+
+				const toolCallChunks = chunks.filter((chunk) => chunk.type === "tool_call")
+				expect(toolCallChunks).toHaveLength(1)
+				expect(toolCallChunks[0]).toEqual({
+					type: "tool_call",
+					id: "call_1",
+					name: "test_tool",
+					arguments: "{}",
+				})
+			},
+		)
 
 		it("should use default temperature of 0 when not specified for O3 models", async () => {
 			const o3Handler = new OpenAiHandler({
@@ -2317,6 +2358,23 @@ describe("OpenAiHandler Responses API (openAiUseResponsesApi)", () => {
 		await stream.return(undefined)
 		if (timing === "before") expect(add).not.toHaveBeenCalled()
 		else expect(remove).toHaveBeenCalledWith("abort", add.mock.calls[0][1])
+	})
+
+	it.each([true, false])("passes the SDK deadline for a Responses request with streaming=%s", async (streaming) => {
+		if (!streaming) mockResponsesCreate.mockResolvedValueOnce({ output: [], usage: null })
+		const handler = new OpenAiHandler({ ...baseOptions, openAiStreamingEnabled: streaming })
+		await collectStream(
+			handler.createMessage(systemPrompt, messages, makeCreateMessageMetadata({ timeoutMs: 123.5 })),
+		)
+		expect(mockResponsesCreate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ timeout: 124 }))
+	})
+
+	it("combines the deadline and abort signal for a single chat completion", async () => {
+		const handler = new OpenAiHandler({ ...baseOptions, openAiUseResponsesApi: false })
+		const { signal } = new AbortController()
+		mockCreate.mockResolvedValueOnce({ choices: [{ message: { content: "done" } }] })
+		await expect(handler.completePrompt("hello", { abortSignal: signal, timeoutMs: 567 })).resolves.toBe("done")
+		expect(mockCreate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ timeout: 567, signal }))
 	})
 
 	it.each([true, false])("releases the listener on completion with streaming=%s", async (streaming) => {

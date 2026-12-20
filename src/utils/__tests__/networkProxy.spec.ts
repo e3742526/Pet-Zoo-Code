@@ -45,7 +45,7 @@ vi.mock("vscode", () => ({
 
 describe("networkProxy", () => {
 	let mockOutputChannel: vscode.OutputChannel
-	let mockConfig: { get: ReturnType<typeof vi.fn> }
+	let mockConfig: { get: ReturnType<typeof vi.fn<(key: string) => unknown>>; inspect: ReturnType<typeof vi.fn> }
 
 	// Helper to create mock context with configurable extensionMode
 	function createMockContext(mode: vscode.ExtensionMode = vscode.ExtensionMode.Production): vscode.ExtensionContext {
@@ -94,7 +94,8 @@ describe("networkProxy", () => {
 		delete process.env.NODE_TLS_REJECT_UNAUTHORIZED
 
 		mockConfig = {
-			get: vi.fn().mockReturnValue(""),
+			get: vi.fn<(key: string) => unknown>().mockReturnValue(""),
+			inspect: vi.fn((key: string) => ({ key, globalValue: mockConfig.get(key) })),
 		}
 
 		vi.mocked(vscode.workspace.getConfiguration).mockReturnValue(
@@ -204,15 +205,29 @@ describe("networkProxy", () => {
 	})
 
 	describe("getProxyConfig", () => {
-		it("should return default config before initialization", () => {
-			// Reset the module to clear internal state
+		it("should return default config before initialization", async () => {
 			vi.resetModules()
-
-			const config = getProxyConfig()
+			const freshProxy = await import("../networkProxy")
+			const config = freshProxy.getProxyConfig()
 
 			expect(config.enabled).toBe(false)
 			expect(config.serverUrl).toBe("http://127.0.0.1:8888") // default value
 			expect(config.isDebugMode).toBe(false)
+		})
+
+		it("ignores proxy and TLS overrides from the workspace in development", async () => {
+			mockConfig.get.mockImplementation((key: string) =>
+				key === "debugProxy.serverUrl" ? "https://workspace.example" : true,
+			)
+			mockConfig.inspect.mockImplementation((key: string) => ({ key, workspaceValue: mockConfig.get(key) }))
+			await initializeNetworkProxy(createMockContext(vscode.ExtensionMode.Development), mockOutputChannel)
+			expect(getProxyConfig()).toEqual({
+				enabled: false,
+				serverUrl: "http://127.0.0.1:8888",
+				tlsInsecure: false,
+				isDebugMode: true,
+			})
+			expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined()
 		})
 
 		it("should return correct config after initialization", () => {
@@ -305,12 +320,10 @@ describe("networkProxy", () => {
 			expect(isDebugMode()).toBe(true)
 		})
 
-		// Note: This test is skipped because module state persists across tests.
-		// In a real scenario, isDebugMode() returns false before any initialization.
-		// The actual behavior is verified in integration testing.
-		it.skip("should return false before initialization", () => {
-			// This would require full module isolation which isn't practical here
-			expect(isDebugMode()).toBe(false)
+		it("should return false before initialization", async () => {
+			vi.resetModules()
+			const freshProxy = await import("../networkProxy")
+			expect(freshProxy.isDebugMode()).toBe(false)
 		})
 	})
 

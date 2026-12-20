@@ -375,6 +375,23 @@ describe("Task persistence", () => {
 			expect(mockSaveApiMessages).toHaveBeenCalledWith(expect.objectContaining({ merge: false }))
 		})
 
+		it("keeps the current API history when a replacement cannot be saved", async () => {
+			const task = new Task({
+				provider: mockProvider,
+				apiConfiguration: mockApiConfig,
+				task: "test task",
+				startTask: false,
+			})
+			const original = [{ role: "user" as const, content: "original" }]
+			task.apiConversationHistory = original
+			mockSaveApiMessages.mockRejectedValueOnce(new Error("disk full"))
+
+			await expect(
+				task.overwriteApiConversationHistory([{ role: "user", content: "replacement" }]),
+			).resolves.toBe(false)
+			expect(task.apiConversationHistory).toEqual(original)
+		})
+
 		it("can hydrate API history without persisting it", async () => {
 			const task = new Task({
 				provider: mockProvider,

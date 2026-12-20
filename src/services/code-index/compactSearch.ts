@@ -210,7 +210,13 @@ export async function compactSearch(scope: Scope, search: Search) {
 	}
 	const ranked = await rankLocations(scope, directory, candidates)
 	const results = []
-	let output = "Candidate locations in saved files. Read the current lines before editing."
+	let output =
+		"Candidate locations in saved files. This search is bounded to 10 ranges from at most 24 files; candidate sources are also limited. Unsaved files and stale or inaccessible results can be omitted. A missing location does not prove absence. Read current lines before editing."
+	if (hybrid && !regex) {
+		output += search.allowLocal
+			? " Local search was not used because the query has no usable terms."
+			: " Local search was not used because it is not allowed."
+	}
 	if (local.status === "rejected") output += " Local search unavailable."
 	if (indexed.status === "rejected") output += " Index search unavailable."
 	for (const hit of ranked) {

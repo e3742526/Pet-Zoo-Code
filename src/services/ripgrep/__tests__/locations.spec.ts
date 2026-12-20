@@ -64,3 +64,36 @@ it.runIf(process.env.VSCODE_APP_ROOT)(
 		}
 	},
 )
+
+// Fresh language examples for the compact-search evaluation. A comment mentions
+// each symbol before its declaration so that a match is not itself a declaration.
+it.runIf(process.env.VSCODE_APP_ROOT)("finds fresh declarations across six languages", async () => {
+	const cases = [
+		[
+			"index.ts",
+			"calculateQuota",
+			"// calculateQuota is used below",
+			"export function calculateQuota() { return 2 }",
+		],
+		["index.js", "loadWidget", "// loadWidget is used below", "function loadWidget() { return 2 }"],
+		["index.py", "parse_invoice", "# parse_invoice is used below", "def parse_invoice():\n    return 2"],
+		["index.rs", "validate_lease", "// validate_lease is used below", "fn validate_lease() -> i32 { 2 }"],
+		["index.swift", "renderBadge", "// renderBadge is used below", "func renderBadge() -> Int { return 2 }"],
+		["index.kt", "resolveTheme", "// resolveTheme is used below", "fun resolveTheme(): Int { return 2 }"],
+	]
+	const cwd = await mkdtemp(path.join(tmpdir(), "dory-rg-languages-"))
+	try {
+		const measurements = []
+		for (const [file, symbol, comment, declaration] of cases) {
+			await writeFile(path.join(cwd, file), [comment, declaration].join("\n"))
+			const full = await regexSearchFiles(cwd, cwd, symbol, file)
+			const { results, output } = await compactSearch({ cwd }, { regex: symbol, glob: file })
+			const rank = results.findIndex((result) => result.filePath === file && result.startLine === 2) + 1
+			measurements.push({ file, rank, full: full.length, compact: output.length })
+			expect(rank, file).toBeGreaterThan(0)
+		}
+		console.log("Fresh search evaluation:", JSON.stringify(measurements))
+	} finally {
+		await rm(cwd, { recursive: true, force: true })
+	}
+})

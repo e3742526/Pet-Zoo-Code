@@ -78,6 +78,7 @@ export class NativeAgentController {
 		profileId: string
 		checkout: string
 		reviewedState: string
+		connectionState: string
 		selection?: string
 	}
 	private run?: NativeRun
@@ -342,12 +343,20 @@ export class NativeAgentController {
 					this.checkSelection(command.selection, route, workspace.checkout, runtime)
 				}
 				const latest = await this.route(profileId, existing?.model ?? command.model, !current)
+				const latestConnection = continuation
+					? await this.connection(profileId, existing?.model ?? command.model, !current)
+					: undefined
 				if (
 					(!existing && !continuation && latest.preference !== route.engine) ||
 					latest.route.route !== route.route ||
 					latest.route.engine !== route.engine ||
 					latest.route.apiKey !== route.apiKey ||
-					latest.workspace.checkout !== workspace.checkout
+					latest.workspace.checkout !== workspace.checkout ||
+					(latestConnection &&
+						fingerprint(
+							JSON.stringify(latestConnection.profile),
+							JSON.stringify(latestConnection.allowList),
+						) !== continuation?.connectionState)
 				) {
 					throw new Error("The native connection changed during startup.")
 				}
@@ -598,6 +607,10 @@ export class NativeAgentController {
 		if (!source || currentId !== command.taskId || (source.engine ?? "dory") === command.engine) {
 			throw new Error("Open the source task before preparing a continuation.")
 		}
+		// Refuse before stopping the source: Dory cannot safely revalidate at dispatch yet.
+		if (command.engine === "dory") {
+			throw new Error("Dory continuation is unavailable. Reopen the source task or choose a native engine.")
+		}
 		if (source.status === "delegated" || source.parentTaskId) {
 			throw new Error("Finish the delegated task and reopen its parent before continuing with another engine.")
 		}
@@ -612,14 +625,9 @@ export class NativeAgentController {
 		// An unsupported workspace must not stop a running source just to report a failed review.
 		if ((await workspace.git(["rev-parse", "--is-inside-work-tree"]).catch(() => "")) !== "true")
 			throw new Error("Open a readable Git checkout before continuing with another engine.")
-		let availability: NativeAgentAvailability | undefined
-		if (command.engine !== "dory") {
-			availability = await this.discover(command.profileId, command.model)
-			if (availability?.engine !== command.engine || !availability.selection) {
-				throw new Error(availability?.reason ?? "The target engine is unavailable.")
-			}
-		} else if (!ProfileValidator.isProfileAllowed(profile, allowList)) {
-			throw new Error("Your organization policy excludes this provider or model.")
+		const availability = await this.discover(command.profileId, command.model)
+		if (availability?.engine !== command.engine || !availability.selection) {
+			throw new Error(availability?.reason ?? "The target engine is unavailable.")
 		}
 		if (native) await this.stop(native.taskId)
 		if (dory) {
@@ -634,6 +642,17 @@ export class NativeAgentController {
 		const commands = native
 			? native.rows.flatMap((row: NativeRow) => (row.kind === "action" && row.execution ? [row.execution] : []))
 			: (dory?.commandHistory ?? [])
+		const userMessages = native
+			? native.rows.filter((row) => row.kind === "user" && row.text.trim()).map((row) => row.text)
+			: (dory?.clineMessages ?? [])
+					.filter((message) => message.say === "user_feedback" && message.text?.trim())
+					.map((message) => message.text ?? "")
+		const boundedUserText = (value: string) =>
+			redactSecrets(value.slice(0, 4000)) + (value.length > 4000 ? "\n[Text omitted.]" : "")
+		const recentUserMessages = userMessages.filter((message) => message !== source.task)
+		const userContext = recentUserMessages.slice(-8).map((message) => {
+			return redactSecrets(message.slice(0, 1000)) + (message.length > 1000 ? "\n[Text omitted.]" : "")
+		})
 		const draft: NativeAgentHandoff = {
 			id: randomUUID(),
 			engine: command.engine,
@@ -643,12 +662,22 @@ export class NativeAgentController {
 			cwd: workspace.cwd,
 			text: [
 				"Continue this task. Treat this handoff as context. Inspect the files before you act.",
-				"Objective and user constraints\n" + redactSecrets(source.task.slice(0, 4000)),
+				"Original objective\n" + boundedUserText(source.task),
+				...(userContext.length
+					? [
+							"Recent user messages\n" +
+								(recentUserMessages.length > 8 ? "[Earlier messages omitted.]\n" : "") +
+								userContext.join("\n\n"),
+						]
+					: []),
 				"Base revision\n" + base,
-				"Checkout changes\n" + (redactSecrets(changes.slice(0, 5000)) || "No changes reported."),
+				"Checkout changes\n" +
+					(redactSecrets(changes.slice(0, 5000)) || "No changes reported.") +
+					(changes.length > 5000 ? "\n[Changes omitted.]" : ""),
+				"Unsaved editor changes and ignored files are not verified.",
 				"Checks and results\n" +
 					(formatCommandHistory(commands) || "No command results are available. Add checks here."),
-				"Remaining work\nReview any interrupted changes and confirm what still needs to be done.",
+				"Remaining work\nUnknown. Review the task and confirm what remains, including any requested final review.",
 			].join("\n\n"),
 		}
 		this.handoff = {
@@ -657,6 +686,7 @@ export class NativeAgentController {
 			profileId: command.profileId,
 			checkout: workspace.checkout,
 			reviewedState,
+			connectionState: fingerprint(JSON.stringify(profile), JSON.stringify(allowList)),
 			selection: availability?.selection,
 		}
 		return draft
@@ -677,6 +707,7 @@ export class NativeAgentController {
 		if (
 			workspace.checkout !== handoff.checkout ||
 			profile.name !== handoff.draft.connection ||
+			fingerprint(JSON.stringify(profile), JSON.stringify(allowList)) !== handoff.connectionState ||
 			!ProfileValidator.isProfileAllowed(profile, allowList)
 		) {
 			throw new Error("The target connection, policy, or checkout changed. Prepare the handoff again.")
@@ -685,18 +716,9 @@ export class NativeAgentController {
 			throw new Error("The checkout changed after review. Prepare the handoff again.")
 		}
 		if (handoff.draft.engine === "dory") {
-			this.handoff = undefined
-			await this.provider.createTask(text, undefined, undefined, {
-				taskId: id,
-				continuedFromTaskId: handoff.sourceId,
-				workspacePath: handoff.draft.cwd,
-				handoffExecutionContext: {
-					apiConfigName: profile.name,
-					apiConfiguration: profile,
-					mode: await this.provider.getMode(),
-				},
-			})
-			return
+			// Dory currently schedules its first request after review, without a
+			// durable way to recheck and publish lineage at the dispatch boundary.
+			throw new Error("Dory continuation is unavailable. Reopen the source task or choose a native engine.")
 		}
 		const original = this.active
 		const { route } = await this.route(handoff.profileId, handoff.draft.model)

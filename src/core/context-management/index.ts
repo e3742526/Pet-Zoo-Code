@@ -281,6 +281,7 @@ export type ContextManagementOptions = {
 	/** Optional array of file paths read by Roo during the task (will be folded via tree-sitter) */
 	filesReadByRoo?: string[]
 	commandHistory?: readonly CommandObservation[]
+	commandOutputStoragePath?: string
 	/** Optional current working directory for resolving file paths (required if filesReadByRoo is provided) */
 	cwd?: string
 	/** Optional controller for file access validation */
@@ -322,6 +323,7 @@ export async function manageContext({
 	environmentDetails,
 	filesReadByRoo,
 	commandHistory,
+	commandOutputStoragePath,
 	cwd,
 	rooIgnoreController,
 	useAvailableInputForContextPercent,
@@ -392,6 +394,7 @@ export async function manageContext({
 				environmentDetails,
 				filesReadByRoo,
 				commandHistory,
+				commandOutputStoragePath,
 				cwd,
 				rooIgnoreController,
 			})

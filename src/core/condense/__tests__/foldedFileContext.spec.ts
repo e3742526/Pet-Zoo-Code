@@ -399,8 +399,9 @@ describe("foldedFileContext", () => {
 			expect(fileContextBlock).toBeUndefined()
 			expect(contentArray).toContainEqual({
 				type: "text",
-				text: expect.stringContaining("pytest (exit 1) read_command_output cmd-123.txt"),
+				text: expect.stringContaining("pytest (exit 1)"),
 			})
+			expect(JSON.stringify(contentArray)).not.toContain("read_command_output cmd-123.txt")
 		})
 	})
 })

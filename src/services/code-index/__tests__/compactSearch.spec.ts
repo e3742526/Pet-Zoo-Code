@@ -108,7 +108,51 @@ it("discards stale, ignored, out-of-scope, aliased, missing and unsaved results 
 	)
 	expect(local).not.toHaveBeenCalled()
 	expect(result.results.map((r) => r.filePath)).toEqual([filePath])
-	expect(result.output).not.toMatch(/dirty|ignored|stale|missing|link|outside|previous/)
+	expect(result.output).not.toMatch(/dirty\.ts|ignored\.ts|stale\.ts|missing\.ts|link\.ts|outside\.ts|previous code/)
+})
+
+it("states the limits when no current locations survive and local search is disabled", async () => {
+	editor.textDocuments = [{ isDirty: true, uri: { scheme: "file", fsPath: path.join(cwd, filePath) } }]
+	const result = await compactSearch(scope(), {
+		query: "refreshSession",
+		allowLocal: false,
+		searchIndex: async () => [indexed(filePath)],
+	})
+	expect(result.results).toHaveLength(0)
+	expect(result.output).toContain("Local search was not used")
+	expect(result.output).toContain("Unsaved")
+	expect(result.output).toContain("does not prove absence")
+	expect(result.output).not.toContain(filePath)
+})
+
+it("states that a result limit can omit other locations", async () => {
+	const lines = Array.from({ length: 16 }, (_, index) => "line " + index)
+	await writeFile(path.join(cwd, "src/data.txt"), lines.join("\n"))
+	local.mockResolvedValue(
+		lines.map((codeChunk, index) => ({
+			filePath: "src/data.txt",
+			startLine: index + 1,
+			endLine: index + 1,
+			codeChunk,
+			matchedText: ["line"],
+		})),
+	)
+	const result = await compactSearch(scope(), { regex: "line" })
+	expect(result.results).toHaveLength(10)
+	expect(result.results.some((entry) => entry.startLine === 16)).toBe(false)
+	expect(result.output).toContain("bounded")
+	expect(result.output).toContain("does not prove absence")
+})
+
+it("reports why local search cannot run when a query has no usable terms", async () => {
+	const result = await compactSearch(scope(), {
+		query: "a b",
+		allowLocal: true,
+		searchIndex: async () => [indexed(filePath)],
+	})
+	expect(local).not.toHaveBeenCalled()
+	expect(result.results).toHaveLength(1)
+	expect(result.output).toContain("query has no usable terms")
 })
 
 it.each(["..", "linked"])("refuses an outside search root %s before either backend", async (directory) => {

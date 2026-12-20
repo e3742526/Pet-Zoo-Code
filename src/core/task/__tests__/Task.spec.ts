@@ -47,7 +47,7 @@ import { buildMcpToolName } from "../../../utils/mcp-name"
 
 type TaskTestAccess = {
 	getSystemPrompt: (requestState: ProviderState | undefined, requestModelInfo?: ModelInfo) => Promise<string>
-	handleContextWindowExceededError: (requestModelInfo: ModelInfo) => Promise<void>
+	handleContextWindowExceededError: (requestModelInfo: ModelInfo) => Promise<boolean>
 	getEnabledMcpToolsCount: () => Promise<{ enabledToolCount: number; enabledServerCount: number }>
 	initiateTaskLoop: (
 		userContent: Anthropic.Messages.ContentBlockParam[] | Promise<Anthropic.Messages.ContentBlockParam[]>,
@@ -604,6 +604,77 @@ describe("Cline", () => {
 			])
 			expect(task.messageCounts).toEqual({ user: 1, assistant: 1 })
 		})
+	})
+
+	describe("context history save failures", () => {
+		it.each(["automatic", "forced", "unchanged"] as const)(
+			"does not retry or lose the user turn when %s context reduction cannot be applied",
+			async (entry) => {
+				vi.spyOn(mockProvider, "getState").mockResolvedValue(
+					providerStateWith({ autoApprovalEnabled: true, autoCondenseContext: true, requestDelaySeconds: 0 }),
+				)
+				const task = new Task({
+					provider: mockProvider,
+					apiConfiguration: mockApiConfig,
+					task: "test",
+					startTask: false,
+				})
+				vi.spyOn(task.diffViewProvider, "reset").mockResolvedValue(undefined)
+				vi.spyOn(getTaskTestAccess(task), "getSystemPrompt").mockResolvedValue("system")
+				vi.spyOn(getTaskTestAccess(task), "safeEnsureModelFetched").mockResolvedValue(stubModelInfo)
+				vi.spyOn(task.api, "countTokens").mockResolvedValue(1)
+				vi.spyOn(task, "getTokenUsage").mockReturnValue({
+					totalCost: 0,
+					totalTokensIn: 0,
+					totalTokensOut: 0,
+					contextTokens: 100_000,
+				})
+				vi.spyOn(task, "overwriteApiConversationHistory").mockResolvedValue(false)
+				const backoff = vi.spyOn(getTaskTestAccess(task), "backoffAndAnnounce").mockResolvedValue(undefined)
+				let contextCalls = 0
+				const manage = async ({ messages }: Parameters<typeof manageContext>[0]) => {
+					contextCalls++
+					const failedSaveCall = entry === "unchanged" ? 0 : entry === "forced" ? 2 : 1
+					if (contextCalls !== failedSaveCall) {
+						return { messages, summary: "", cost: 0, prevContextTokens: 100_000 }
+					}
+					return {
+						messages: [...messages, { role: "user" as const, content: "summary", isSummary: true }],
+						summary: "summary",
+						cost: 0,
+						prevContextTokens: 100_000,
+						condenseId: "condense-test",
+					}
+				}
+				vi.mocked(manageContext).mockImplementationOnce(manage)
+				if (entry !== "automatic") vi.mocked(manageContext).mockImplementationOnce(manage)
+				const createMessage = vi.spyOn(task.api, "createMessage").mockImplementation(async function* () {
+					yield* []
+					throw { status: 400, message: "context length exceeded" }
+				})
+				const realAttempt = task.attemptApiRequest.bind(task)
+				const attempt = vi
+					.spyOn(task, "attemptApiRequest")
+					.mockImplementationOnce(realAttempt)
+					.mockImplementation(async function* () {
+						yield* []
+						throw new Error("Unexpected retry")
+					})
+
+				await task.recursivelyMakeClineRequests([{ type: "text", text: "original user request" }])
+
+				expect(task.overwriteApiConversationHistory).toHaveBeenCalledTimes(entry === "unchanged" ? 0 : 1)
+				expect(createMessage).toHaveBeenCalledTimes(entry === "automatic" ? 0 : 1)
+				expect(attempt).toHaveBeenCalledOnce()
+				expect(backoff).not.toHaveBeenCalled()
+				expect(task.apiConversationHistory).toContainEqual(
+					expect.objectContaining({
+						role: "user",
+						content: expect.arrayContaining([expect.objectContaining({ text: "original user request" })]),
+					}),
+				)
+			},
+		)
 	})
 
 	describe("cache-write TTL split in telemetry", () => {
@@ -2935,6 +3006,22 @@ describe("Cline", () => {
 				return { task, say }
 			}
 
+			it("does not report an emergency summary when its history save fails", async () => {
+				const { task, say } = await createOverflowingTask(providerStateWith())
+				vi.mocked(task.overwriteApiConversationHistory).mockResolvedValueOnce(false)
+				vi.mocked(summarizeConversation).mockResolvedValueOnce({
+					messages: [{ role: "user", content: "condensed" }],
+					summary: "summary",
+					cost: 0,
+					condenseId: "failed-save",
+				})
+
+				await getTaskTestAccess(task).handleContextWindowExceededError(ctxModelInfo)
+
+				expect(say).not.toHaveBeenCalledWith("condense_context", expect.anything())
+				expect(say.mock.calls.map(([type]) => type)).toContain("condense_context_error")
+			})
+
 			it("emits the summary's condenseId and summarizes with the task's condense settings", async () => {
 				const { task, say } = await createOverflowingTask(
 					providerStateWith({ customSupportPrompts: { CONDENSE: "custom condense prompt" } }),
@@ -2996,6 +3083,29 @@ describe("Cline", () => {
 				expect(reported.newContextTokens).toBeGreaterThan(0)
 				expect(reported.newContextTokens).toBeLessThan(reported.prevContextTokens)
 			})
+		})
+
+		it("does not report a manual summary when its history save fails", async () => {
+			const task = new Task({
+				provider: mockProvider,
+				apiConfiguration: mockApiConfig,
+				task: "test",
+				startTask: false,
+			})
+			vi.spyOn(getTaskTestAccess(task), "getSystemPrompt").mockResolvedValue("prompt")
+			vi.spyOn(task, "overwriteApiConversationHistory").mockResolvedValue(false)
+			const say = vi.spyOn(task, "say").mockResolvedValue(undefined)
+			vi.mocked(summarizeConversation).mockResolvedValueOnce({
+				messages: [{ role: "user", content: "condensed" }],
+				summary: "summary",
+				cost: 0,
+				condenseId: "failed-save",
+			})
+
+			await task.condenseContext()
+
+			expect(say.mock.calls.map(([type]) => type)).toContain("condense_context_error")
+			expect(say.mock.calls.map(([type]) => type)).not.toContain("condense_context")
 		})
 
 		it("uses the task mode when manually condensing after focused state changes", async () => {
@@ -3308,6 +3418,7 @@ describe("Cline", () => {
 			let firstAttemptSnapshot: RequestPolicySnapshot | undefined
 			vi.spyOn(getTaskTestAccess(task), "handleContextWindowExceededError").mockImplementation(async () => {
 				firstAttemptSnapshot = getTaskTestAccess(task).requestPolicySnapshot
+				return true
 			})
 			const contextWindowFailure: AsyncGenerator<ApiStreamChunk> = (async function* () {
 				yield* []
@@ -6097,6 +6208,11 @@ describe("Cline", () => {
 					totalTokensOut: 0,
 					contextTokens: 120000,
 				})
+				// The first request reaches the provider. Only overflow recovery reduces history.
+				vi.mocked(task.getTokenUsage)
+					.mockReturnValueOnce({ totalCost: 0, totalTokensIn: 0, totalTokensOut: 0, contextTokens: 0 })
+					.mockReturnValueOnce({ totalCost: 0, totalTokensIn: 0, totalTokensOut: 0, contextTokens: 120000 })
+					.mockReturnValue({ totalCost: 0, totalTokensIn: 0, totalTokensOut: 0, contextTokens: 0 })
 				vi.spyOn(task.api, "getModel").mockReturnValue({
 					id: mockApiConfig.apiModelId!,
 					info: {
@@ -6240,6 +6356,7 @@ describe("Cline", () => {
 				const task = await createRetryForwardingTask()
 				vi.spyOn(getTaskTestAccess(task), "handleContextWindowExceededError").mockImplementation(async () => {
 					task.cancelCurrentRequest()
+					return false
 				})
 				const send = vi
 					.spyOn(task.api, "createMessage")
@@ -6256,7 +6373,7 @@ describe("Cline", () => {
 
 			it("forwards the caller's options to the context-window retry recursion", async () => {
 				const task = await createRetryForwardingTask()
-				vi.spyOn(getTaskTestAccess(task), "handleContextWindowExceededError").mockResolvedValue(undefined)
+				vi.spyOn(getTaskTestAccess(task), "handleContextWindowExceededError").mockResolvedValue(true)
 				vi.spyOn(task.api, "createMessage")
 					.mockImplementationOnce(() => failingStream({ status: 400, message: "context length exceeded" }))
 					.mockImplementationOnce(() =>
@@ -6329,7 +6446,7 @@ describe("Cline", () => {
 
 			it("carries the derived model snapshot into the retry recursion when the caller omitted one", async () => {
 				const task = await createRetryForwardingTask()
-				vi.spyOn(getTaskTestAccess(task), "handleContextWindowExceededError").mockResolvedValue(undefined)
+				vi.spyOn(getTaskTestAccess(task), "handleContextWindowExceededError").mockResolvedValue(true)
 				const safeEnsureModelFetchedSpy = vi
 					.spyOn(getTaskTestAccess(task), "safeEnsureModelFetched")
 					.mockResolvedValue(stubModelInfo)
@@ -6365,6 +6482,10 @@ describe("Cline", () => {
 				// snapshot the retry uses — never a fresh metadata read that
 				// landed between the failed attempt and recovery.
 				const task = await createRetryForwardingTask()
+				vi.mocked(task.getTokenUsage)
+					.mockReturnValueOnce({ totalCost: 0, totalTokensIn: 0, totalTokensOut: 0, contextTokens: 0 })
+					.mockReturnValueOnce({ totalCost: 0, totalTokensIn: 0, totalTokensOut: 0, contextTokens: 180_000 })
+					.mockReturnValue({ totalCost: 0, totalTokensIn: 0, totalTokensOut: 0, contextTokens: 0 })
 				// Distinct object, same window as the stub: identity is what the
 				// retry hop must carry forward.
 				const pinnedInfo: ModelInfo = { ...stubModelInfo }
@@ -8827,6 +8948,34 @@ describe("Queued message processing after condense", () => {
 			text: "@/queued",
 			images: ["img1.png"],
 			segments,
+		})
+		expect(task.messageQueueService.isEmpty()).toBe(true)
+	})
+
+	it("delivers a queued follow-up once after a failed manual history save", async () => {
+		if (!TelemetryService.hasInstance()) TelemetryService.createInstance([])
+		const task = new Task({
+			provider: createProvider(),
+			apiConfiguration: apiConfig,
+			task: "initial task",
+			startTask: false,
+		})
+		vi.spyOn(getTaskTestAccess(task), "getSystemPrompt").mockResolvedValue("system")
+		vi.spyOn(task, "overwriteApiConversationHistory").mockResolvedValue(false)
+		vi.mocked(summarizeConversation).mockResolvedValueOnce({
+			messages: [{ role: "user", content: "summary" }],
+			summary: "summary",
+			cost: 0,
+			condenseId: "failed",
+		})
+		const queued = task.messageQueueService.addMessage("continue with the constraint")
+
+		await task.condenseContext()
+
+		expect(task.messageQueueService.messages).toEqual([queued])
+		await expect(task.ask("followup", "Continue?", false)).resolves.toMatchObject({
+			response: "messageResponse",
+			text: "continue with the constraint",
 		})
 		expect(task.messageQueueService.isEmpty()).toBe(true)
 	})

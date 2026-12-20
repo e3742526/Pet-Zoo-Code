@@ -2939,12 +2939,15 @@ export class ClineProvider
 
 	/* Condenses a task's message history to use fewer tokens. */
 	async condenseTaskContext(taskId: string) {
-		const task = this.taskRegistry.getById(taskId)
-		if (!task) {
-			throw new Error(`Task with id ${taskId} not found in stack`)
+		try {
+			const task = this.taskRegistry.getById(taskId)
+			if (!task) {
+				throw new Error(`Task with id ${taskId} not found in stack`)
+			}
+			await task.condenseContext()
+		} finally {
+			await this.postMessageToWebview({ type: "condenseTaskContextResponse", text: taskId })
 		}
-		await task.condenseContext()
-		await this.postMessageToWebview({ type: "condenseTaskContextResponse", text: taskId })
 	}
 
 	// this function deletes a task from task history, and deletes its checkpoints and delete the task folder

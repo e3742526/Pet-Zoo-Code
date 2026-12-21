@@ -59,6 +59,10 @@ Dory Code removes the upstream account, gateway, billing, and analytics services
 - **CLI storage and provider profiles.** The CLI reports storage failures before it starts a task. MiMo profile changes use the selected profile's key. See [local extension storage](apps/cli/README.md#local-extension-storage) and the follow-up results in the upstream audit.
 - **Local settings.** Set the automatic import path and debug proxy in your VS Code user settings. Dory ignores workspace values for these settings. Inline terminals use an allowed shell or the platform default. See the [CLI options](apps/cli/README.md#usage) for custom tools and manual approval.
 
+### Antigravity turn boundaries
+
+When troubleshooting a run that stops after a tool request, check the [Antigravity turn repair record](docs/patch-logs/2026-12-20-antigravity-turns.md). Dory supplies tool results. The Antigravity handler stops at a generated user turn or tool result outside the call arguments.
+
 ## Draft commit messages
 
 Select the bubbles in Git Source Control to draft a message in the commit input box. Review the draft before you commit.

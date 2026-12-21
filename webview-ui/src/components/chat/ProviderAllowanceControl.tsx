@@ -10,12 +10,25 @@ import { useAppTranslation } from "@src/i18n/TranslationContext"
 import { cn } from "@src/lib/utils"
 import { vscode } from "@src/utils/vscode"
 
-export function ProviderAllowanceControl({ provider, profileId }: { provider: AllowanceProvider; profileId: string }) {
+/** A request must stay finished this long before the allowance is read again. */
+const TURN_SETTLE_MS = 2_000
+
+export function ProviderAllowanceControl({
+	provider,
+	profileId,
+	busy = false,
+}: {
+	provider: AllowanceProvider
+	profileId: string
+	/** True while a model request runs. */
+	busy?: boolean
+}) {
 	const { t } = useAppTranslation()
 	const portal = useRooPortal("roo-portal")
 	const [allowance, setAllowance] = useState<ProviderAllowance>()
 	const [refreshing, setRefreshing] = useState(false)
 	const request = useRef<{ id: string; timeout: ReturnType<typeof setTimeout> }>()
+	const usedSinceRefresh = useRef(false)
 
 	const refresh = useCallback(() => {
 		if (request.current) clearTimeout(request.current.timeout)
@@ -53,6 +66,20 @@ export function ProviderAllowanceControl({ provider, profileId }: { provider: Al
 			request.current = undefined
 		}
 	}, [refresh])
+
+	// A turn changes the allowance, and some CLIs report none until the first turn of a window.
+	useEffect(() => {
+		if (busy) {
+			usedSinceRefresh.current = true
+			return
+		}
+		if (!usedSinceRefresh.current) return
+		const timer = setTimeout(() => {
+			usedSinceRefresh.current = false
+			refresh()
+		}, TURN_SETTLE_MS)
+		return () => clearTimeout(timer)
+	}, [busy, refresh])
 
 	if (!allowance?.length) return null
 

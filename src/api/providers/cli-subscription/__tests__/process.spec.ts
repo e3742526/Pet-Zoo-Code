@@ -1,5 +1,8 @@
 import { spawn } from "child_process"
 import { once } from "events"
+import { promises as fs } from "fs"
+import * as os from "os"
+import * as path from "path"
 
 import { buildCliEnvironment, CliProcessError, runJsonlProcess, type CliProcessItem } from "../process"
 
@@ -8,7 +11,7 @@ vi.mock("child_process", { spy: true })
 /** Runs a Node.js script as the "CLI" so the tests use a real child process on every platform. */
 function runScript(
 	script: string,
-	options: { stdin?: string; signal?: AbortSignal; inactivityTimeoutMs?: number } = {},
+	options: { stdin?: string; signal?: AbortSignal; inactivityTimeoutMs?: number; waitForExit?: boolean } = {},
 ) {
 	return runJsonlProcess({
 		executable: process.execPath,
@@ -19,6 +22,7 @@ function runScript(
 		inactivityTimeoutMs: options.inactivityTimeoutMs ?? 10_000,
 		label: "Test CLI",
 		env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+		waitForExit: options.waitForExit,
 	})
 }
 
@@ -62,6 +66,27 @@ describe("runJsonlProcess", () => {
 		expect(first.value).toEqual({ type: "event", value: { ready: true } })
 		controller.abort()
 		await expect(stream.next()).rejects.toMatchObject({ reason: "aborted" })
+	})
+
+	// Windows ends the process at once, so it gets no chance to write while it stops.
+	it.skipIf(process.platform === "win32")("can wait for a stopped process to finish its writes", async () => {
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "zoo-process-test-"))
+		const marker = path.join(directory, "stopped")
+		try {
+			const stream = runScript(
+				`process.on('SIGTERM', () => setTimeout(() => {
+					require('fs').writeFileSync(${JSON.stringify(marker)}, 'done'); process.exit(0)
+				}, 200));
+				console.log('{"ready":true}'); setInterval(() => {}, 1000)`,
+				{ waitForExit: true },
+			)
+			for await (const item of stream) {
+				if (item.type === "event") break
+			}
+			await expect(fs.readFile(marker, "utf8")).resolves.toBe("done")
+		} finally {
+			await fs.rm(directory, { recursive: true, force: true })
+		}
 	})
 
 	it("throws at once when the signal is already aborted", async () => {

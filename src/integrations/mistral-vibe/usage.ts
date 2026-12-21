@@ -60,6 +60,8 @@ async function readAccountUsage(executable: string, cwd: string, home: string): 
 		signal: AbortSignal.timeout(12_000),
 		inactivityTimeoutMs: 0,
 		label: "Mistral Vibe usage",
+		// The app server writes into its home while it stops, after the caller removes that folder.
+		waitForExit: true,
 	})) {
 		if (item.type !== "event") break
 		const reply = replySchema.safeParse(item.value)

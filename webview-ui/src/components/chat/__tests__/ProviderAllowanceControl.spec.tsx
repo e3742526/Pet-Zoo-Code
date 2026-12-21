@@ -54,3 +54,34 @@ it("ignores a response for the previous profile", () => {
 	respond(pending, [{ windows: [{ period: "weekly", remainingPercent: 50 }] }])
 	expect(screen.getByRole("button", { name: "chat:providerAllowance.title" })).toBeVisible()
 })
+
+it("reads the allowance again after a turn settles, so a first turn can reveal it", () => {
+	vi.useFakeTimers()
+	try {
+		vi.mocked(vscode.postMessage).mockClear()
+		const control = (busy: boolean) => (
+			<ProviderAllowanceControl provider={providerIdentifiers.museCode} profileId="muse" busy={busy} />
+		)
+		const { rerender } = render(control(false))
+		respond(currentRequest())
+
+		rerender(control(true))
+		rerender(control(false))
+		act(() => vi.advanceTimersByTime(1_000))
+		// The next request of the same turn starts before the pause ends.
+		rerender(control(true))
+		act(() => vi.advanceTimersByTime(10_000))
+		expect(vscode.postMessage).toHaveBeenCalledTimes(1)
+
+		rerender(control(false))
+		act(() => vi.advanceTimersByTime(2_000))
+		expect(vscode.postMessage).toHaveBeenCalledTimes(2)
+		respond(currentRequest(), allowance)
+		expect(screen.getByRole("button", { name: "chat:providerAllowance.title" })).toBeVisible()
+
+		act(() => vi.advanceTimersByTime(60_000))
+		expect(vscode.postMessage).toHaveBeenCalledTimes(2)
+	} finally {
+		vi.useRealTimers()
+	}
+})

@@ -1469,6 +1469,7 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 								])}
 								provider={allowanceProvider}
 								profileId={currentConfigId}
+								busy={isStreaming}
 							/>
 						)}
 						{isTtsPlaying && (

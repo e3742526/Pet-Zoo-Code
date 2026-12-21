@@ -22,6 +22,8 @@ export interface CliProcessOptions {
 	/** Human-readable CLI name for error messages. */
 	label: string
 	env?: NodeJS.ProcessEnv
+	/** Do not finish until a stopped process exits, for a caller that then removes its files. */
+	waitForExit?: boolean
 }
 
 export interface CliProcessExit {
@@ -205,8 +207,13 @@ export async function* runJsonlProcess(options: CliProcessOptions): AsyncGenerat
 	child.on("error", (error) => {
 		fail(new CliProcessError(`Could not run ${options.label} (${options.executable}): ${error.message}`, "spawn"))
 	})
+	let markClosed: () => void = () => {}
+	const closed = new Promise<void>((resolve) => {
+		markClosed = resolve
+	})
 	child.on("close", (exitCode, signal) => {
 		exited = true
+		markClosed()
 		clearWatchdog()
 		if (terminationTimer) clearTimeout(terminationTimer)
 		partialLine += decoder.end()
@@ -251,5 +258,16 @@ export async function* runJsonlProcess(options: CliProcessOptions): AsyncGenerat
 		options.signal?.removeEventListener("abort", onAbort)
 		clearWatchdog()
 		terminate()
+		if (options.waitForExit && !exited) {
+			// A process that left the group can hold the pipes open, so the wait has a limit.
+			let limit: NodeJS.Timeout | undefined
+			await Promise.race([
+				closed,
+				new Promise<void>((resolve) => {
+					limit = setTimeout(resolve, KILL_GRACE_MS + 1_000)
+				}),
+			])
+			clearTimeout(limit)
+		}
 	}
 }

@@ -131,13 +131,13 @@ export class MuseCodeHandler extends CliSubscriptionHandler {
 		// then asks the model to use a tool.
 		for (let attempt = 0; attempt <= MAX_BUILT_IN_TOOL_RETRIES; attempt++) {
 			const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${request.builtInToolCorrection}`
-			let producedOutput = false
+			let producedText = false
 			const reducer = new MuseEventReducer()
 			for await (const event of this.runOnce(executable, prompt, request, reducer)) {
-				if (event.type !== "usage") producedOutput = true
+				if (event.type === "text") producedText = true
 				yield event
 			}
-			if (!reducer.endedAtStepCap || producedOutput) {
+			if (!reducer.endedAtStepCap || producedText) {
 				return
 			}
 		}
@@ -161,6 +161,8 @@ export class MuseCodeHandler extends CliSubscriptionHandler {
 			signal: request.signal,
 			inactivityTimeoutMs: this.timeoutMs,
 			label: LABEL,
+			// The prompt file lives in scratchDirectory, so muse must exit before cleanup removes it.
+			waitForExit: true,
 		})) {
 			if (item.type === "event") {
 				yield* reducer.consume(item.value)

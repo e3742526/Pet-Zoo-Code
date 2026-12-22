@@ -5,6 +5,11 @@ import { customToolRegistry } from "@roo-code/core"
 import { type Mode, FileRestrictionError, getModeBySlug, getGroupName } from "../../shared/modes"
 import { EXPERIMENT_IDS } from "../../shared/experiments"
 import { TOOL_GROUPS, ALWAYS_AVAILABLE_TOOLS, TOOL_ALIASES } from "../../shared/tools"
+import { isMcpTool } from "../../utils/mcp-name"
+
+function isDynamicMcpToolName(toolName: string): boolean {
+	return toolName.startsWith("mcp_") || isMcpTool(toolName)
+}
 
 /**
  * Checks if a tool name is a valid, known tool.
@@ -12,8 +17,8 @@ import { TOOL_GROUPS, ALWAYS_AVAILABLE_TOOLS, TOOL_ALIASES } from "../../shared/
  * only that the tool actually exists.
  */
 export function isValidToolName(toolName: string, experiments?: Record<string, boolean>): toolName is ToolName {
-	// Check if it's a valid static tool
-	if ((validToolNames as readonly string[]).includes(toolName)) {
+	// Check if it's a valid static tool or alias
+	if ((validToolNames as readonly string[]).includes(toolName) || Object.hasOwn(TOOL_ALIASES, toolName)) {
 		return true
 	}
 
@@ -21,8 +26,8 @@ export function isValidToolName(toolName: string, experiments?: Record<string, b
 		return true
 	}
 
-	// Check if it's a dynamic MCP tool (mcp_serverName_toolName format).
-	if (toolName.startsWith("mcp_")) {
+	// Check if it's a dynamic MCP tool (mcp--server--tool / mcp__server__tool / legacy mcp_server_tool).
+	if (isDynamicMcpToolName(toolName)) {
 		return true
 	}
 
@@ -75,12 +80,13 @@ const EDIT_OPERATION_PARAMS = [
 	"new_string", // Used by search_replace and edit_file
 ] as const
 
-// Markers used in apply_patch format to identify file operations
-const PATCH_FILE_MARKERS = ["*** Add File: ", "*** Delete File: ", "*** Update File: "] as const
+// Markers used in apply_patch format to identify file operations (including move destinations)
+const PATCH_FILE_MARKERS = ["*** Add File: ", "*** Delete File: ", "*** Update File: ", "*** Move to: "] as const
 
 /**
  * Extract file paths from apply_patch content.
- * The patch format uses markers like "*** Add File: path", "*** Delete File: path", "*** Update File: path"
+ * The patch format uses markers like "*** Add File: path", "*** Delete File: path",
+ * "*** Update File: path", and "*** Move to: path". Lines are trimmed to match the patch parser.
  * @param patchContent The patch content string
  * @returns Array of file paths found in the patch
  */
@@ -89,9 +95,10 @@ function extractFilePathsFromPatch(patchContent: string): string[] {
 	const lines = patchContent.split("\n")
 
 	for (const line of lines) {
+		const trimmed = line.trim()
 		for (const marker of PATCH_FILE_MARKERS) {
-			if (line.startsWith(marker)) {
-				const path = line.substring(marker.length).trim()
+			if (trimmed.startsWith(marker)) {
+				const path = trimmed.substring(marker.length).trim()
 				if (path) {
 					filePaths.push(path)
 				}
@@ -130,13 +137,18 @@ export function isToolAllowedForMode(
 	const resolvedTool = TOOL_ALIASES[tool] ?? tool
 	const resolvedIncludedTools = includedTools?.map((t) => TOOL_ALIASES[t] ?? t)
 
+	// Check if this is a dynamic MCP tool (mcp--server--tool / mcp__server__tool / legacy mcp_server_tool)
+	// These should be allowed if the mcp group is allowed for the mode and use_mcp_tool is not disabled
+	const isDynamicMcpTool = isDynamicMcpToolName(tool)
+
 	// Check tool requirements first — explicit disabling takes priority over everything,
 	// including ALWAYS_AVAILABLE_TOOLS. This ensures disabledTools works consistently
 	// at both the filtering layer and the execution-time validation layer.
 	if (toolRequirements && typeof toolRequirements === "object") {
 		if (
 			(tool in toolRequirements && !toolRequirements[tool]) ||
-			(resolvedTool in toolRequirements && !toolRequirements[resolvedTool])
+			(resolvedTool in toolRequirements && !toolRequirements[resolvedTool]) ||
+			(isDynamicMcpTool && "use_mcp_tool" in toolRequirements && !toolRequirements["use_mcp_tool"])
 		) {
 			return false
 		}
@@ -155,10 +167,6 @@ export function isToolAllowedForMode(
 	if (experiments?.customTools && customToolRegistry.has(tool)) {
 		return true
 	}
-
-	// Check if this is a dynamic MCP tool (mcp_serverName_toolName)
-	// These should be allowed if the mcp group is allowed for the mode
-	const isDynamicMcpTool = tool.startsWith("mcp_")
 
 	if (experiments && Object.values(EXPERIMENT_IDS).includes(tool as ExperimentId)) {
 		if (!experiments[tool]) {
@@ -205,8 +213,9 @@ export function isToolAllowedForMode(
 		// For the edit group, check file regex if specified
 		if (groupName === "edit" && options.fileRegex) {
 			const filePath = toolParams?.path || toolParams?.file_path
-			// Check if this is an actual edit operation (not just path-only for streaming)
-			const isEditOperation = EDIT_OPERATION_PARAMS.some((param) => toolParams?.[param])
+			// Check if this is an actual edit operation (not just path-only for streaming).
+			// Test `!== undefined` so empty-string content/edits cannot bypass fileRegex.
+			const isEditOperation = EDIT_OPERATION_PARAMS.some((param) => toolParams?.[param] !== undefined)
 
 			// Handle single file path validation
 			if (filePath && isEditOperation && !doesFileMatchRegex(filePath, options.fileRegex)) {

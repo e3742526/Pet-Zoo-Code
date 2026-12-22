@@ -196,8 +196,10 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 		])
 		expect(JSON.parse(record.argv[record.argv.indexOf("--settings") + 1])).toEqual({
 			modelProvider: "",
-			toolPermission: "request-review",
+			agentMode: "",
+			toolPermission: "strict",
 			allowNonWorkspaceAccess: false,
+			notifications: false,
 			permissions: {
 				deny: [
 					"read_file(*)",

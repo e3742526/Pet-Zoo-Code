@@ -210,6 +210,10 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 		expect(records[1].systemPromptFile?.content).toContain("Never call one, not even to read the current date")
 		expect(records[1].systemPromptFile?.content).toContain("<zoo_tool_call>")
 		expect(records[1].vibe?.config).not.toContain("include_prompt_detail")
+		expect(records[1].vibe?.config).not.toContain("enable_auto_update")
+		expect(records[1].vibe?.config).toContain('outside_workdir = "deny"')
+		expect(records[1].vibe?.config).toContain("enable_mcp = false")
+		expect(records[1].vibe?.config).toContain("output_limit_retries = 0")
 		// Cached per executable so the next turn skips the failing legacy attempt.
 		expect(records[2].argv).not.toContain("--legacy-harness")
 	})
@@ -394,6 +398,13 @@ describe("Mistral Vibe configuration", () => {
 			'name = "a\\"\\nenable_connectors = true"\n',
 		)
 	})
+
+	it.each(["grep", "web_search", "web_fetch", "task", "todo", "ask_user_question", "bash_output"])(
+		"denies built-in Vibe tool %s in config.toml",
+		(tool) => {
+			expect(buildVibeConfig("mistral-large-4", "high", 1)).toContain(`[tools.${tool}]\npermission = "never"`)
+		},
+	)
 
 	it("removes inherited VIBE_ variables and MISTRAL_API_KEY while keeping the rest", () => {
 		const env = buildVibeEnvironment("/private/home", {

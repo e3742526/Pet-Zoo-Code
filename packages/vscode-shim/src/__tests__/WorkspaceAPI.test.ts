@@ -72,6 +72,13 @@ describe("WorkspaceAPI", () => {
 			expect(result).toBe(outsidePath)
 		})
 
+		it("should not treat a sibling directory sharing a name prefix as inside workspace", () => {
+			const siblingPath = path.join(`${workspacePath}-sibling`, "file.txt")
+			const result = workspaceAPI.asRelativePath(siblingPath)
+
+			expect(result).toBe(siblingPath)
+		})
+
 		it("should handle empty workspace folders", () => {
 			workspaceAPI.workspaceFolders = undefined
 			const absolutePath = "/some/path/file.txt"

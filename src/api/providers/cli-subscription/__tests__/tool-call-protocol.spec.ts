@@ -124,4 +124,19 @@ describe("ToolCallStreamParser", () => {
 		expect(parser.push("done <zoo_tool")).toEqual([{ type: "text", text: "done " }])
 		expect(parser.finish()).toEqual([{ type: "text", text: "<zoo_tool" }])
 	})
+
+	it.each([
+		["non-JSON block", `<zoo_tool_call>oops</zoo_tool_call>\n${readCall}`],
+		["invalid JSON block", `<zoo_tool_call>{bad json}</zoo_tool_call>\n${readCall}`],
+	])("still parses a valid tool call after a malformed %s in the same chunk", (_label, text) => {
+		const events = parse(text, text.length)
+		expect(events).toContainEqual({ type: "tool_call", name: "read_file", arguments: '{"path":"a.ts"}' })
+	})
+
+	it("consumes a closing code fence when a fenced tool call omits the close tag", () => {
+		expect(parse('<zoo_tool_call>\n```json\n{"name":"a","arguments":{}}\n```\nafter', 5)).toEqual([
+			{ type: "tool_call", name: "a", arguments: "{}" },
+			{ type: "text", text: "after" },
+		])
+	})
 })

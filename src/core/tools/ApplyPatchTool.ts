@@ -86,6 +86,20 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 				return
 			}
 
+			// Validate .rooignore access before reading or lstat-ing any patch target.
+			for (const hunk of parsedPatch.hunks) {
+				const pathsToCheck =
+					hunk.type === "UpdateFile" && hunk.movePath ? [hunk.path, hunk.movePath] : [hunk.path]
+				for (const targetPath of pathsToCheck) {
+					const accessAllowed = task.rooIgnoreController?.validateAccess(targetPath)
+					if (accessAllowed === false) {
+						await task.say("rooignore_error", targetPath)
+						pushToolResult(formatResponse.rooIgnoreError(targetPath))
+						return
+					}
+				}
+			}
+
 			// Process each hunk
 			const readFile = async (filePath: string): Promise<string> => {
 				const absolutePath = path.resolve(task.cwd, filePath)
@@ -112,35 +126,74 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 				return
 			}
 
-			// Process each file change
+			// Process each file change and aggregate results into a single tool_result.
+			// Stop applying further hunks if any hunk is rejected or fails.
+			const results: string[] = []
+			let allSucceeded = true
 			for (const change of changes) {
 				const relPath = change.path
 				const absolutePath = path.resolve(task.cwd, relPath)
 
 				// Check access permissions
 				const accessAllowed = task.rooIgnoreController?.validateAccess(relPath)
-				if (!accessAllowed) {
+				if (accessAllowed === false) {
 					await task.say("rooignore_error", relPath)
-					pushToolResult(formatResponse.rooIgnoreError(relPath))
-					return
+					results.push(formatResponse.rooIgnoreError(relPath))
+					allSucceeded = false
+					break
 				}
 
 				// Check if file is write-protected
 				const isWriteProtected = task.rooProtectedController?.isWriteProtected(relPath) || false
 
+				let hunkFailed = false
+				const hunkCallbacks: ToolCallbacks = {
+					...callbacks,
+					askApproval: async (...args) => {
+						const approved = await callbacks.askApproval(...args)
+						if (!approved) {
+							hunkFailed = true
+						}
+						return approved
+					},
+					pushToolResult: (content) => {
+						const text =
+							typeof content === "string"
+								? content
+								: content
+										.filter((block) => block.type === "text")
+										.map((block) => block.text)
+										.join("\n")
+						if (text) {
+							results.push(text)
+						}
+					},
+				}
+				const mistakesBefore = task.consecutiveMistakeCount
+
 				if (change.type === "add") {
 					// Create new file
-					await this.handleAddFile(change, absolutePath, relPath, task, callbacks, isWriteProtected)
+					await this.handleAddFile(change, absolutePath, relPath, task, hunkCallbacks, isWriteProtected)
 				} else if (change.type === "delete") {
 					// Delete file
-					await this.handleDeleteFile(absolutePath, relPath, task, callbacks, isWriteProtected)
+					await this.handleDeleteFile(absolutePath, relPath, task, hunkCallbacks, isWriteProtected)
 				} else if (change.type === "update") {
 					// Update file
-					await this.handleUpdateFile(change, absolutePath, relPath, task, callbacks, isWriteProtected)
+					await this.handleUpdateFile(change, absolutePath, relPath, task, hunkCallbacks, isWriteProtected)
+				}
+
+				if (hunkFailed || task.consecutiveMistakeCount > mistakesBefore) {
+					allSucceeded = false
+					break
 				}
 			}
 
-			task.consecutiveMistakeCount = 0
+			if (allSucceeded) {
+				task.consecutiveMistakeCount = 0
+			}
+			if (results.length > 0) {
+				pushToolResult(results.join("\n\n"))
+			}
 		} catch (error) {
 			await handleError("apply patch", error as Error)
 			await task.diffViewProvider.reset()

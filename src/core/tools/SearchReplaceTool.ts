@@ -135,8 +135,8 @@ export class SearchReplaceTool extends BaseTool<"search_replace"> {
 				return
 			}
 
-			// Apply the single replacement
-			const newContent = fileContent.replace(normalizedOldString, normalizedNewString)
+			// Apply the single replacement (function replacer avoids interpreting $& / $$ patterns)
+			const newContent = fileContent.replace(normalizedOldString, () => normalizedNewString)
 
 			// Check if any changes were made
 			if (newContent === fileContent) {

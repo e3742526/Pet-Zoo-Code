@@ -583,6 +583,7 @@ export async function executeCommandInTerminal(
 			}
 
 			completed = true
+			task.terminalProcesses.delete(toolCallId)
 			resolveOnCompleted?.()
 		},
 		onShellExecutionStarted: (pid: number | undefined) => {
@@ -677,7 +678,10 @@ export async function executeCommandInTerminal(
 		clearTimeout(agentTimeoutId)
 		clearTimeout(userTimeoutId)
 		clearTimeout(pendingCommandOutputEmitTimer)
-		task.terminalProcesses.delete(toolCallId)
+		// Keep backgrounded commands registered until onCompleted fires so abort/handoff still sees them.
+		if (!runInBackground) {
+			task.terminalProcesses.delete(toolCallId)
+		}
 		// Background callbacks can still update this record. Do not log the unsubmitted
 		// attempt that precedes a shell integration retry.
 		if (
@@ -736,11 +740,12 @@ export async function executeCommandInTerminal(
 			`Command executed in terminal within working directory '${currentWorkingDir}'. ${exitStatus}\nOutput:\n${result}`,
 		]
 	} else {
+		const outputSoFar = result || latestCompressedOutput
 		return [
 			false,
 			[
 				`Command is still running in terminal ${workingDir ? ` from '${workingDir.toPosix()}'` : ""}.`,
-				result.length > 0 ? `Here's the output so far:\n${result}\n` : "\n",
+				outputSoFar.length > 0 ? `Here's the output so far:\n${outputSoFar}\n` : "\n",
 				"You will be updated on the terminal status and new output in the future.",
 			].join("\n"),
 		]

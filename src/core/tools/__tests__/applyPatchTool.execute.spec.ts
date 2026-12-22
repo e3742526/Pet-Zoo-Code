@@ -204,4 +204,37 @@ describe("ApplyPatchTool.execute deletion", () => {
 		await expect(fs.lstat(link)).rejects.toMatchObject({ code: "ENOENT" })
 		await expect(fs.readFile(file, "utf8")).resolves.toBe("keep")
 	})
+
+	it("blocks .rooignore paths before inspecting target files", async () => {
+		vi.mocked(mockTask.rooIgnoreController!.validateAccess).mockImplementation(
+			(entry) => entry !== "src/secret.txt",
+		)
+		await requestDeletion("src/secret.txt")
+
+		expect(mockTask.say).toHaveBeenCalledWith("rooignore_error", "src/secret.txt")
+		expect(mockPushToolResult).toHaveBeenCalledWith(expect.stringContaining("src/secret.txt"))
+		expect(mockPushToolResult).not.toHaveBeenCalledWith(expect.stringContaining("ENOENT"))
+		expect(mockAskApproval).not.toHaveBeenCalled()
+	})
+
+	it("stops multi-file patches on rejection and emits one aggregated result on success", async () => {
+		const first = path.join(workspaceRoot, "src", "first.txt")
+		const second = path.join(workspaceRoot, "src", "second.txt")
+		await fs.writeFile(first, "one")
+		await fs.writeFile(second, "two")
+
+		mockAskApproval.mockResolvedValueOnce(false)
+		await requestDeletion("src/first.txt\n*** Delete File: src/second.txt")
+		expect(mockAskApproval).toHaveBeenCalledTimes(1)
+		expect(mockPushToolResult).toHaveBeenCalledTimes(1)
+		await expect(fs.readFile(second, "utf8")).resolves.toBe("two")
+
+		mockAskApproval.mockReset().mockResolvedValue(true)
+		mockPushToolResult.mockClear()
+		await requestDeletion("src/first.txt\n*** Delete File: src/second.txt")
+		expect(mockAskApproval).toHaveBeenCalledTimes(2)
+		expect(mockPushToolResult).toHaveBeenCalledTimes(1)
+		expect(mockPushToolResult.mock.calls[0][0]).toContain("first.txt")
+		expect(mockPushToolResult.mock.calls[0][0]).toContain("second.txt")
+	})
 })

@@ -85,6 +85,40 @@ function fromUsedPercent(
 	}
 }
 
+function parseSemver(version: string): [number, number, number] | undefined {
+	const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version.trim())
+	if (!match) return undefined
+	return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+function isAtLeastVersion(version: [number, number, number], target: [number, number, number]): boolean {
+	for (let index = 0; index < 3; index++) {
+		if (version[index] !== target[index]) return version[index] > target[index]
+	}
+	return true
+}
+
+/** Builds the `agy` allowance arguments for a qualified version. */
+export function buildAntigravityAllowanceArgs(version: [number, number, number]): string[] | undefined {
+	if (!isAtLeastVersion(version, [1, 5, 20])) return undefined
+	if (isAtLeastVersion(version, [1, 5, 22])) {
+		// `agy usage --json` never relies on slash-command expansion and avoids model turns.
+		return ["--settings", JSON.stringify({ modelProvider: "", notifications: false }), "usage", "--json"]
+	}
+	// On 1.5.20..1.5.21, override disableSlashCommands so `-p /usage` cannot be sent as a model prompt.
+	const baseSettings = JSON.parse(ANTIGRAVITY_SESSION_FLAGS[1]) as Record<string, unknown>
+	return [
+		"--settings",
+		JSON.stringify({ ...baseSettings, disableSlashCommands: false }),
+		"-p",
+		"/usage",
+		"--output-format",
+		"json",
+		"--print-timeout",
+		"5s",
+	]
+}
+
 async function readCliAllowance(
 	configured: string | undefined,
 	defaultName: string,
@@ -96,15 +130,17 @@ async function readCliAllowance(
 	const cwd = await mkdtemp(path.join(tmpdir(), "dory-allowance-"))
 	const options = { cwd, env, timeout: 8000, maxBuffer: 256 * 1024, windowsHide: true }
 	try {
+		let effectiveArgs = args
 		if (defaultName === ANTIGRAVITY_DEFAULT_EXECUTABLE) {
 			// Use the documented built-in command only on CLI versions qualified for it.
 			const { stdout: version } = await run(executable, ["--version"], options)
-			const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version.trim())
-			if (!match) return undefined
-			const [, major, minor, patch] = match.map(Number)
-			if (major < 1 || (major === 1 && (minor < 5 || (minor === 5 && patch < 20)))) return undefined
+			const parsedVersion = parseSemver(version)
+			if (!parsedVersion) return undefined
+			const allowanceArgs = buildAntigravityAllowanceArgs(parsedVersion)
+			if (!allowanceArgs) return undefined
+			effectiveArgs = allowanceArgs
 		}
-		const { stdout } = await run(executable, args, options)
+		const { stdout } = await run(executable, effectiveArgs, options)
 		return parse(JSON.parse(stdout))
 	} finally {
 		await rm(cwd, { recursive: true, force: true })

@@ -237,4 +237,142 @@ describe("ApplyPatchTool.execute deletion", () => {
 		expect(mockPushToolResult.mock.calls[0][0]).toContain("first.txt")
 		expect(mockPushToolResult.mock.calls[0][0]).toContain("second.txt")
 	})
+
+	it("stops later hunks when ignore rules block a resolved deletion target", async () => {
+		const ignored = path.join(workspaceRoot, "src", "ignored.txt")
+		const later = path.join(workspaceRoot, "src", "later.txt")
+		await fs.writeFile(ignored, "keep")
+		await fs.writeFile(later, "keep")
+		vi.mocked(mockTask.rooIgnoreController!.validateAccess).mockImplementation((entry) => entry !== ignored)
+
+		await requestDeletion("src/ignored.txt\n*** Delete File: src/later.txt")
+
+		expect(mockAskApproval).not.toHaveBeenCalled()
+		expect(mockPushToolResult).toHaveBeenCalledTimes(1)
+		await expect(fs.readFile(later, "utf8")).resolves.toBe("keep")
+	})
+})
+
+describe("ApplyPatchTool.execute moves", () => {
+	let fixture: string
+	let tool: ApplyPatchTool
+	let mockAskApproval: MockedFunction<ToolCallbacks["askApproval"]>
+	let mockPushToolResult: MockedFunction<(...args: unknown[]) => void>
+	let isWriteProtected: MockedFunction<(target: string) => boolean>
+	let diffViewProvider: {
+		editType?: string
+		originalContent?: string
+		open: MockedFunction<(relPath: string) => Promise<void>>
+		update: MockedFunction<(content: string, final: boolean) => Promise<void>>
+		scrollToFirstDiff: MockedFunction<() => void>
+		revertChanges: MockedFunction<() => Promise<void>>
+		reset: MockedFunction<() => Promise<void>>
+		saveChanges: MockedFunction<() => Promise<void>>
+		saveDirectly: MockedFunction<(relPath: string, content: string) => Promise<void>>
+		pushToolWriteResult: MockedFunction<() => Promise<string>>
+	}
+	let task: Task
+
+	beforeEach(async () => {
+		fixture = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "patch-move-")))
+		workspaceRoot = path.join(fixture, "workspace")
+		await fs.mkdir(path.join(workspaceRoot, "src"), { recursive: true })
+		await fs.writeFile(path.join(workspaceRoot, "src", "a.txt"), "one\n")
+
+		let savedPath = ""
+		diffViewProvider = {
+			open: vi.fn().mockResolvedValue(undefined),
+			update: vi.fn().mockResolvedValue(undefined),
+			scrollToFirstDiff: vi.fn(),
+			revertChanges: vi.fn().mockResolvedValue(undefined),
+			reset: vi.fn().mockResolvedValue(undefined),
+			saveChanges: vi.fn().mockResolvedValue(undefined),
+			saveDirectly: vi.fn(async (relPath: string, content: string) => {
+				savedPath = relPath
+				const target = path.resolve(workspaceRoot, relPath)
+				await fs.mkdir(path.dirname(target), { recursive: true })
+				await fs.writeFile(target, content)
+			}),
+			pushToolWriteResult: vi.fn(async () => `wrote ${savedPath}`),
+		}
+		isWriteProtected = vi.fn().mockReturnValue(false)
+
+		// The double provides only the task members that the update and move path uses.
+		task = {
+			cwd: workspaceRoot,
+			consecutiveMistakeCount: 0,
+			recordToolError: vi.fn(),
+			rooIgnoreController: { validateAccess: vi.fn().mockReturnValue(true) },
+			rooProtectedController: { isWriteProtected },
+			say: vi.fn().mockResolvedValue(undefined),
+			processQueuedMessages: vi.fn(),
+			didEditFile: false,
+			diffViewProvider,
+			providerRef: { deref: () => undefined },
+			fileContextTracker: { trackFileContext: vi.fn().mockResolvedValue(undefined) },
+		} as unknown as Task
+
+		mockAskApproval = vi.fn().mockResolvedValue(true)
+		mockPushToolResult = vi.fn()
+		tool = new ApplyPatchTool()
+	})
+
+	afterEach(async () => {
+		await fs.rm(fixture, { recursive: true, force: true })
+	})
+
+	async function requestMove(destination: string) {
+		const patch = `*** Begin Patch
+*** Update File: src/a.txt
+*** Move to: ${destination}
+@@
+-one
++two
+*** End Patch`
+		await tool.execute({ patch }, task, {
+			askApproval: mockAskApproval,
+			handleError: vi.fn().mockResolvedValue(undefined),
+			pushToolResult: mockPushToolResult,
+			toolCallId: "move-call",
+		})
+	}
+
+	it("moves the file to the destination and names the extra target for approval", async () => {
+		await requestMove("src/b.txt")
+
+		const message = JSON.parse(mockAskApproval.mock.calls[0][1] ?? "{}")
+		expect(message).toMatchObject({ additionalFileCount: 1 })
+		expect(message.diff).toContain("Move to: src/b.txt")
+		expect(diffViewProvider.revertChanges).toHaveBeenCalled()
+		await expect(fs.readFile(path.join(workspaceRoot, "src", "b.txt"), "utf8")).resolves.toBe("two\n")
+		await expect(fs.lstat(path.join(workspaceRoot, "src", "a.txt"))).rejects.toMatchObject({ code: "ENOENT" })
+		expect(mockPushToolResult).toHaveBeenCalledWith("wrote src/b.txt")
+	})
+
+	it("rejects a write-protected destination before it opens the diff or asks", async () => {
+		isWriteProtected.mockImplementation((target) => target === "src/b.txt")
+
+		await requestMove("src/b.txt")
+
+		expect(mockAskApproval).not.toHaveBeenCalled()
+		expect(diffViewProvider.open).not.toHaveBeenCalled()
+		expect(mockPushToolResult).toHaveBeenCalledWith(expect.stringContaining("write-protected"))
+		await expect(fs.readFile(path.join(workspaceRoot, "src", "a.txt"), "utf8")).resolves.toBe("one\n")
+	})
+
+	it.skipIf(process.platform === "win32")(
+		"rejects a destination that a symlink resolves outside the workspace",
+		async () => {
+			const outside = path.join(fixture, "outside")
+			await fs.mkdir(outside)
+			await fs.symlink(outside, path.join(workspaceRoot, "link"))
+
+			await requestMove("link/b.txt")
+
+			expect(mockAskApproval).not.toHaveBeenCalled()
+			expect(mockPushToolResult).toHaveBeenCalledWith(expect.stringContaining("outside workspace"))
+			await expect(fs.readdir(outside)).resolves.toEqual([])
+			await expect(fs.readFile(path.join(workspaceRoot, "src", "a.txt"), "utf8")).resolves.toBe("one\n")
+		},
+	)
 })

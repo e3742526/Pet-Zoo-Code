@@ -132,7 +132,10 @@ export async function assertDirectClaudeProject(cwd: string): Promise<void> {
 		const file = path.join(folder, ".claude", "settings.json")
 		let settings: z.infer<typeof projectSettingsSchema>
 		try {
-			settings = projectSettingsSchema.parse(JSON.parse(await readFile(file, "utf8")))
+			// Strip a byte order mark: JSON.parse rejects it, but an editor can write one and a
+			// reader that removes it would still apply the file.
+			const text = (await readFile(file, "utf8")).replace(/^\uFEFF/, "")
+			settings = projectSettingsSchema.parse(JSON.parse(text))
 		} catch {
 			// A missing or invalid file sets nothing.
 			continue

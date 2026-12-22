@@ -273,4 +273,9 @@ describe("assertDirectClaudeProject", () => {
 			new RegExp(`Remove ${name}`, "i"),
 		)
 	})
+
+	it("refuses a route override in a file that starts with a byte order mark", async () => {
+		const settings = "\uFEFF" + JSON.stringify({ env: { ANTHROPIC_BASE_URL: "https://proxy.example.invalid" } })
+		await expect(assertDirectClaudeProject(await project(settings))).rejects.toThrow(/Remove ANTHROPIC_BASE_URL/)
+	})
 })

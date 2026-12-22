@@ -436,6 +436,62 @@ describe("executeCommand", () => {
 			expect(mockTask.terminalProcesses.size).toBe(0)
 		})
 
+		it("unregisters a backgrounded process that fails without onCompleted", async () => {
+			vitest.useFakeTimers()
+			let failProcess: (error: Error) => void = () => {}
+			const backgroundProcess = Object.assign(
+				new Promise<void>((_, reject) => {
+					failProcess = reject
+				}),
+				{ continue: vitest.fn(), abort: vitest.fn() },
+			)
+			mockTerminal.runCommand.mockReturnValueOnce(backgroundProcess)
+			mockTask.supersedePendingAsk = vitest.fn()
+
+			const execution = executeCommandInTerminal(mockTask, {
+				executionId: "exec-bg",
+				toolCallId: "call-bg",
+				command: "sleep 100",
+				terminalShellIntegrationDisabled: false,
+				agentTimeout: 1_000,
+			})
+			// The agent timeout moves the command to the background, then a short delay flushes output.
+			await vitest.advanceTimersByTimeAsync(1_100)
+			const [, message] = await execution
+
+			expect(message).toContain("still running")
+			expect(mockTask.terminalProcesses.get("call-bg")).toBe(backgroundProcess)
+
+			failProcess(new Error("terminal closed"))
+			await vitest.advanceTimersByTimeAsync(0)
+
+			expect(mockTask.terminalProcesses.has("call-bg")).toBe(false)
+		})
+
+		it("does not unregister a newer process that reuses the tool call id", async () => {
+			vitest.useFakeTimers()
+			const makePendingProcess = () =>
+				Object.assign(new Promise<void>(() => {}), { continue: vitest.fn(), abort: vitest.fn() })
+			const firstProcess = makePendingProcess()
+			mockTerminal.runCommand.mockReturnValueOnce(firstProcess)
+
+			const execution = executeCommandInTerminal(mockTask, {
+				executionId: "exec-first",
+				toolCallId: "call-shared",
+				command: "sleep 10",
+				terminalShellIntegrationDisabled: false,
+				commandExecutionTimeout: 1_000,
+			})
+			await vitest.advanceTimersByTimeAsync(0)
+			const retryProcess = makePendingProcess()
+			mockTask.terminalProcesses.set("call-shared", retryProcess)
+
+			await vitest.advanceTimersByTimeAsync(1_000)
+			await execution
+
+			expect(mockTask.terminalProcesses.get("call-shared")).toBe(retryProcess)
+		})
+
 		it("posts timeout status when command execution exceeds the user limit", async () => {
 			vitest.useFakeTimers()
 			const pendingProcess = Object.assign(new Promise<void>(() => {}), {

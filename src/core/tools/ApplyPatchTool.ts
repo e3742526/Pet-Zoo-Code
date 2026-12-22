@@ -5,7 +5,11 @@ import path from "path"
 import { type ClineSayTool, DEFAULT_WRITE_DELAY_MS } from "@roo-code/types"
 
 import { getReadablePath } from "../../utils/path"
-import { isPathOutsideWorkspace, isResolvedDirectoryOutsideWorkspace } from "../../utils/pathUtils"
+import {
+	isPathOutsideWorkspace,
+	isRealPathOutsideWorkspace,
+	isResolvedDirectoryOutsideWorkspace,
+} from "../../utils/pathUtils"
 import { Task } from "../task/Task"
 import { formatResponse } from "../prompts/responses"
 import { RecordSource } from "../context-tracking/FileContextTrackerTypes"
@@ -146,16 +150,8 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 				// Check if file is write-protected
 				const isWriteProtected = task.rooProtectedController?.isWriteProtected(relPath) || false
 
-				let hunkFailed = false
 				const hunkCallbacks: ToolCallbacks = {
 					...callbacks,
-					askApproval: async (...args) => {
-						const approved = await callbacks.askApproval(...args)
-						if (!approved) {
-							hunkFailed = true
-						}
-						return approved
-					},
 					pushToolResult: (content) => {
 						const text =
 							typeof content === "string"
@@ -169,20 +165,48 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 						}
 					},
 				}
-				const mistakesBefore = task.consecutiveMistakeCount
 
-				if (change.type === "add") {
-					// Create new file
-					await this.handleAddFile(change, absolutePath, relPath, task, hunkCallbacks, isWriteProtected)
-				} else if (change.type === "delete") {
-					// Delete file
-					await this.handleDeleteFile(absolutePath, relPath, task, hunkCallbacks, isWriteProtected)
-				} else if (change.type === "update") {
-					// Update file
-					await this.handleUpdateFile(change, absolutePath, relPath, task, hunkCallbacks, isWriteProtected)
+				// Each handler reports whether its change was applied. A rejection, an
+				// access or protection block, or a failed write stops the remaining hunks.
+				let succeeded = false
+				try {
+					if (change.type === "add") {
+						succeeded = await this.handleAddFile(
+							change,
+							absolutePath,
+							relPath,
+							task,
+							hunkCallbacks,
+							isWriteProtected,
+						)
+					} else if (change.type === "delete") {
+						succeeded = await this.handleDeleteFile(
+							absolutePath,
+							relPath,
+							task,
+							hunkCallbacks,
+							isWriteProtected,
+						)
+					} else if (change.type === "update") {
+						succeeded = await this.handleUpdateFile(
+							change,
+							absolutePath,
+							relPath,
+							task,
+							hunkCallbacks,
+							isWriteProtected,
+						)
+					}
+				} catch (error) {
+					// Report the hunks already applied with the error, because only one
+					// tool_result is accepted for this call.
+					if (results.length > 0 && error instanceof Error) {
+						error.message = `${error.message}\n\nChanges applied before the failure:\n${results.join("\n\n")}`
+					}
+					throw error
 				}
 
-				if (hunkFailed || task.consecutiveMistakeCount > mistakesBefore) {
+				if (!succeeded) {
 					allSucceeded = false
 					break
 				}
@@ -207,7 +231,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		task: Task,
 		callbacks: ToolCallbacks,
 		isWriteProtected: boolean,
-	): Promise<void> {
+	): Promise<boolean> {
 		const { askApproval, pushToolResult } = callbacks
 
 		// Check if file already exists
@@ -218,7 +242,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			const errorMessage = `File already exists: ${relPath}. Use Update File instead.`
 			await task.say("error", errorMessage)
 			pushToolResult(formatResponse.toolError(errorMessage))
-			return
+			return false
 		}
 
 		const newContent = change.newContent || ""
@@ -272,7 +296,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			}
 			pushToolResult("Changes were rejected by the user.")
 			await task.diffViewProvider.reset()
-			return
+			return false
 		}
 
 		// Save the changes
@@ -290,6 +314,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		pushToolResult(message)
 		await task.diffViewProvider.reset()
 		task.processQueuedMessages()
+		return true
 	}
 
 	private async handleDeleteFile(
@@ -298,7 +323,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		task: Task,
 		callbacks: ToolCallbacks,
 		isWriteProtected: boolean,
-	): Promise<void> {
+	): Promise<boolean> {
 		const { askApproval, pushToolResult } = callbacks
 
 		// unlink follows directory links but removes the final entry itself.
@@ -310,7 +335,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			const errorMessage = `File not found: ${relPath}. Cannot delete a non-existent file.`
 			await task.say("error", errorMessage)
 			pushToolResult(formatResponse.toolError(errorMessage))
-			return
+			return false
 		}
 		const parent = realpathSync.native(requestedParent)
 		const parentStat = lstatSync(parent, { bigint: true })
@@ -319,10 +344,10 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			throw new Error("The deletion parent is not a directory.")
 		}
 
-		if (!task.rooIgnoreController?.validateAccess(target)) {
+		if (task.rooIgnoreController?.validateAccess(target) === false) {
 			await task.say("rooignore_error", relPath)
 			pushToolResult(formatResponse.rooIgnoreError(relPath))
-			return
+			return false
 		}
 
 		const isProtected = isWriteProtected || Boolean(task.rooProtectedController?.isWriteProtected(target))
@@ -343,7 +368,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 
 		if (!didApprove) {
 			pushToolResult("Delete operation was rejected by the user.")
-			return
+			return false
 		}
 
 		try {
@@ -368,12 +393,13 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			const errorMessage = `Failed to delete file '${relPath}': ${error instanceof Error ? error.message : String(error)}`
 			await task.say("error", errorMessage)
 			pushToolResult(formatResponse.toolError(errorMessage))
-			return
+			return false
 		}
 
 		task.didEditFile = true
 		pushToolResult(`Successfully deleted ${relPath}`)
 		task.processQueuedMessages()
+		return true
 	}
 
 	private async handleUpdateFile(
@@ -383,7 +409,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		task: Task,
 		callbacks: ToolCallbacks,
 		isWriteProtected: boolean,
-	): Promise<void> {
+	): Promise<boolean> {
 		const { askApproval, pushToolResult } = callbacks
 
 		// Check if file exists
@@ -394,23 +420,44 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			const errorMessage = `File not found: ${relPath}. Cannot update a non-existent file.`
 			await task.say("error", errorMessage)
 			pushToolResult(formatResponse.toolError(errorMessage))
-			return
+			return false
 		}
 
 		const originalContent = change.originalContent || ""
 		const newContent = change.newContent || ""
 		const isOutsideWorkspace = isPathOutsideWorkspace(absolutePath)
 
+		// Check a move destination before the diff view opens or approval is requested,
+		// so the user never approves a change that is then refused.
+		const movePath = change.movePath
+		const moveAbsolutePath = movePath ? path.resolve(task.cwd, movePath) : undefined
+		if (movePath && moveAbsolutePath) {
+			const moveError = await this.validateMoveDestination(task, movePath, moveAbsolutePath)
+			if (moveError) {
+				if (moveError.kind === "rooignore") {
+					await task.say("rooignore_error", movePath)
+					pushToolResult(formatResponse.rooIgnoreError(movePath))
+				} else {
+					task.consecutiveMistakeCount++
+					task.recordToolError("apply_patch")
+					await task.say("error", moveError.message)
+					pushToolResult(formatResponse.toolError(moveError.message))
+				}
+				return false
+			}
+		}
+
 		// Initialize diff view
 		task.diffViewProvider.editType = "modify"
 		task.diffViewProvider.originalContent = originalContent
 
-		// Generate and validate diff
-		const diff = formatResponse.createPrettyPatch(relPath, originalContent, newContent)
+		// Generate and validate diff. A pure rename has no content diff but must still move.
+		const contentDiff = formatResponse.createPrettyPatch(relPath, originalContent, newContent)
+		const diff = movePath ? `Move to: ${movePath}\n${contentDiff}` : contentDiff
 		if (!diff) {
 			pushToolResult(`No changes needed for '${relPath}'`)
 			await task.diffViewProvider.reset()
-			return
+			return true
 		}
 
 		// Check experiment settings
@@ -439,6 +486,10 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			content: sanitizedDiff,
 			isProtected: isWriteProtected,
 			diffStats,
+			// A move also writes the destination, which the message does not name as a path.
+			// Count it as an unnamed file so allowedWriteFiles patterns for the source alone
+			// cannot auto-approve a write to the destination.
+			...(movePath ? { additionalFileCount: 1 } : {}),
 		} satisfies ClineSayTool)
 
 		// Show diff view if focus disruption prevention is disabled
@@ -456,61 +507,40 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 			}
 			pushToolResult("Changes were rejected by the user.")
 			await task.diffViewProvider.reset()
-			return
+			return false
 		}
 
 		// Handle file move if specified
-		if (change.movePath) {
-			const moveAbsolutePath = path.resolve(task.cwd, change.movePath)
-
-			// Validate destination path access permissions
-			const moveAccessAllowed = task.rooIgnoreController?.validateAccess(change.movePath)
-			if (!moveAccessAllowed) {
-				await task.say("rooignore_error", change.movePath)
-				pushToolResult(formatResponse.rooIgnoreError(change.movePath))
-				await task.diffViewProvider.reset()
-				return
-			}
-
-			// Check if destination path is write-protected
-			const isMovePathWriteProtected = task.rooProtectedController?.isWriteProtected(change.movePath) || false
-			if (isMovePathWriteProtected) {
+		if (movePath && moveAbsolutePath) {
+			// Check the destination again: the filesystem can change during approval.
+			const moveError = await this.validateMoveDestination(task, movePath, moveAbsolutePath)
+			if (moveError) {
 				task.consecutiveMistakeCount++
 				task.recordToolError("apply_patch")
-				const errorMessage = `Cannot move file to write-protected path: ${change.movePath}`
-				await task.say("error", errorMessage)
-				pushToolResult(formatResponse.toolError(errorMessage))
+				await task.say("error", moveError.message)
+				pushToolResult(formatResponse.toolError(moveError.message))
+				if (!isPreventFocusDisruptionEnabled) {
+					await task.diffViewProvider.revertChanges()
+				}
 				await task.diffViewProvider.reset()
-				return
+				return false
 			}
 
-			// Check if destination path is outside workspace
-			const isMoveOutsideWorkspace = isPathOutsideWorkspace(moveAbsolutePath)
-			if (isMoveOutsideWorkspace) {
-				task.consecutiveMistakeCount++
-				task.recordToolError("apply_patch")
-				const errorMessage = `Cannot move file to path outside workspace: ${change.movePath}`
-				await task.say("error", errorMessage)
-				pushToolResult(formatResponse.toolError(errorMessage))
-				await task.diffViewProvider.reset()
-				return
+			// The diff view edited the source document. Close it unchanged so no dirty
+			// buffer is left that could recreate the source file when it is saved later.
+			if (!isPreventFocusDisruptionEnabled) {
+				await task.diffViewProvider.revertChanges()
 			}
 
-			// Save new content to the new path
-			if (isPreventFocusDisruptionEnabled) {
-				await task.diffViewProvider.saveDirectly(
-					change.movePath,
-					newContent,
-					false,
-					diagnosticsEnabled,
-					writeDelayMs,
-				)
-			} else {
-				// Write to new path and delete old file
-				const parentDir = path.dirname(moveAbsolutePath)
-				await fs.mkdir(parentDir, { recursive: true })
-				await fs.writeFile(moveAbsolutePath, newContent, "utf8")
-			}
+			// Save new content to the new path. saveDirectly also records the destination
+			// for the write result and its diagnostics.
+			await task.diffViewProvider.saveDirectly(
+				movePath,
+				newContent,
+				!isPreventFocusDisruptionEnabled,
+				diagnosticsEnabled,
+				writeDelayMs,
+			)
 
 			// Delete the original file
 			try {
@@ -519,7 +549,7 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 				console.error(`Failed to delete original file after move: ${error}`)
 			}
 
-			await task.fileContextTracker.trackFileContext(change.movePath, "roo_edited" as RecordSource)
+			await task.fileContextTracker.trackFileContext(movePath, "roo_edited" as RecordSource)
 		} else {
 			// Save changes to the same file
 			if (isPreventFocusDisruptionEnabled) {
@@ -537,6 +567,29 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		pushToolResult(message)
 		await task.diffViewProvider.reset()
 		task.processQueuedMessages()
+		return true
+	}
+
+	/**
+	 * Checks a move destination against .rooignore, write protection and the workspace
+	 * boundary. The boundary check resolves symlinks, so a link inside the workspace
+	 * cannot redirect the write outside it.
+	 */
+	private async validateMoveDestination(
+		task: Task,
+		movePath: string,
+		moveAbsolutePath: string,
+	): Promise<{ kind: "rooignore" | "error"; message: string } | undefined> {
+		if (task.rooIgnoreController?.validateAccess(movePath) === false) {
+			return { kind: "rooignore", message: formatResponse.rooIgnoreError(movePath) }
+		}
+		if (task.rooProtectedController?.isWriteProtected(movePath)) {
+			return { kind: "error", message: `Cannot move file to write-protected path: ${movePath}` }
+		}
+		if (isPathOutsideWorkspace(moveAbsolutePath) || (await isRealPathOutsideWorkspace(moveAbsolutePath))) {
+			return { kind: "error", message: `Cannot move file to path outside workspace: ${movePath}` }
+		}
+		return undefined
 	}
 
 	override async handlePartial(task: Task, block: ToolUse<"apply_patch">): Promise<void> {

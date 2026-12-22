@@ -511,7 +511,7 @@ On November 24, 2026, these changes followed the review:
 
 ## Marketplace installer, tool cache, and stream retries
 
-On November 24, 2026, the fork implemented three findings from the [upstream survey](../gem-hydro-parentrepo-survey-24NOV2026.md).
+On November 24, 2026, the fork implemented three findings from the [upstream survey](gem-hydro-parentrepo-survey-24NOV2026.md).
 
 - The MCP installer parses the selected JSON template before it applies parameters to string values. Quotes, backslashes, and literal placeholder text survive the installation. Tests cover item and method parameters and the legacy method selector. [Upstream proposal](https://github.com/Zoo-Code-Org/Zoo-Code/pull/2487)
 - The custom-tool registry uses a new cache in the user's home directory. On POSIX it checks ownership and permissions before reuse. It checks the file and directory types before loading a cached bundle. Compilation uses a private staging directory and publishes the bundle and its environment files together. Tests cover permission checks, concurrent publication, and reuse. [Upstream proposal](https://github.com/Zoo-Code-Org/Zoo-Code/pull/2485)

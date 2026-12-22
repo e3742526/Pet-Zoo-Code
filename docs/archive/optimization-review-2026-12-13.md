@@ -4,7 +4,7 @@
 
 This P3 review covers the Dory Code work in sections 4 and 5 of the supplied draft. It implements the Dory parts of phases 1 through 4 that can be checked locally. The initial checkout was clean on `main` at `84dabafd3`. The research report suggests tests to run. Its benchmark results do not predict savings for Dory. The checkout had no performance baseline or invariant registry for this work.
 
-[ADR 0006](architecture/adr/0006-native-agent-sessions.md) assigns tool execution to each native runtime. Dory owns the review of a linked task. In the proposed toolset, Gosling owns its own agent loop. Cuttlefish owns independent validation and model comparisons. Dory can report what a runtime observed. A command exit does not certify a patch. No change requires a companion service, a shared database, a model call, or access to another repository.
+[ADR 0006](../architecture/adr/0006-native-agent-sessions.md) assigns tool execution to each native runtime. Dory owns the review of a linked task. In the proposed toolset, Gosling owns its own agent loop. Cuttlefish owns independent validation and model comparisons. Dory can report what a runtime observed. A command exit does not certify a patch. No change requires a companion service, a shared database, a model call, or access to another repository.
 
 ## Plan and acceptance checks
 

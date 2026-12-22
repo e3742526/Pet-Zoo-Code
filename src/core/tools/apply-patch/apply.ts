@@ -3,6 +3,8 @@
  * Transforms file contents using parsed hunks.
  */
 
+import path from "path"
+
 import type { Hunk, UpdateFileChunk } from "./parser"
 import { seekSequence } from "./seek-sequence"
 
@@ -190,10 +192,31 @@ export async function processAllHunks(
 	readFile: (path: string) => Promise<string>,
 ): Promise<ApplyPatchFileChange[]> {
 	const changes: ApplyPatchFileChange[] = []
+	// The tool applies the sections in order, so a section must see the result of the
+	// sections before it. Without this, a second section for the same file is computed from
+	// the original contents, and writing it discards the first section's changes.
+	// `null` marks a path that an earlier section deleted or moved away.
+	const pending = new Map<string, string | null>()
+	const key = (filePath: string) => path.normalize(filePath)
+	const readCurrent = async (filePath: string): Promise<string> => {
+		const content = pending.get(key(filePath))
+		if (content === null) {
+			throw new ApplyPatchError(`File not found: ${filePath}. An earlier section of this patch removed it.`)
+		}
+		return content ?? readFile(filePath)
+	}
 
 	for (const hunk of hunks) {
-		const change = await processHunk(hunk, readFile)
+		const change = await processHunk(hunk, readCurrent)
 		changes.push(change)
+		if (change.type === "delete") {
+			pending.set(key(change.path), null)
+		} else if (change.movePath) {
+			pending.set(key(change.path), null)
+			pending.set(key(change.movePath), change.newContent ?? "")
+		} else {
+			pending.set(key(change.path), change.newContent ?? "")
+		}
 	}
 
 	return changes

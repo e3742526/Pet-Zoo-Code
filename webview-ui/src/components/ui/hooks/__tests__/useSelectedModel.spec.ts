@@ -473,7 +473,7 @@ describe("useSelectedModel", () => {
 			mockUseRouterModels.mockReturnValue({
 				data: {
 					openrouter: {
-						"anthropic/claude-sonnet-4.5": {
+						"anthropic/claude-sonnet-5.6": {
 							maxTokens: 8192,
 							contextWindow: 200_000,
 							supportsImages: true,
@@ -509,7 +509,7 @@ describe("useSelectedModel", () => {
 			const { result } = renderHook(() => useSelectedModel(apiConfiguration), { wrapper })
 
 			// Should fall back to provider default since "test-model" doesn't exist
-			expect(result.current.id).toBe("anthropic/claude-sonnet-4.5")
+			expect(result.current.id).toBe("anthropic/claude-sonnet-5.6")
 			// Should still use specific provider info for the default model if specified
 			expect(result.current.info).toEqual({
 				...{
@@ -630,7 +630,7 @@ describe("useSelectedModel", () => {
 			mockUseRouterModels.mockReturnValue({
 				data: {
 					openrouter: {
-						"anthropic/claude-sonnet-4.5": {
+						"anthropic/claude-sonnet-5.6": {
 							// Default model - using correct default model name
 							maxTokens: 8192,
 							contextWindow: 200_000,
@@ -665,7 +665,7 @@ describe("useSelectedModel", () => {
 			const { result } = renderHook(() => useSelectedModel(apiConfiguration), { wrapper })
 
 			// Should fall back to provider default since "non-existent-model" doesn't exist
-			expect(result.current.id).toBe("anthropic/claude-sonnet-4.5")
+			expect(result.current.id).toBe("anthropic/claude-sonnet-5.6")
 			// Should use base model info since provider doesn't exist
 			expect(result.current.info).toEqual({
 				maxTokens: 8192,
@@ -754,7 +754,7 @@ describe("useSelectedModel", () => {
 				apiModelId: "claude-sonnet-4-5@20250929",
 				vertexRegion: "us-east5",
 			},
-			"claude-sonnet-4-6",
+			"claude-sonnet-5-6",
 		],
 		[{ apiProvider: providerIdentifiers.gemini, apiModelId: "gemini-2.5-flash" }, "gemini-3.5-flash-lite"],
 		[
@@ -1194,7 +1194,7 @@ describe("useSelectedModel", () => {
 			const { result } = renderHook(() => useSelectedModel(apiConfiguration), { wrapper })
 
 			// Nothing configured: fall back to the provider default so the picker shows a selection
-			expect(result.current.id).toBe("claude-3-7-sonnet-20250219")
+			expect(result.current.id).toBe("claude-sonnet-5-5")
 			expect(result.current.info).toEqual(litellmDefaultModelInfo)
 		})
 

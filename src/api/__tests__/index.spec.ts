@@ -171,9 +171,9 @@ describe("buildApiHandler", () => {
 	})
 
 	it.each([
-		[undefined, AnthropicVertexHandler, "claude-sonnet-4-6"],
-		["", AnthropicVertexHandler, "claude-sonnet-4-6"],
-		["claude-sonnet-4-5@20250929", AnthropicVertexHandler, "claude-sonnet-4-6"],
+		[undefined, AnthropicVertexHandler, "claude-sonnet-5-6"],
+		["", AnthropicVertexHandler, "claude-sonnet-5-6"],
+		["claude-sonnet-4-5@20250929", AnthropicVertexHandler, "claude-sonnet-5-6"],
 		["claude-sonnet-5-5", AnthropicVertexHandler, "claude-sonnet-5-5"],
 		["gemini-3.8-flash", VertexHandler, "gemini-3.8-flash"],
 		["gemini-2.5-pro", VertexHandler, "gemini-3.8-flash"],

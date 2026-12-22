@@ -6,15 +6,15 @@ import { baseProviderSettingsShape, createModelIdAccessor, createProviderDefinit
 
 export const NANOGPT_BASE_URL = "https://nano-gpt.com/api/v1"
 
-export const nanoGptDefaultModelId = "openai/gpt-5.6-sol"
+export const nanoGptDefaultModelId = "openai/gpt-6-sol"
 
 export const nanoGptDefaultModelInfo: ModelInfo = {
 	maxTokens: 128_000,
 	contextWindow: 1_050_000,
 	supportsImages: true,
 	supportsPromptCache: false,
-	inputPrice: 5,
-	outputPrice: 30,
+	inputPrice: 2,
+	outputPrice: 10,
 	description: "NanoGPT model. Available models and metadata are resolved dynamically from the detailed catalog.",
 }
 

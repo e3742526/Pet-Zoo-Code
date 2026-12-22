@@ -298,7 +298,7 @@ describe("GeminiHandler", () => {
 				expect.objectContaining({
 					model: GEMINI_MODEL_NAME,
 					config: expect.objectContaining({
-						temperature: 1,
+						temperature: undefined,
 						systemInstruction: systemPrompt,
 					}),
 				}),
@@ -415,7 +415,7 @@ describe("GeminiHandler", () => {
 				contents: [{ role: "user", parts: [{ text: "Test prompt" }] }],
 				config: {
 					httpOptions: undefined,
-					temperature: 1,
+					temperature: undefined,
 				},
 			})
 		})
@@ -451,7 +451,7 @@ describe("GeminiHandler", () => {
 				config: {
 					abortSignal: controller.signal,
 					httpOptions: undefined,
-					temperature: 1,
+					temperature: undefined,
 				},
 			})
 		})
@@ -481,7 +481,7 @@ describe("GeminiHandler", () => {
 				contents: [{ role: "user", parts: [{ text: "test prompt" }] }],
 				config: {
 					httpOptions: undefined,
-					temperature: 1,
+					temperature: undefined,
 				},
 			})
 		})
@@ -498,7 +498,7 @@ describe("GeminiHandler", () => {
 				config: {
 					abortSignal: controller.signal,
 					httpOptions: { timeout: 10000 },
-					temperature: 1,
+					temperature: undefined,
 				},
 			})
 		})
@@ -513,7 +513,7 @@ describe("GeminiHandler", () => {
 				contents: [{ role: "user", parts: [{ text: "test prompt" }] }],
 				config: {
 					httpOptions: { timeout: 5000 },
-					temperature: 1,
+					temperature: undefined,
 				},
 			})
 		})
@@ -528,7 +528,7 @@ describe("GeminiHandler", () => {
 				contents: [{ role: "user", parts: [{ text: "test prompt" }] }],
 				config: {
 					httpOptions: undefined,
-					temperature: 1,
+					temperature: undefined,
 				},
 			})
 		})

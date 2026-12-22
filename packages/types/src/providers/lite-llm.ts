@@ -1,17 +1,17 @@
 import { type ModelInfo } from "../model.js"
 
 // https://docs.litellm.ai/
-export const litellmDefaultModelId = "claude-3-7-sonnet-20250219"
+export const litellmDefaultModelId = "claude-sonnet-5-5"
 
 export const litellmDefaultModelInfo: ModelInfo = {
-	maxTokens: 8192,
-	contextWindow: 200_000,
+	maxTokens: 128_000,
+	contextWindow: 1_000_000,
 	supportsImages: true,
 	supportsPromptCache: true,
-	inputPrice: 3.0,
-	outputPrice: 15.0,
-	cacheWritesPrice: 3.75,
-	cacheReadsPrice: 0.3,
+	inputPrice: 2.0,
+	outputPrice: 10.0,
+	cacheWritesPrice: 2.5,
+	cacheReadsPrice: 0.1,
 }
 
 /**

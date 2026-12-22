@@ -23,7 +23,7 @@ import {
 
 export type OpenAiCodexModelId = keyof typeof openAiCodexModels
 
-export const openAiCodexDefaultModelId: OpenAiCodexModelId = "gpt-5.6-sol"
+export const openAiCodexDefaultModelId: OpenAiCodexModelId = "gpt-6-sol"
 
 const gpt62CodexModelInfo = {
 	maxTokens: 128_000,
@@ -149,6 +149,7 @@ export const openAiCodexModels = {
 		description: "GPT-6 Luna: The fastest, most affordable member of the GPT-6 family via ChatGPT subscription",
 	},
 	"gpt-5.6-sol": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 372000,
 		includedTools: ["apply_patch"],
@@ -166,6 +167,7 @@ export const openAiCodexModels = {
 			"GPT-5.6 Sol: OpenAI's flagship model for frontier reasoning, coding, and agentic workflows via ChatGPT subscription",
 	},
 	"gpt-5.6-terra": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 372000,
 		includedTools: ["apply_patch"],
@@ -183,6 +185,7 @@ export const openAiCodexModels = {
 			"GPT-5.6 Terra: Balanced everyday model with GPT-5.5-competitive performance via ChatGPT subscription",
 	},
 	"gpt-5.6-luna": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 372000,
 		includedTools: ["apply_patch"],
@@ -199,6 +202,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.6 Luna: The fastest, most affordable member of the GPT-5.6 family via ChatGPT subscription",
 	},
 	"gpt-5.1-codex-max": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -214,6 +218,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.1 Codex Max: Maximum capability coding model via ChatGPT subscription",
 	},
 	"gpt-5.1-codex": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -229,6 +234,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.1 Codex: GPT-5.1 optimized for agentic coding via ChatGPT subscription",
 	},
 	"gpt-5.3-codex": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -243,6 +249,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.3 Codex: OpenAI's flagship coding model via ChatGPT subscription",
 	},
 	"gpt-5.3-codex-spark": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 128000,
 		includedTools: ["apply_patch"],
@@ -257,6 +264,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.3 Codex Spark: Fast, text-only coding model via ChatGPT subscription",
 	},
 	"gpt-5.2-codex": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -271,6 +279,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.2 Codex: OpenAI's flagship coding model via ChatGPT subscription",
 	},
 	"gpt-5.1": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -287,6 +296,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.1: General GPT-5.1 model via ChatGPT subscription",
 	},
 	"gpt-5": {
+		deprecated: true,
 		releaseDate: "2025-08-07",
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -304,6 +314,7 @@ export const openAiCodexModels = {
 		description: "GPT-5: General GPT-5 model via ChatGPT subscription",
 	},
 	"gpt-5-codex": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -319,6 +330,7 @@ export const openAiCodexModels = {
 		description: "GPT-5 Codex: GPT-5 optimized for agentic coding via ChatGPT subscription",
 	},
 	"gpt-5-codex-mini": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -334,6 +346,7 @@ export const openAiCodexModels = {
 		description: "GPT-5 Codex Mini: Faster coding model via ChatGPT subscription",
 	},
 	"gpt-5.1-codex-mini": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -348,6 +361,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.1 Codex Mini: Faster version for coding tasks via ChatGPT subscription",
 	},
 	"gpt-5.5": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -363,6 +377,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.5: Most capable model via ChatGPT subscription",
 	},
 	"gpt-5.4": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 1_050_000,
 		includedTools: ["apply_patch"],
@@ -378,6 +393,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.4: Formerly most capable model via ChatGPT subscription",
 	},
 	"gpt-5.4-mini": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -393,6 +409,7 @@ export const openAiCodexModels = {
 		description: "GPT-5.4 Mini: Lower-cost GPT-5.4 model via ChatGPT subscription",
 	},
 	"gpt-5.2": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],

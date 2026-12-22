@@ -8,7 +8,7 @@ import { API_MODEL_ID_FIELD, apiModelIdProviderModelShape, createProviderDefinit
 export type VertexModelId = keyof typeof vertexModels
 
 // Sonnet 4.6 supports the same Vertex regions as Sonnet 4.5.
-export const vertexDefaultModelId: VertexModelId = "claude-sonnet-4-6"
+export const vertexDefaultModelId: VertexModelId = "claude-sonnet-5-6"
 
 export const vertexModels = {
 	// Use thinking levels. Google does not support budgets or custom temperature for these models.
@@ -19,6 +19,7 @@ export const vertexModels = {
 	// https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/get-started-with-gemini-4
 	// https://aistudio.google.com/docs/models/gemini-3.8-flash
 	"gemini-3.8-flash": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -116,6 +117,7 @@ export const vertexModels = {
 		cacheReadsPrice: 0.2,
 	},
 	"gemini-3.7-flash": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -131,6 +133,7 @@ export const vertexModels = {
 		supportsReasoningBudget: false,
 	},
 	"gemini-3.6-flash": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -146,6 +149,7 @@ export const vertexModels = {
 		supportsReasoningBudget: false,
 	},
 	"gemini-3.5-flash": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -159,6 +163,7 @@ export const vertexModels = {
 		supportsReasoningBudget: false,
 	},
 	"gemini-3.1-pro-preview": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -188,6 +193,7 @@ export const vertexModels = {
 		],
 	},
 	"gemini-3.1-pro-preview-customtools": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -217,6 +223,7 @@ export const vertexModels = {
 		],
 	},
 	"gemini-3-pro-preview": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -245,6 +252,7 @@ export const vertexModels = {
 		],
 	},
 	"gemini-3-flash-preview": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -259,6 +267,7 @@ export const vertexModels = {
 		cacheReadsPrice: 0.05,
 	},
 	"gemini-2.5-flash-preview-05-20:thinking": {
+		deprecated: true,
 		releaseDate: "2025-05-20",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -272,6 +281,7 @@ export const vertexModels = {
 		requiredReasoningBudget: true,
 	},
 	"gemini-2.5-flash-preview-05-20": {
+		deprecated: true,
 		releaseDate: "2025-05-20",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -297,6 +307,7 @@ export const vertexModels = {
 		supportsReasoningBudget: true,
 	},
 	"gemini-2.5-flash-preview-04-17:thinking": {
+		deprecated: true,
 		releaseDate: "2025-04-17",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -310,6 +321,7 @@ export const vertexModels = {
 		requiredReasoningBudget: true,
 	},
 	"gemini-2.5-flash-preview-04-17": {
+		deprecated: true,
 		releaseDate: "2025-04-17",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -320,6 +332,7 @@ export const vertexModels = {
 		outputPrice: 0.6,
 	},
 	"gemini-2.5-pro-preview-03-25": {
+		deprecated: true,
 		releaseDate: "2025-03-25",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -330,6 +343,7 @@ export const vertexModels = {
 		outputPrice: 15,
 	},
 	"gemini-2.5-pro-preview-05-06": {
+		deprecated: true,
 		releaseDate: "2025-05-06",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -340,6 +354,7 @@ export const vertexModels = {
 		outputPrice: 15,
 	},
 	"gemini-2.5-pro-preview-06-05": {
+		deprecated: true,
 		releaseDate: "2025-06-05",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -380,6 +395,7 @@ export const vertexModels = {
 		],
 	},
 	"gemini-2.5-pro-exp-03-25": {
+		deprecated: true,
 		releaseDate: "2025-03-25",
 		maxTokens: 65_535,
 		contextWindow: 1_048_576,
@@ -390,6 +406,7 @@ export const vertexModels = {
 		outputPrice: 0,
 	},
 	"gemini-2.0-pro-exp-02-05": {
+		deprecated: true,
 		releaseDate: "2025-02-05",
 		maxTokens: 8192,
 		contextWindow: 2_097_152,
@@ -400,6 +417,7 @@ export const vertexModels = {
 		outputPrice: 0,
 	},
 	"gemini-2.0-flash-001": {
+		deprecated: true,
 		releaseDate: "2025-02-05",
 		maxTokens: 8192,
 		contextWindow: 1_048_576,
@@ -410,6 +428,7 @@ export const vertexModels = {
 		outputPrice: 0.6,
 	},
 	"gemini-2.0-flash-lite-001": {
+		deprecated: true,
 		releaseDate: "2025-02-25",
 		maxTokens: 8192,
 		contextWindow: 1_048_576,
@@ -420,6 +439,7 @@ export const vertexModels = {
 		outputPrice: 0.3,
 	},
 	"gemini-2.0-flash-thinking-exp-01-21": {
+		deprecated: true,
 		releaseDate: "2025-01-21",
 		maxTokens: 8192,
 		contextWindow: 32_768,
@@ -430,6 +450,7 @@ export const vertexModels = {
 		outputPrice: 0,
 	},
 	"gemini-1.5-flash-002": {
+		deprecated: true,
 		releaseDate: "2024-09-24",
 		maxTokens: 8192,
 		contextWindow: 1_048_576,
@@ -440,6 +461,7 @@ export const vertexModels = {
 		outputPrice: 0.3,
 	},
 	"gemini-1.5-pro-002": {
+		deprecated: true,
 		releaseDate: "2024-09-24",
 		maxTokens: 8192,
 		contextWindow: 2_097_152,
@@ -450,6 +472,7 @@ export const vertexModels = {
 		outputPrice: 5,
 	},
 	"claude-sonnet-4@20250514": {
+		deprecated: true,
 		releaseDate: "2025-05-14",
 		maxTokens: 8192,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
@@ -495,6 +518,7 @@ export const vertexModels = {
 		],
 	},
 	"claude-sonnet-4-6": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
@@ -516,6 +540,7 @@ export const vertexModels = {
 		],
 	},
 	"claude-sonnet-5": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 1_000_000, // 1M context window native (no beta header required)
 		supportsImages: true,
@@ -560,6 +585,7 @@ export const vertexModels = {
 			"Claude Sonnet 5.6 is the best combination of speed and intelligence, with always-on adaptive thinking.",
 	},
 	"claude-haiku-4-5@20251001": {
+		deprecated: true,
 		releaseDate: "2025-10-01",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -572,6 +598,7 @@ export const vertexModels = {
 		supportsReasoningBudget: true,
 	},
 	"claude-opus-4-6": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
@@ -593,6 +620,7 @@ export const vertexModels = {
 		],
 	},
 	"claude-opus-4-7": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
@@ -616,6 +644,7 @@ export const vertexModels = {
 		],
 	},
 	"claude-opus-4-8": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
@@ -639,6 +668,7 @@ export const vertexModels = {
 		],
 	},
 	"claude-opus-5": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 1_000_000, // 1M context window native (no beta header required)
 		supportsImages: true,
@@ -721,6 +751,7 @@ export const vertexModels = {
 			"Claude Fable 5.2 is built for demanding reasoning and long-horizon agentic work, with always-on adaptive thinking.",
 	},
 	"claude-fable-5-1": {
+		deprecated: true,
 		maxTokens: 128_000,
 		contextWindow: 1_000_000,
 		supportsImages: true,
@@ -736,6 +767,7 @@ export const vertexModels = {
 			"Claude Fable 5.1 extends Fable 5 with stronger long-running agentic coding, multistep research, and document work.",
 	},
 	"claude-fable-5": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 1_000_000,
 		supportsImages: true,
@@ -751,6 +783,7 @@ export const vertexModels = {
 			"Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",
 	},
 	"claude-opus-4-5@20251101": {
+		deprecated: true,
 		releaseDate: "2025-11-01",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -763,6 +796,7 @@ export const vertexModels = {
 		supportsReasoningBudget: true,
 	},
 	"claude-opus-4-1@20250805": {
+		deprecated: true,
 		releaseDate: "2025-08-05",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -775,6 +809,7 @@ export const vertexModels = {
 		supportsReasoningBudget: true,
 	},
 	"claude-opus-4@20250514": {
+		deprecated: true,
 		releaseDate: "2025-05-14",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -786,6 +821,7 @@ export const vertexModels = {
 		cacheReadsPrice: 1.5,
 	},
 	"claude-3-7-sonnet@20250219:thinking": {
+		deprecated: true,
 		releaseDate: "2025-02-19",
 		maxTokens: 64_000,
 		contextWindow: 200_000,
@@ -799,6 +835,7 @@ export const vertexModels = {
 		requiredReasoningBudget: true,
 	},
 	"claude-3-7-sonnet@20250219": {
+		deprecated: true,
 		releaseDate: "2025-02-19",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -810,6 +847,7 @@ export const vertexModels = {
 		cacheReadsPrice: 0.3,
 	},
 	"claude-3-5-sonnet-v2@20241022": {
+		deprecated: true,
 		releaseDate: "2024-10-22",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -821,6 +859,7 @@ export const vertexModels = {
 		cacheReadsPrice: 0.3,
 	},
 	"claude-3-5-sonnet@20240620": {
+		deprecated: true,
 		releaseDate: "2024-06-20",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -832,6 +871,7 @@ export const vertexModels = {
 		cacheReadsPrice: 0.3,
 	},
 	"claude-3-5-haiku@20241022": {
+		deprecated: true,
 		releaseDate: "2024-10-22",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -843,6 +883,7 @@ export const vertexModels = {
 		cacheReadsPrice: 0.1,
 	},
 	"claude-3-opus@20240229": {
+		deprecated: true,
 		releaseDate: "2024-02-29",
 		maxTokens: 4096,
 		contextWindow: 200_000,
@@ -854,6 +895,7 @@ export const vertexModels = {
 		cacheReadsPrice: 1.5,
 	},
 	"claude-3-haiku@20240307": {
+		deprecated: true,
 		releaseDate: "2024-03-07",
 		maxTokens: 4096,
 		contextWindow: 200_000,
@@ -865,6 +907,7 @@ export const vertexModels = {
 		cacheReadsPrice: 0.03,
 	},
 	"gemini-2.5-flash-lite-preview-06-17": {
+		deprecated: true,
 		releaseDate: "2025-06-17",
 		maxTokens: 64_000,
 		contextWindow: 1_048_576,

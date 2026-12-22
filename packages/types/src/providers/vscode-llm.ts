@@ -68,6 +68,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 677108,
 	},
 	"claude-opus-5": {
+		deprecated: true,
 		contextWindow: 935793,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -80,6 +81,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 680456,
 	},
 	"claude-opus-4.8": {
+		deprecated: true,
 		contextWindow: 679560,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -92,6 +94,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 197897,
 	},
 	"claude-opus-4.7": {
+		deprecated: true,
 		contextWindow: 197897,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -104,6 +107,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 197897,
 	},
 	"claude-opus-4.6": {
+		deprecated: true,
 		contextWindow: 197897,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -116,6 +120,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 197897,
 	},
 	"claude-opus-4.5": {
+		deprecated: true,
 		contextWindow: 167790,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -207,6 +212,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 269903,
 	},
 	"gpt-5.6-sol-fast": {
+		deprecated: true,
 		contextWindow: 921793,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -247,6 +253,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 269122,
 	},
 	"claude-fable-5.1": {
+		deprecated: true,
 		contextWindow: 935793,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -257,6 +264,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 660686,
 	},
 	"claude-fable-5": {
+		deprecated: true,
 		contextWindow: 935793,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -346,6 +354,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 271119,
 	},
 	"claude-sonnet-5": {
+		deprecated: true,
 		contextWindow: 925449,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -358,6 +367,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 925449,
 	},
 	"claude-sonnet-4.6": {
+		deprecated: true,
 		contextWindow: 197896,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -370,6 +380,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 197896,
 	},
 	"claude-sonnet-4.5": {
+		deprecated: true,
 		contextWindow: 167790,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -382,6 +393,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 167790,
 	},
 	"claude-haiku-4.5": {
+		deprecated: true,
 		contextWindow: 135790,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -406,6 +418,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 266789,
 	},
 	"gpt-5.6-luna": {
+		deprecated: true,
 		contextWindow: 199753,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -418,6 +431,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 199753,
 	},
 	"gpt-5.6-sol": {
+		deprecated: true,
 		contextWindow: 271785,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -430,6 +444,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 271785,
 	},
 	"gpt-5.6-terra": {
+		deprecated: true,
 		contextWindow: 271785,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -442,6 +457,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 271785,
 	},
 	"gpt-5.5": {
+		deprecated: true,
 		contextWindow: 268426,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -454,6 +470,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 268426,
 	},
 	"gpt-5.4": {
+		deprecated: true,
 		contextWindow: 268424,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -466,6 +483,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 268424,
 	},
 	"gpt-5.4-mini": {
+		deprecated: true,
 		contextWindow: 271790,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -478,6 +496,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 271790,
 	},
 	"gpt-5.3-codex": {
+		deprecated: true,
 		contextWindow: 271790,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -490,6 +509,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 271790,
 	},
 	"gpt-5-mini": {
+		deprecated: true,
 		releaseDate: "2025-08-07",
 		contextWindow: 127790,
 		supportsImages: true,
@@ -503,6 +523,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 127790,
 	},
 	"gpt-4o-mini": {
+		deprecated: true,
 		releaseDate: "2024-07-18",
 		contextWindow: 12078,
 		supportsImages: false,
@@ -542,6 +563,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 199783,
 	},
 	"gemini-3.8-flash": {
+		deprecated: true,
 		contextWindow: 982833,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -555,6 +577,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 955113,
 	},
 	"gemini-3.7-flash": {
+		deprecated: true,
 		contextWindow: 935793,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -567,6 +590,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 935783,
 	},
 	"gemini-3.6-flash": {
+		deprecated: true,
 		contextWindow: 935793,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -579,6 +603,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 935785,
 	},
 	"gemini-3.1-pro-preview": {
+		deprecated: true,
 		contextWindow: 197897,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -591,6 +616,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 197897,
 	},
 	"gemini-3.5-flash": {
+		deprecated: true,
 		contextWindow: 197895,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -603,6 +629,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 197895,
 	},
 	"gemini-3-flash": {
+		deprecated: true,
 		contextWindow: 108594,
 		supportsImages: true,
 		supportsPromptCache: false,
@@ -615,6 +642,7 @@ export const vscodeLlmModels = {
 		maxInputTokens: 108594,
 	},
 	"gemini-2.5-pro": {
+		deprecated: true,
 		releaseDate: "2025-06-17",
 		contextWindow: 108594,
 		supportsImages: true,

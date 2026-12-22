@@ -5,6 +5,7 @@ import type { ModelInfo } from "../model.js"
 
 export const legacyModels = {
 	"gpt-5": {
+		deprecated: true,
 		releaseDate: "2025-08-07",
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -26,6 +27,7 @@ export const legacyModels = {
 		description: "GPT-5: The best model for coding and agentic tasks across domains",
 	},
 	"gpt-5-mini": {
+		deprecated: true,
 		releaseDate: "2025-08-07",
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -47,6 +49,7 @@ export const legacyModels = {
 		description: "GPT-5 Mini: A faster, more cost-efficient version of GPT-5 for well-defined tasks",
 	},
 	"gpt-5-codex": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -63,6 +66,7 @@ export const legacyModels = {
 		description: "GPT-5-Codex: A version of GPT-5 optimized for agentic coding in Codex",
 	},
 	"gpt-5-nano": {
+		deprecated: true,
 		releaseDate: "2025-08-07",
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -81,6 +85,7 @@ export const legacyModels = {
 		description: "GPT-5 Nano: Fastest, most cost-efficient version of GPT-5",
 	},
 	"gpt-5-chat-latest": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -93,6 +98,7 @@ export const legacyModels = {
 		description: "GPT-5 Chat: Optimized for conversational AI and non-reasoning tasks",
 	},
 	"gpt-4.1": {
+		deprecated: true,
 		releaseDate: "2025-04-14",
 		maxTokens: 32_768,
 		contextWindow: 1_047_576,
@@ -109,6 +115,7 @@ export const legacyModels = {
 		],
 	},
 	"gpt-4.1-mini": {
+		deprecated: true,
 		releaseDate: "2025-04-14",
 		maxTokens: 32_768,
 		contextWindow: 1_047_576,
@@ -125,6 +132,7 @@ export const legacyModels = {
 		],
 	},
 	"gpt-4.1-nano": {
+		deprecated: true,
 		releaseDate: "2025-04-14",
 		maxTokens: 32_768,
 		contextWindow: 1_047_576,
@@ -158,6 +166,7 @@ export const legacyModels = {
 		],
 	},
 	"o3-high": {
+		deprecated: true,
 		releaseDate: "2025-04-16",
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -170,6 +179,7 @@ export const legacyModels = {
 		supportsTemperature: false,
 	},
 	"o3-low": {
+		deprecated: true,
 		releaseDate: "2025-04-16",
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -182,6 +192,7 @@ export const legacyModels = {
 		supportsTemperature: false,
 	},
 	"o4-mini": {
+		deprecated: true,
 		releaseDate: "2025-04-16",
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -199,6 +210,7 @@ export const legacyModels = {
 		],
 	},
 	"o4-mini-high": {
+		deprecated: true,
 		releaseDate: "2025-04-16",
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -211,6 +223,7 @@ export const legacyModels = {
 		supportsTemperature: false,
 	},
 	"o4-mini-low": {
+		deprecated: true,
 		releaseDate: "2025-04-16",
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -223,6 +236,7 @@ export const legacyModels = {
 		supportsTemperature: false,
 	},
 	"o3-mini": {
+		deprecated: true,
 		releaseDate: "2025-01-31",
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -236,6 +250,7 @@ export const legacyModels = {
 		supportsTemperature: false,
 	},
 	"o3-mini-high": {
+		deprecated: true,
 		releaseDate: "2025-01-31",
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -248,6 +263,7 @@ export const legacyModels = {
 		supportsTemperature: false,
 	},
 	"o3-mini-low": {
+		deprecated: true,
 		releaseDate: "2025-01-31",
 		maxTokens: 100_000,
 		contextWindow: 200_000,
@@ -271,6 +287,7 @@ export const legacyModels = {
 		supportsTemperature: false,
 	},
 	"o1-preview": {
+		deprecated: true,
 		releaseDate: "2024-09-12",
 		maxTokens: 32_768,
 		contextWindow: 128_000,
@@ -282,6 +299,7 @@ export const legacyModels = {
 		supportsTemperature: false,
 	},
 	"o1-mini": {
+		deprecated: true,
 		releaseDate: "2024-09-12",
 		maxTokens: 65_536,
 		contextWindow: 128_000,
@@ -293,6 +311,7 @@ export const legacyModels = {
 		supportsTemperature: false,
 	},
 	"gpt-4o": {
+		deprecated: true,
 		releaseDate: "2024-05-13",
 		maxTokens: 16_384,
 		contextWindow: 128_000,
@@ -307,6 +326,7 @@ export const legacyModels = {
 		],
 	},
 	"gpt-4o-mini": {
+		deprecated: true,
 		releaseDate: "2024-07-18",
 		maxTokens: 16_384,
 		contextWindow: 128_000,
@@ -321,6 +341,7 @@ export const legacyModels = {
 		],
 	},
 	"codex-mini-latest": {
+		deprecated: true,
 		maxTokens: 16_384,
 		contextWindow: 200_000,
 		supportsImages: false,
@@ -334,6 +355,7 @@ export const legacyModels = {
 	},
 	// Dated clones (snapshots) preserved for backward compatibility
 	"gpt-5-2025-08-07": {
+		deprecated: true,
 		releaseDate: "2025-08-07",
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -355,6 +377,7 @@ export const legacyModels = {
 		description: "GPT-5: The best model for coding and agentic tasks across domains",
 	},
 	"gpt-5-mini-2025-08-07": {
+		deprecated: true,
 		releaseDate: "2025-08-07",
 		maxTokens: 128000,
 		contextWindow: 400000,
@@ -376,6 +399,7 @@ export const legacyModels = {
 		description: "GPT-5 Mini: A faster, more cost-efficient version of GPT-5 for well-defined tasks",
 	},
 	"gpt-5-nano-2025-08-07": {
+		deprecated: true,
 		releaseDate: "2025-08-07",
 		maxTokens: 128000,
 		contextWindow: 400000,

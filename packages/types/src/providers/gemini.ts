@@ -7,13 +7,14 @@ import { API_MODEL_ID_FIELD, apiModelIdProviderModelShape, createProviderDefinit
 // https://ai.google.dev/gemini-api/docs/models/gemini
 export type GeminiModelId = keyof typeof geminiModels
 
-export const geminiDefaultModelId: GeminiModelId = "gemini-3.1-pro-preview"
+export const geminiDefaultModelId: GeminiModelId = "gemini-4-neon"
 
 export const geminiModels = {
 	// Use thinking levels. Google does not support budgets or custom temperature for these models.
 	// https://aistudio.google.com/docs/thinking
 	// https://aistudio.google.com/docs/models/gemini-3.8-flash
 	"gemini-3.8-flash": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -125,6 +126,7 @@ export const geminiModels = {
 		supportsReasoningBudget: false,
 	},
 	"gemini-3.6-flash": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -154,6 +156,7 @@ export const geminiModels = {
 		supportsReasoningBudget: false,
 	},
 	"gemini-3.1-pro-preview": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -183,6 +186,7 @@ export const geminiModels = {
 		],
 	},
 	"gemini-3.1-pro-preview-customtools": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -241,6 +245,7 @@ export const geminiModels = {
 		],
 	},
 	"gemini-3-flash-preview": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -256,6 +261,7 @@ export const geminiModels = {
 	},
 	// 3.x Flash Lite models
 	"gemini-3.5-flash-lite": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -270,6 +276,7 @@ export const geminiModels = {
 		supportsReasoningBudget: false,
 	},
 	"gemini-3.1-flash-lite": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,

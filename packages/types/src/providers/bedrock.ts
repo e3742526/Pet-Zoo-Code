@@ -13,7 +13,7 @@ import {
 
 export type BedrockModelId = keyof typeof bedrockModels
 
-export const bedrockDefaultModelId: BedrockModelId = "anthropic.claude-sonnet-4-5-20250929-v1:0"
+export const bedrockDefaultModelId: BedrockModelId = "anthropic.claude-sonnet-5-6"
 
 export const bedrockDefaultPromptRouterModelId: BedrockModelId = "anthropic.claude-3-sonnet-20240229-v1:0"
 
@@ -23,6 +23,7 @@ export const bedrockDefaultPromptRouterModelId: BedrockModelId = "anthropic.clau
 // feature.
 export const bedrockModels = {
 	"anthropic.claude-sonnet-4-5-20250929-v1:0": {
+		deprecated: true,
 		releaseDate: "2025-09-29",
 		maxTokens: 64_000,
 		contextWindow: 200_000,
@@ -39,6 +40,7 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 	},
 	"anthropic.claude-sonnet-4-6": {
+		deprecated: true,
 		maxTokens: 64_000,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
@@ -65,6 +67,7 @@ export const bedrockModels = {
 		],
 	},
 	"anthropic.claude-sonnet-5": {
+		deprecated: true,
 		maxTokens: 128_000,
 		supportsMaxTokens: true,
 		contextWindow: 1_000_000, // 1M context window native (no beta header required)
@@ -194,6 +197,7 @@ export const bedrockModels = {
 		cachableFields: ["system"],
 	},
 	"anthropic.claude-sonnet-4-20250514-v1:0": {
+		deprecated: true,
 		releaseDate: "2025-05-14",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -210,6 +214,7 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 	},
 	"anthropic.claude-opus-4-1-20250805-v1:0": {
+		deprecated: true,
 		releaseDate: "2025-08-05",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -226,6 +231,7 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 	},
 	"anthropic.claude-opus-4-6-v1": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
@@ -252,6 +258,7 @@ export const bedrockModels = {
 		],
 	},
 	"anthropic.claude-opus-4-7": {
+		deprecated: true,
 		maxTokens: 128_000,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
@@ -278,6 +285,7 @@ export const bedrockModels = {
 		],
 	},
 	"anthropic.claude-opus-4-8": {
+		deprecated: true,
 		maxTokens: 128_000,
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
@@ -305,6 +313,7 @@ export const bedrockModels = {
 		],
 	},
 	"anthropic.claude-opus-5": {
+		deprecated: true,
 		maxTokens: 128_000,
 		supportsMaxTokens: true,
 		contextWindow: 1_000_000, // 1M context window native (no beta header required)
@@ -426,6 +435,7 @@ export const bedrockModels = {
 			"Claude Fable 5.2 is built for demanding reasoning and long-horizon agentic work, with always-on adaptive thinking.",
 	},
 	"anthropic.claude-fable-5-1": {
+		deprecated: true,
 		maxTokens: 128_000,
 		contextWindow: 1_000_000,
 		supportsImages: true,
@@ -445,6 +455,7 @@ export const bedrockModels = {
 			"Claude Fable 5.1 extends Fable 5 with stronger long-running agentic coding, multistep research, and document work.",
 	},
 	"anthropic.claude-fable-5": {
+		deprecated: true,
 		maxTokens: 8192,
 		contextWindow: 1_000_000,
 		supportsImages: true,
@@ -464,6 +475,7 @@ export const bedrockModels = {
 			"Claude Fable 5 is Anthropic's most capable widely released model for the most demanding reasoning and long-horizon agentic work.",
 	},
 	"anthropic.claude-opus-4-5-20251101-v1:0": {
+		deprecated: true,
 		releaseDate: "2025-11-01",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -480,6 +492,7 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 	},
 	"anthropic.claude-opus-4-20250514-v1:0": {
+		deprecated: true,
 		releaseDate: "2025-05-14",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -496,6 +509,7 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 	},
 	"anthropic.claude-3-7-sonnet-20250219-v1:0": {
+		deprecated: true,
 		releaseDate: "2025-02-19",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -512,6 +526,7 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 	},
 	"anthropic.claude-3-5-sonnet-20241022-v2:0": {
+		deprecated: true,
 		releaseDate: "2024-10-22",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -527,6 +542,7 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 	},
 	"anthropic.claude-3-5-haiku-20241022-v1:0": {
+		deprecated: true,
 		releaseDate: "2024-10-22",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -542,6 +558,7 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 	},
 	"anthropic.claude-haiku-4-5-20251001-v1:0": {
+		deprecated: true,
 		releaseDate: "2025-10-01",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -558,6 +575,7 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 	},
 	"anthropic.claude-3-5-sonnet-20240620-v1:0": {
+		deprecated: true,
 		releaseDate: "2024-06-20",
 		maxTokens: 8192,
 		contextWindow: 200_000,
@@ -567,6 +585,7 @@ export const bedrockModels = {
 		outputPrice: 15.0,
 	},
 	"anthropic.claude-3-opus-20240229-v1:0": {
+		deprecated: true,
 		releaseDate: "2024-02-29",
 		maxTokens: 4096,
 		contextWindow: 200_000,
@@ -576,6 +595,7 @@ export const bedrockModels = {
 		outputPrice: 75.0,
 	},
 	"anthropic.claude-3-sonnet-20240229-v1:0": {
+		deprecated: true,
 		releaseDate: "2024-02-29",
 		maxTokens: 4096,
 		contextWindow: 200_000,
@@ -585,6 +605,7 @@ export const bedrockModels = {
 		outputPrice: 15.0,
 	},
 	"anthropic.claude-3-haiku-20240307-v1:0": {
+		deprecated: true,
 		releaseDate: "2024-03-07",
 		maxTokens: 4096,
 		contextWindow: 200_000,

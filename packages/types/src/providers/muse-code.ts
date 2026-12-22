@@ -49,10 +49,12 @@ export const museCodeModels = {
 	},
 	"muse-ember-1.0": {
 		...museCodeBaseModelInfo,
+		deprecated: true,
 		description: "Muse Ember 1.0 - billed to your Muse Code subscription.",
 	},
 	"muse-spark-1.2": {
 		...museCodeBaseModelInfo,
+		deprecated: true,
 		description: "Muse Spark 1.2 - previous Spark release, billed to your Muse Code subscription.",
 	},
 } as const satisfies Record<string, ModelInfo>

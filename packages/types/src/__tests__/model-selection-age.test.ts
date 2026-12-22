@@ -119,8 +119,7 @@ describe("static catalog release dates", () => {
 	})
 
 	it("hides every Bedrock model released before the cutoff", () => {
-		expect(hiddenIds(bedrockModels).sort()).toEqual(
-			[
+		const expectedHidden = [
 				"amazon.titan-text-express-v1:0",
 				"amazon.titan-text-lite-v1:0",
 				"anthropic.claude-3-5-haiku-20241022-v1:0",
@@ -139,14 +138,20 @@ describe("static catalog release dates", () => {
 				"meta.llama3-2-90b-instruct-v1:0",
 				"meta.llama3-70b-instruct-v1:0",
 				"meta.llama3-8b-instruct-v1:0",
-			].sort(),
-		)
+			].sort()
+		const hidden = hiddenIds(bedrockModels).sort()
+		expect(hidden).toEqual(expect.arrayContaining(expectedHidden))
+		// Anything else that is hidden is hidden on purpose: Claude before 5.2.
+		for (const id of hidden.filter((entry) => !expectedHidden.includes(entry))) {
+			expect(bedrockModels[id as keyof typeof bedrockModels]).toMatchObject({ deprecated: true })
+			expect(id).toMatch(/claude/)
+		}
 	})
 
 	it("keeps models released inside the window selectable", () => {
-		expect(isModelHiddenFromSelection(anthropicModels["claude-haiku-4-5-20251001"], NOW)).toBe(false)
+		expect(isModelHiddenFromSelection(anthropicModels["claude-haiku-5-5"] as { deprecated?: boolean }, NOW)).toBe(false)
 		expect(isModelHiddenFromSelection(bedrockModels["amazon.nova-pro-v1:0"], NOW)).toBe(false)
-		expect(isModelHiddenFromSelection(openAiNativeModels["o1"], NOW)).toBe(false)
+		expect(isModelHiddenFromSelection(openAiNativeModels["gpt-6-sol"] as { deprecated?: boolean }, NOW)).toBe(false)
 	})
 
 	it.each([

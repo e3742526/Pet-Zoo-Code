@@ -54,7 +54,7 @@ Project maintainers can define and clarify the representation of a project.
 
 ## Enforcement
 
-To report abusive, harassing, or otherwise unacceptable behavior, contact the project team at support@zoocode.dev. The project team reviews and investigates all complaints. The project team responds in the way that it considers necessary and appropriate for the circumstances. The project team must keep the identity of the reporter of an incident confidential. The project team can post more details about specific enforcement policies separately.
+To report abusive, harassing, or otherwise unacceptable behavior, contact the fork maintainer in private. The project team reviews and investigates all complaints. The project team responds in the way that it considers necessary and appropriate for the circumstances. The project team must keep the identity of the reporter of an incident confidential. The project team can post more details about specific enforcement policies separately.
 
 Project maintainers must follow and enforce the Code of Conduct in good faith. If they do not, they can face temporary or permanent consequences. Other members of the project leadership decide the consequences.
 

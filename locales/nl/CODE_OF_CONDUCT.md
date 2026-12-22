@@ -66,7 +66,7 @@ Projectbeheerders kunnen bepalen en verduidelijken wat het vertegenwoordigen van
 
 ## Handhaving
 
-Meld misbruik, intimidatie of ander onaanvaardbaar gedrag bij het projectteam via support@zoocode.dev. Het projectteam beoordeelt en onderzoekt alle klachten. Het team reageert op de manier die het nodig en passend vindt voor de omstandigheden. Het team moet de identiteit van de melder van een incident vertrouwelijk houden. Het team kan meer details over specifieke handhavingsregels apart publiceren.
+Meld misbruik, intimidatie of ander onaanvaardbaar gedrag bij het projectteam. Het projectteam beoordeelt en onderzoekt alle klachten. Het team reageert op de manier die het nodig en passend vindt voor de omstandigheden. Het team moet de identiteit van de melder van een incident vertrouwelijk houden. Het team kan meer details over specifieke handhavingsregels apart publiceren.
 
 Projectbeheerders moeten de gedragscode te goeder trouw volgen en handhaven. Als ze dit niet doen, kunnen er tijdelijke of permanente gevolgen zijn. Andere leden van de projectleiding bepalen de gevolgen.
 

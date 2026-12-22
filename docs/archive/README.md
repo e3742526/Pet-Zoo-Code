@@ -33,7 +33,14 @@ Current guidance lives in the files under `docs/` that remain outside this archi
 [workflow audit report](workflow-dataflow-audit-report.md), which links to it as
 its follow-up record.
 
-Note: `aggregate-opt-24NOV2026.md` and `optimization-review-2026-11-24.md` cite
-`gem-neon-opt-24NOV2026.md`, which was never present in this repository (only
-`gem-hydro-parentrepo-survey-24NOV2026.md` existed at the root). Treat those
-citations as dangling references to a lost source file.
+## Added later on 2026-12-22
+
+| File | What it was |
+| --- | --- |
+| `gem-neon-opt-24NOV2026.md` | Gemini Neon optimization findings (24 NOV 2026), a source for `aggregate-opt-24NOV2026.md` |
+| `gem-assess-modularity-chatrow_tsx.md` | Modularity assessment: ChatRow.tsx |
+| `gem-assess-modularity-mcphub_ts.md` | Modularity assessment: McpHub.ts |
+| `gem-assess-modularity-presentassistantmessage_ts.md` | Modularity assessment: presentAssistantMessage.ts |
+| `gem-assess-modularity-vscode_lm_ts.md` | Modularity assessment: vscode-lm.ts |
+| `patch-logs/2026-12-13-command-output-and-summaries.md` | Repair record: command output and summaries |
+| `patch-logs/2026-12-21-apply-patch-moves-and-sections.md` | Repair record: `apply_patch` moves and repeated sections |

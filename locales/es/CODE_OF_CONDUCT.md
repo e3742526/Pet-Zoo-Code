@@ -66,7 +66,7 @@ Los mantenedores del proyecto pueden definir y aclarar qué significa representa
 
 ## Aplicación
 
-Para informar de un comportamiento abusivo, de acoso o de otros comportamientos inaceptables, contacta con el equipo del proyecto en support@zoocode.dev. El equipo revisa e investiga todas las quejas. Responde de la manera que considera necesaria y adecuada a las circunstancias. El equipo debe mantener en secreto la identidad de quien informa de un incidente. Puede publicar por separado más detalles sobre las políticas de aplicación concretas.
+Para informar de un comportamiento abusivo, de acoso o de otros comportamientos inaceptables, contacta con el equipo del proyecto. El equipo revisa e investiga todas las quejas. Responde de la manera que considera necesaria y adecuada a las circunstancias. El equipo debe mantener en secreto la identidad de quien informa de un incidente. Puede publicar por separado más detalles sobre las políticas de aplicación concretas.
 
 Los mantenedores del proyecto deben seguir y hacer cumplir el código de conducta de buena fe. Si no lo hacen, pueden afrontar consecuencias temporales o permanentes. Otros miembros de la dirección del proyecto deciden esas consecuencias.
 

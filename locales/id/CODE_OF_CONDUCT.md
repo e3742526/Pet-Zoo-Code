@@ -66,7 +66,7 @@ Pengelola proyek bisa menentukan dan menjelaskan apa yang termasuk mewakili proy
 
 ## Penegakan
 
-Untuk melaporkan perilaku kasar, melecehkan, atau perilaku lain yang tidak bisa diterima, hubungi tim proyek di support@zoocode.dev. Tim proyek meninjau dan menyelidiki semua keluhan. Tim merespons dengan cara yang dianggap perlu dan sesuai dengan keadaan. Tim harus merahasiakan identitas pelapor insiden. Tim bisa menerbitkan detail tambahan tentang kebijakan penegakan tertentu secara terpisah.
+Untuk melaporkan perilaku kasar, melecehkan, atau perilaku lain yang tidak bisa diterima, hubungi tim proyek. Tim proyek meninjau dan menyelidiki semua keluhan. Tim merespons dengan cara yang dianggap perlu dan sesuai dengan keadaan. Tim harus merahasiakan identitas pelapor insiden. Tim bisa menerbitkan detail tambahan tentang kebijakan penegakan tertentu secara terpisah.
 
 Pengelola proyek harus mengikuti dan menegakkan kode etik dengan iktikad baik. Jika tidak, mereka bisa menghadapi konsekuensi sementara atau permanen. Anggota lain dari pimpinan proyek menentukan konsekuensinya.
 

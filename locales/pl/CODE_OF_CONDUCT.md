@@ -66,7 +66,7 @@ Opiekunowie mogą określać i wyjaśniać, co oznacza reprezentowanie projektu.
 
 ## Egzekwowanie zasad
 
-Aby zgłosić przemoc, nękanie lub inne niedopuszczalne zachowanie, skontaktuj się z zespołem projektu pod adresem support@zoocode.dev. Zespół analizuje i bada wszystkie skargi. Reaguje w sposób, który uznaje za konieczny i odpowiedni do okoliczności. Musi zachować poufność tożsamości osoby zgłaszającej zdarzenie. Może osobno opublikować więcej szczegółów dotyczących konkretnych zasad egzekwowania kodeksu.
+Aby zgłosić przemoc, nękanie lub inne niedopuszczalne zachowanie, skontaktuj się z zespołem projektu. Zespół analizuje i bada wszystkie skargi. Reaguje w sposób, który uznaje za konieczny i odpowiedni do okoliczności. Musi zachować poufność tożsamości osoby zgłaszającej zdarzenie. Może osobno opublikować więcej szczegółów dotyczących konkretnych zasad egzekwowania kodeksu.
 
 Opiekunowie muszą przestrzegać kodeksu i egzekwować go w dobrej wierze. W przeciwnym razie mogą ponieść tymczasowe lub trwałe konsekwencje. O konsekwencjach decydują inni członkowie kierownictwa projektu.
 

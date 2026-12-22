@@ -1,17 +1,17 @@
 # Security Policy
 
+This fork has no published security contact. Send a security report to the fork maintainer in private. Do not put the details in a public issue.
+
 ## Supported Versions
 
-We actively patch only the most recent minor release of Zoo Code. Older versions receive fixes at our discretion.
+Only the most recent minor release is patched. Older versions can receive fixes at the maintainer's discretion.
 
 ## Reporting a Vulnerability
 
-Email support@zoocode.dev with:
+Include:
 
 - A short summary of the issue
 - Steps to reproduce or a proof of concept
-- Any logs, stack traces, or screenshots that might help us understand the problem
+- Any logs, stack traces, or screenshots that help to understand the problem
 
-We acknowledge reports within 48 hours and aim to release a fix or mitigation within 30 days. While we work on a resolution, please keep the details private.
-
-Thank you for helping us keep Zoo Code users safe.
+Keep the details private until a fix or mitigation is available.

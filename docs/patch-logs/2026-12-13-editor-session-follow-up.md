@@ -1,6 +1,6 @@
 # Editor session follow-up
 
-Work began from `77e021030caef25478f78282dab70069377eb104` on a clean `main` checkout. The requested finishing prompt is the source of the findings. The earlier [command output and summary record](2026-12-13-command-output-and-summaries.md) remains historical.
+Work began from `77e021030caef25478f78282dab70069377eb104` on a clean `main` checkout. The requested finishing prompt is the source of the findings. The earlier [command output and summary record](../archive/patch-logs/2026-12-13-command-output-and-summaries.md) remains historical.
 
 ## Open reliability findings
 

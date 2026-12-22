@@ -66,7 +66,7 @@ Projenin bakım sorumluları proje temsilini tanımlayabilir ve açıklayabilir.
 
 ## Uygulama
 
-Kötüye kullanım, taciz veya başka bir kabul edilemez davranışı bildirmek için support@zoocode.dev adresinden proje ekibiyle iletişime geç. Proje ekibi tüm şikâyetleri inceler ve araştırır. Koşullara göre gerekli ve uygun gördüğü biçimde yanıt verir. Proje ekibi olayı bildiren kişinin kimliğini gizli tutmalıdır. Belirli uygulama politikalarının ayrıntılarını ayrıca yayınlayabilir.
+Kötüye kullanım, taciz veya başka bir kabul edilemez davranışı bildirmek için proje ekibiyle iletişime geç. Proje ekibi tüm şikâyetleri inceler ve araştırır. Koşullara göre gerekli ve uygun gördüğü biçimde yanıt verir. Proje ekibi olayı bildiren kişinin kimliğini gizli tutmalıdır. Belirli uygulama politikalarının ayrıntılarını ayrıca yayınlayabilir.
 
 Projenin bakım sorumluları davranış kurallarına iyi niyetle uymalı ve kuralları uygulamalıdır. Aksi hâlde geçici veya kalıcı sonuçlarla karşılaşabilirler. Sonuçlara proje yönetiminin diğer üyeleri karar verir.
 

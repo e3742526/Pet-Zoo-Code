@@ -66,7 +66,7 @@ Les mainteneurs du projet peuvent définir et expliquer ce que signifie représe
 
 ## Application
 
-Pour signaler un comportement abusif, du harcèlement ou tout autre comportement inacceptable, contacte l'équipe du projet à support@zoocode.dev. L'équipe examine et enquête sur toutes les plaintes. Elle répond de la manière qu'elle juge nécessaire et adaptée aux circonstances. L'équipe doit garder confidentielle l'identité de la personne qui signale un incident. Elle peut publier séparément plus de détails sur des règles d'application précises.
+Pour signaler un comportement abusif, du harcèlement ou tout autre comportement inacceptable, contacte l'équipe du projet. L'équipe examine et enquête sur toutes les plaintes. Elle répond de la manière qu'elle juge nécessaire et adaptée aux circonstances. L'équipe doit garder confidentielle l'identité de la personne qui signale un incident. Elle peut publier séparément plus de détails sur des règles d'application précises.
 
 Les mainteneurs du projet doivent suivre et faire respecter le code de conduite de bonne foi. Sinon, ils peuvent subir des conséquences temporaires ou permanentes. D'autres membres de la direction du projet décident de ces conséquences.
 

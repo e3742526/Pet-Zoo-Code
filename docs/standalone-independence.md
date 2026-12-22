@@ -14,6 +14,8 @@ The VSIX installed in a temporary VS Code profile. The process sandbox blocked n
 
 ## Initial review baseline
 
+This section and the inventory after it describe the code before the removals. Some rows, such as the `ZooCodeOrganization.zoo-code` installation identity, are no longer true. The current extension identity is `e3742526.pet-zoo-code`.
+
 Review baseline `0f2b44050` on `main`. The supplied plan describes the runtime before the fork removed its upstream services. Use the current checkout as the baseline.
 
 ## Dependency inventory
@@ -53,7 +55,7 @@ On November 24, 2026, the webview model picker adopted the same bundled Anthropi
 
 Both regression tests failed before the change and passed after it. The 309 focused webview tests, 71 host tests, and 44 distribution checks passed. The rebuilt VSIX matched the host and webview build outputs. It activated in a temporary VS Code profile under a loopback-only process sandbox, completed a task through the LM Studio mock, and reopened the saved task. The non-loopback control returned `EPERM`.
 
-The fork still has the `ZooCodeOrganization.zoo-code` installation identity. Schedule the identity and migration work before side-by-side distribution. Optional documentation links still point to Zoo Code.
+At that time, the fork still had the `ZooCodeOrganization.zoo-code` installation identity (changed later; see [Separate VS Code installation](#separate-vs-code-installation)). Schedule the identity and migration work before side-by-side distribution. Optional documentation links still point to Zoo Code.
 
 ## OpenRouter endpoint routing
 

@@ -66,7 +66,7 @@ I manutentori possono definire e chiarire cosa significa rappresentare il proget
 
 ## Applicazione delle regole
 
-Per segnalare comportamenti offensivi, molestie o altri comportamenti inaccettabili, contatta il team del progetto all'indirizzo support@zoocode.dev. Il team esamina e indaga su tutte le segnalazioni. Risponde nel modo che ritiene necessario e appropriato alle circostanze. Deve mantenere riservata l'identità di chi segnala un incidente. Può pubblicare separatamente ulteriori dettagli sulle specifiche regole di applicazione.
+Per segnalare comportamenti offensivi, molestie o altri comportamenti inaccettabili, contatta il team del progetto. Il team esamina e indaga su tutte le segnalazioni. Risponde nel modo che ritiene necessario e appropriato alle circostanze. Deve mantenere riservata l'identità di chi segnala un incidente. Può pubblicare separatamente ulteriori dettagli sulle specifiche regole di applicazione.
 
 I manutentori devono seguire e applicare il codice di condotta in buona fede. In caso contrario, possono subire conseguenze temporanee o permanenti. Gli altri membri della direzione del progetto decidono le conseguenze.
 

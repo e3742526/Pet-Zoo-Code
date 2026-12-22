@@ -152,7 +152,7 @@ Learn more: [Using Modes](https://docs.zoocode.dev/basic-usage/using-modes) •
 git clone https://github.com/e3742526/Pet-Zoo-Code.git
 ```
 
-2. **Install dependencies**:
+2. **Install dependencies** (use Node 22.23.4 and pnpm 10.8.1):
 
 ```sh
 pnpm install

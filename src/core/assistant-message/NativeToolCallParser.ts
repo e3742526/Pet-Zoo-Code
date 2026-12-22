@@ -1011,8 +1011,8 @@ export class NativeToolCallParser {
 						nativeArgs = {
 							artifact_id: args.artifact_id,
 							search: args.search,
-							offset: args.offset,
-							limit: args.limit,
+							offset: this.coerceOptionalNumber(args.offset),
+							limit: this.coerceOptionalNumber(args.limit),
 						} as NativeArgsFor<TName>
 					}
 					break

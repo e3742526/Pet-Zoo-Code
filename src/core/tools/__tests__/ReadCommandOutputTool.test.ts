@@ -583,4 +583,33 @@ describe("ReadCommandOutputTool", () => {
 			expect(result).toMatch(/3 \|/)
 		})
 	})
+
+	describe("Pagination bounds validation", () => {
+		it.each([
+			["NaN offset", { artifact_id: "cmd-1706119234567.txt", offset: Number.NaN }, /Invalid offset/],
+			["non-integer offset", { artifact_id: "cmd-1706119234567.txt", offset: 1.5 }, /Invalid offset/],
+			["negative limit", { artifact_id: "cmd-1706119234567.txt", limit: -10 }, /Invalid limit/],
+			["zero limit", { artifact_id: "cmd-1706119234567.txt", limit: 0 }, /Invalid limit/],
+		])("rejects %s before opening the artifact", async (_label, params, pattern) => {
+			await tool.execute(params, mockTask, mockCallbacks)
+			expect(fs.open).not.toHaveBeenCalled()
+			expect(mockTask.didToolFailInCurrentTurn).toBe(true)
+			expect(mockCallbacks.pushToolResult).toHaveBeenCalledWith(expect.stringMatching(pattern))
+		})
+
+		it("clamps oversized limit to the maximum buffer size", async () => {
+			const totalSize = 1024 * 1024
+			vi.mocked(fs.stat).mockResolvedValueOnce({ size: totalSize } as import("node:fs").Stats)
+			mockFileHandle.read.mockImplementation((buf: Buffer) => Promise.resolve({ bytesRead: buf.length }))
+
+			await tool.execute(
+				{ artifact_id: "cmd-1706119234567.txt", limit: 10 * 1024 * 1024 },
+				mockTask,
+				mockCallbacks,
+			)
+
+			const readBuffer = mockFileHandle.read.mock.calls[0]?.[0] as Buffer | undefined
+			expect(readBuffer?.length).toBe(512 * 1024)
+		})
+	})
 })

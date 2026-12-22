@@ -1,4 +1,4 @@
-import { parseAntigravityAllowance, parseMuseAllowance } from "../provider-allowance"
+import { buildAntigravityAllowanceArgs, parseAntigravityAllowance, parseMuseAllowance } from "../provider-allowance"
 
 function antigravityReport(buckets: unknown[]) {
 	return {
@@ -55,4 +55,23 @@ it("reads Muse's percentage used and preserves a fully available or exhausted al
 		},
 	])
 	expect(parseMuseAllowance({ schemaVersion: 1, allowance: null })).toBeUndefined()
+})
+
+it("selects safe Antigravity allowance CLI arguments by version", () => {
+	expect(buildAntigravityAllowanceArgs([1, 5, 19])).toBeUndefined()
+
+	const legacyArgs = buildAntigravityAllowanceArgs([1, 5, 20])
+	expect(legacyArgs).toBeDefined()
+	expect(legacyArgs).toContain("-p")
+	expect(legacyArgs).toContain("/usage")
+	const legacySettings = JSON.parse(legacyArgs![legacyArgs!.indexOf("--settings") + 1]) as Record<string, unknown>
+	expect(legacySettings.disableSlashCommands).toBe(false)
+
+	const modernArgs = buildAntigravityAllowanceArgs([1, 5, 22])
+	expect(modernArgs).toEqual([
+		"--settings",
+		JSON.stringify({ modelProvider: "", notifications: false }),
+		"usage",
+		"--json",
+	])
 })

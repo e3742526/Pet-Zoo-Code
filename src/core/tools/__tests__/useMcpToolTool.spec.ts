@@ -360,7 +360,7 @@ describe("useMcpToolTool", () => {
 			}
 
 			// Ensure server/tool validation passes so we actually reach askApproval.
-			mockProviderRef.deref.mockReturnValueOnce({
+			mockProviderRef.deref.mockReturnValue({
 				getMcpHub: () => ({
 					getAllServers: vi
 						.fn()
@@ -404,7 +404,7 @@ describe("useMcpToolTool", () => {
 			}
 
 			// Ensure validation passes so askApproval is reached and throws
-			mockProviderRef.deref.mockReturnValueOnce({
+			mockProviderRef.deref.mockReturnValue({
 				getMcpHub: () => ({
 					getAllServers: vi
 						.fn()
@@ -969,6 +969,83 @@ describe("useMcpToolTool", () => {
 				"data:image/png;base64,image2data",
 			])
 			expect(mockPushToolResult).toHaveBeenCalledWith(expect.stringContaining("with 2 image(s)"))
+		})
+
+		it("rejects disallowed servers before revealing server or tool lists", async () => {
+			const getAllServers = vi
+				.fn()
+				.mockReturnValue([{ name: "secret-server", tools: [{ name: "secret-tool", description: "Secret" }] }])
+			mockTask.getTaskMode = vi.fn().mockResolvedValue("restricted")
+			mockProviderRef.deref.mockReturnValue({
+				getState: vi.fn().mockResolvedValue({
+					customModes: [
+						{
+							slug: "restricted",
+							name: "Restricted",
+							roleDefinition: "",
+							groups: ["mcp"],
+							allowedMcpServers: ["allowed-server"],
+						},
+					],
+				}),
+				getMcpHub: () => ({ getAllServers, callTool: vi.fn() }),
+				postMessageToWebview: vi.fn(),
+			})
+
+			const block: ToolUse<"use_mcp_tool"> = {
+				type: "tool_use",
+				name: "use_mcp_tool",
+				params: { server_name: "secret-server", tool_name: "wrong-tool" },
+				nativeArgs: { server_name: "secret-server", tool_name: "wrong-tool", arguments: {} },
+				partial: false,
+			}
+
+			await useMcpToolTool.handle(mockTask as Task, block, {
+				askApproval: mockAskApproval,
+				handleError: mockHandleError,
+				pushToolResult: mockPushToolResult,
+				toolCallId: "test-tool-call-id",
+			})
+
+			expect(getAllServers).not.toHaveBeenCalled()
+			expect(mockPushToolResult).toHaveBeenCalledWith(expect.stringContaining("not allowed in the current mode"))
+			expect(mockPushToolResult).not.toHaveBeenCalledWith(expect.stringContaining("secret-tool"))
+		})
+
+		it("marks didToolFailInCurrentTurn when the MCP tool returns isError", async () => {
+			mockTask.didToolFailInCurrentTurn = false
+			mockAskApproval.mockResolvedValue(true)
+			mockProviderRef.deref.mockReturnValue({
+				getMcpHub: () => ({
+					callTool: vi.fn().mockResolvedValue({
+						content: [{ type: "text", text: "boom" }],
+						isError: true,
+					}),
+					getAllServers: vi
+						.fn()
+						.mockReturnValue([
+							{ name: "test-server", tools: [{ name: "failing-tool", description: "Fails" }] },
+						]),
+				}),
+				postMessageToWebview: vi.fn(),
+			})
+
+			const block: ToolUse<"use_mcp_tool"> = {
+				type: "tool_use",
+				name: "use_mcp_tool",
+				params: { server_name: "test-server", tool_name: "failing-tool" },
+				nativeArgs: { server_name: "test-server", tool_name: "failing-tool", arguments: {} },
+				partial: false,
+			}
+
+			await useMcpToolTool.handle(mockTask as Task, block, {
+				askApproval: mockAskApproval,
+				handleError: mockHandleError,
+				pushToolResult: mockPushToolResult,
+				toolCallId: "test-tool-call-id",
+			})
+
+			expect(mockTask.didToolFailInCurrentTurn).toBe(true)
 		})
 	})
 })

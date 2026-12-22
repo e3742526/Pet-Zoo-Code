@@ -52,15 +52,9 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 
 			const { serverName, toolName, parsedArguments } = validation
 
-			// Validate that the tool exists on the server
-			const toolValidation = await this.validateToolExists(task, serverName, toolName, pushToolResult)
-			if (!toolValidation.isValid) {
-				return
-			}
-
 			// Execution-time defense: reject invocation of a server not permitted by the mode's
-			// allowedMcpServers allowlist, even if the model referenced it from history. This runs
-			// before approval/execution so a disallowed server can never be reached.
+			// allowedMcpServers allowlist before querying server/tool metadata, so disallowed
+			// servers and their tool lists are never revealed in restricted modes.
 			const serverAllowed = await ensureMcpServerAllowed(
 				task,
 				"use_mcp_tool",
@@ -69,6 +63,12 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 				formatResponse.toolError,
 			)
 			if (!serverAllowed) {
+				return
+			}
+
+			// Validate that the tool exists on the server
+			const toolValidation = await this.validateToolExists(task, serverName, toolName, pushToolResult)
+			if (!toolValidation.isValid) {
 				return
 			}
 
@@ -379,6 +379,10 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 					(outputText || (images.length > 0 ? `[${images.length} image(s) received]` : ""))
 			}
 
+			if (toolResult.isError) {
+				task.didToolFailInCurrentTurn = true
+			}
+
 			// Send completion status
 			await this.sendExecutionStatus(task, {
 				executionId,
@@ -387,6 +391,7 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 				error: toolResult.isError ? "Error executing MCP tool" : undefined,
 			})
 		} else {
+			task.didToolFailInCurrentTurn = true
 			// Send error status if no result
 			await this.sendExecutionStatus(task, {
 				executionId,

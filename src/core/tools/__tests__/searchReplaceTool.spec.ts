@@ -440,5 +440,17 @@ describe("searchReplaceTool", () => {
 			expect(mockCline.consecutiveMistakeCount).toBe(0)
 			expect(mockAskApproval).toHaveBeenCalled()
 		})
+
+		it("treats $-patterns in new_string literally without replacement expansion", async () => {
+			await executeSearchReplaceTool(
+				{ old_string: "Line 2", new_string: "price $$1 and $& and $`" },
+				{ fileContent: "Line 1\nLine 2\nLine 3" },
+			)
+
+			expect(mockCline.diffViewProvider.update).toHaveBeenCalledWith(
+				"Line 1\nprice $$1 and $& and $`\nLine 3",
+				true,
+			)
+		})
 	})
 })

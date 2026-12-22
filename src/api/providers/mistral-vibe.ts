@@ -59,7 +59,33 @@ export const MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS = [
  */
 export const MISTRAL_VIBE_RESTRICTION_FLAGS = ["--legacy-harness", ...MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS] as const
 
-const DENIED_VIBE_TOOLS = ["read_file", "write_file", "edit", "bash", "powershell", "git_bash", "skill"] as const
+const DENIED_VIBE_TOOLS = [
+	"ask_user_question",
+	"bash",
+	"bash_log_file",
+	"bash_output",
+	"bash_sessions",
+	"bash_stdin",
+	"edit",
+	"git_bash",
+	"git_bash_log_file",
+	"git_bash_output",
+	"git_bash_sessions",
+	"git_bash_stdin",
+	"grep",
+	"powershell",
+	"powershell_log_file",
+	"powershell_output",
+	"powershell_sessions",
+	"powershell_stdin",
+	"read_file",
+	"skill",
+	"task",
+	"todo",
+	"web_fetch",
+	"web_search",
+	"write_file",
+] as const
 const LEGACY_HARNESS_UNSUPPORTED_STDERR =
 	/^(?:[^\r\n]*?\berror:\s*)?(?:unrecognized arguments|unexpected argument|no such option|unknown option)[^\r\n]*--legacy-harness(?=[\s'".,:]|$)/im
 const DEFAULT_MISTRAL_API_BASE = "https://api.mistral.ai/v1"
@@ -188,10 +214,11 @@ export function buildVibeConfig(
 		"enable_auto_approve = false",
 		"enable_telemetry = false",
 		"enable_update_checks = false",
-		"enable_auto_update = false",
 		"enable_notifications = false",
 		"include_commit_signature = false",
-		...(legacyHarness ? ["include_model_info = false", "include_prompt_detail = false"] : []),
+		...(legacyHarness
+			? ["enable_auto_update = false", "include_model_info = false", "include_prompt_detail = false"]
+			: ['outside_workdir = "deny"', "enable_mcp = false", "output_limit_retries = 0"]),
 		"include_project_context = false",
 		"experimental_enable_registry_skills = false",
 		"",

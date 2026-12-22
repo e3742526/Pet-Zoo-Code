@@ -7,7 +7,7 @@ import { modes } from "../../../shared/modes"
 import { TOOL_GROUPS } from "../../../shared/tools"
 
 import { buildToolRequirements } from "../../prompts/tools/effective-tool-policy"
-import { validateToolUse, isToolAllowedForMode } from "../validateToolUse"
+import { validateToolUse, isToolAllowedForMode, isValidToolName } from "../validateToolUse"
 
 const codeMode = modes.find((m) => m.slug === "code")?.slug || "code"
 const architectMode = modes.find((m) => m.slug === "architect")?.slug || "architect"
@@ -347,5 +347,70 @@ describe("buildToolRequirements ↔ validator agreement", () => {
 		expect(() => validateToolUse("execute_command", codeMode, [], requirements)).toThrow(
 			'Tool "execute_command" is not allowed in code mode.',
 		)
+	})
+
+	it("enforces fileRegex on apply_patch Move to destinations, indented markers, and empty-string edits", () => {
+		expect(() =>
+			isToolAllowedForMode(
+				"apply_patch",
+				architectMode,
+				[],
+				undefined,
+				{
+					patch: "*** Begin Patch\n*** Update File: README.md\n*** Move to: src/app.ts\n*** End Patch",
+				},
+				undefined,
+				["apply_patch"],
+			),
+		).toThrow(/can only edit/i)
+
+		expect(() =>
+			isToolAllowedForMode(
+				"apply_patch",
+				architectMode,
+				[],
+				undefined,
+				{
+					patch: "*** Begin Patch\n  *** Update File: src/app.ts\n*** End Patch",
+				},
+				undefined,
+				["apply_patch"],
+			),
+		).toThrow(/can only edit/i)
+
+		expect(() =>
+			isToolAllowedForMode("write_to_file", architectMode, [], undefined, {
+				path: "src/app.ts",
+				content: "",
+			}),
+		).toThrow(/can only edit/i)
+
+		// Accept paths for allowed Markdown targets
+		expect(
+			isToolAllowedForMode(
+				"apply_patch",
+				architectMode,
+				[],
+				undefined,
+				{
+					patch: "*** Begin Patch\n*** Update File: README.md\n*** Move to: docs/guide.md\n*** End Patch",
+				},
+				undefined,
+				["apply_patch"],
+			),
+		).toBe(true)
+		expect(
+			isToolAllowedForMode("write_to_file", architectMode, [], undefined, {
+				path: "docs/notes.md",
+				content: "",
+			}),
+		).toBe(true)
+	})
+
+	it("recognizes mcp-- dynamic tools and aliases in isValidToolName and respects disabled use_mcp_tool", () => {
+		expect(isValidToolName("mcp--server--tool")).toBe(true)
+		expect(isValidToolName("write_file")).toBe(true)
+		expect(isToolAllowedForMode("mcp--server--tool", codeMode, [])).toBe(true)
+		expect(isToolAllowedForMode("mcp--server--tool", codeMode, [], { use_mcp_tool: false })).toBe(false)
 	})
 })

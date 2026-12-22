@@ -52,11 +52,16 @@ const DENIED_PERMISSIONS = [
 /**
  * Settings for this session only (never saved). `modelProvider: ""` keeps the turn on the
  * Antigravity subscription even when the user's settings.json selected `"gemini"` API-key mode.
+ * `agentMode: ""` avoids the `"auto"` default in CLI 1.5.7+, `toolPermission: "strict"` blocks
+ * every tool action even when allow rules match, and `notifications: false` prevents bell or
+ * desktop alerts during headless turns.
  */
 const SESSION_SETTINGS = JSON.stringify({
 	modelProvider: "",
-	toolPermission: "request-review",
+	agentMode: "",
+	toolPermission: "strict",
 	allowNonWorkspaceAccess: false,
+	notifications: false,
 	permissions: { deny: DENIED_PERMISSIONS },
 })
 

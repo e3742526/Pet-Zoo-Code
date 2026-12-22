@@ -10,6 +10,8 @@ import { TelemetryService } from "@roo-code/telemetry"
 import { customToolRegistry } from "@roo-code/core"
 
 import type { AutoApprovalContext, ToolResponse } from "../../shared/tools"
+import { TOOL_ALIASES } from "../../shared/tools"
+import { isMcpTool } from "../../utils/mcp-name"
 
 import { buildAutoDenyReason } from "../auto-approval"
 
@@ -40,8 +42,12 @@ export function toTelemetryToolName(
 		return "custom_tool"
 	}
 
-	if (toolName.startsWith("mcp_")) {
+	if (toolName.startsWith("mcp_") || isMcpTool(toolName)) {
 		return "use_mcp_tool"
+	}
+
+	if (Object.hasOwn(TOOL_ALIASES, toolName)) {
+		return TOOL_ALIASES[toolName] as ToolName
 	}
 
 	if (isValidToolName(toolName, experiments)) {

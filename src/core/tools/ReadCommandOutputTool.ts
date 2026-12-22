@@ -9,6 +9,8 @@ import { BaseTool, ToolCallbacks } from "./BaseTool"
 
 /** Default byte limit for read operations (40KB) */
 const DEFAULT_LIMIT = 40 * 1024 // 40KB default limit
+/** Maximum byte limit for a single read operation (512KB) */
+const MAX_LIMIT = 512 * 1024
 
 /**
  * Parameters accepted by the read_command_output tool.
@@ -98,7 +100,9 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 	 */
 	async execute(params: ReadCommandOutputParams, task: Task, callbacks: ToolCallbacks): Promise<void> {
 		const { pushToolResult } = callbacks
-		const { artifact_id, search, offset = 0, limit = DEFAULT_LIMIT } = params
+		const { artifact_id, search } = params
+		const rawOffset: unknown = params.offset ?? 0
+		const rawLimit: unknown = params.limit ?? DEFAULT_LIMIT
 
 		// Validate required parameters
 		if (!artifact_id) {
@@ -109,6 +113,30 @@ export class ReadCommandOutputTool extends BaseTool<"read_command_output"> {
 			pushToolResult(`Error: ${errorMsg}`)
 			return
 		}
+
+		// Validate numeric pagination bounds before reading or allocating buffers
+		const offset = typeof rawOffset === "string" && rawOffset.trim() !== "" ? Number(rawOffset) : rawOffset
+		const parsedLimit = typeof rawLimit === "string" && rawLimit.trim() !== "" ? Number(rawLimit) : rawLimit
+		if (typeof offset !== "number" || !Number.isFinite(offset) || !Number.isInteger(offset)) {
+			const errorMsg = `Invalid offset: ${String(rawOffset)}. Offset must be a non-negative integer.`
+			await task.say("error", errorMsg)
+			task.didToolFailInCurrentTurn = true
+			pushToolResult(`Error: ${errorMsg}`)
+			return
+		}
+		if (
+			typeof parsedLimit !== "number" ||
+			!Number.isFinite(parsedLimit) ||
+			!Number.isInteger(parsedLimit) ||
+			parsedLimit <= 0
+		) {
+			const errorMsg = `Invalid limit: ${String(rawLimit)}. Limit must be a positive integer.`
+			await task.say("error", errorMsg)
+			task.didToolFailInCurrentTurn = true
+			pushToolResult(`Error: ${errorMsg}`)
+			return
+		}
+		const limit = Math.min(parsedLimit, MAX_LIMIT)
 
 		// Validate artifact_id format to prevent path traversal
 		if (!this.isValidArtifactId(artifact_id)) {

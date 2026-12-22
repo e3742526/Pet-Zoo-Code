@@ -71,8 +71,11 @@ export class WorkspaceAPI {
 			const normalizedFsPath = path.normalize(fsPath)
 			const normalizedWorkspacePath = path.normalize(workspacePath)
 
-			// Check if the path is within this workspace folder
-			if (normalizedFsPath.startsWith(normalizedWorkspacePath)) {
+			// Check if the path is within this workspace folder on a directory boundary
+			const workspacePrefix = normalizedWorkspacePath.endsWith(path.sep)
+				? normalizedWorkspacePath
+				: normalizedWorkspacePath + path.sep
+			if (normalizedFsPath === normalizedWorkspacePath || normalizedFsPath.startsWith(workspacePrefix)) {
 				// Get the relative path
 				let relativePath = path.relative(normalizedWorkspacePath, normalizedFsPath)
 

@@ -175,12 +175,26 @@ export class ToolCallStreamParser {
 				if (!final && braceIndex === -1 && mayStillPrecedeJson(this.buffer)) {
 					return events
 				}
-				return this.releaseText(events, final)
+				// Abandon only this malformed open tag so any later tool call in the buffer is still parsed.
+				this.emitText(events, TOOL_CALL_OPEN_TAG)
+				this.inToolCall = false
+				if (this.ended) {
+					this.buffer = ""
+					return events
+				}
+				continue
 			}
 
 			const jsonEnd = findJsonObjectEnd(this.buffer, braceIndex)
 			if (jsonEnd === -1) {
-				return final ? this.releaseText(events, final) : events
+				if (!final) return events
+				this.emitText(events, TOOL_CALL_OPEN_TAG)
+				this.inToolCall = false
+				if (this.ended) {
+					this.buffer = ""
+					return events
+				}
+				continue
 			}
 
 			const rest = this.buffer.slice(jsonEnd)
@@ -202,13 +216,23 @@ export class ToolCallStreamParser {
 				call = undefined
 			}
 			if (!call) {
-				return this.releaseText(events, final)
+				this.emitText(events, TOOL_CALL_OPEN_TAG)
+				this.inToolCall = false
+				if (this.ended) {
+					this.buffer = ""
+					return events
+				}
+				continue
 			}
 
 			events.push({ type: "tool_call", ...call })
+			const hadOpeningFence = this.buffer.slice(0, braceIndex).includes("```")
+			const hasClosingFence = separator.includes("```")
 			const consumed = afterSeparator.startsWith(TOOL_CALL_CLOSE_TAG)
 				? jsonEnd + separator.length + TOOL_CALL_CLOSE_TAG.length
-				: jsonEnd
+				: hadOpeningFence && hasClosingFence
+					? jsonEnd + separator.length
+					: jsonEnd
 			this.buffer = this.buffer.slice(consumed)
 			this.inToolCall = false
 		}

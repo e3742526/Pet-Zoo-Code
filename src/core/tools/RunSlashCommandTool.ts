@@ -5,6 +5,7 @@ import { EXPERIMENT_IDS, experiments } from "../../shared/experiments"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import type { ToolUse } from "../../shared/tools"
 import { getModeBySlug } from "../../shared/modes"
+import { isToolDisabledOrExcluded } from "../prompts/tools/effective-tool-policy"
 import {
 	buildSkillApprovalMessage,
 	buildSkillResult,
@@ -56,7 +57,12 @@ export class RunSlashCommandTool extends BaseTool<"run_slash_command"> {
 
 			if (!command) {
 				const currentMode = await task.getTaskMode()
-				const skillsManager = provider?.getSkillsManager()
+				const skillDisabled = isToolDisabledOrExcluded(
+					"skill",
+					state?.disabledTools,
+					task.api?.getModel?.()?.info,
+				)
+				const skillsManager = skillDisabled ? undefined : provider?.getSkillsManager()
 				const skillContent = await resolveSkillContentForMode(skillsManager, commandName, currentMode)
 
 				if (skillContent) {

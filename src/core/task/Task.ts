@@ -4614,17 +4614,44 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 							}
 
 							case "tool_call": {
+								const idAlreadyUsed = this.assistantMessageContent.some(
+									(entry) =>
+										(entry.type === "tool_use" || entry.type === "mcp_tool_use") &&
+										entry.id === chunk.id,
+								)
+								if (idAlreadyUsed) {
+									console.warn(
+										`[Task#${this.taskId}] Ignoring duplicate tool_call reusing call ID ${chunk.id} (tool: ${chunk.name})`,
+									)
+									break
+								}
+
+								// Finalize any preceding text block so it does not stall tool presentation.
+								const lastBlock = this.assistantMessageContent[this.assistantMessageContent.length - 1]
+								if (lastBlock?.type === "text" && lastBlock.partial) {
+									lastBlock.partial = false
+								}
+
 								// Legacy: Handle complete tool calls (for backward compatibility)
 								// Convert native tool call to ToolUse format
-								const toolUse = NativeToolCallParser.parseToolCall({
+								const parsedToolUse = NativeToolCallParser.parseToolCall({
 									id: chunk.id,
 									name: chunk.name as ToolName,
 									arguments: chunk.arguments,
 								})
 
-								if (!toolUse) {
+								// Keep a placeholder block on parse failure so presentAssistantMessage returns a
+								// structured tool_result error instead of dropping the call silently.
+								const toolUse = parsedToolUse ?? {
+									type: "tool_use" as const,
+									name: chunk.name as ToolName,
+									params: {},
+									partial: false,
+									id: chunk.id,
+								}
+
+								if (!parsedToolUse) {
 									console.error(`Failed to parse tool call for task ${this.taskId}:`, chunk)
-									break
 								}
 
 								// Store the tool call ID on the ToolUse object for later reference
@@ -4647,14 +4674,14 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 								assistantMessage += chunk.text
 
 								// Native tool calling: text chunks are plain text.
-								// Create or update a text content block directly
+								// Create or update a text content block directly without repeating prior text segments.
 								const lastBlock = this.assistantMessageContent[this.assistantMessageContent.length - 1]
 								if (lastBlock?.type === "text" && lastBlock.partial) {
-									lastBlock.content = assistantMessage
+									lastBlock.content += chunk.text
 								} else {
 									this.assistantMessageContent.push({
 										type: "text",
-										content: assistantMessage,
+										content: chunk.text,
 										partial: true,
 									})
 									this.userMessageContentReady = false

@@ -569,4 +569,43 @@ Start debugging the application`,
 			}),
 		)
 	})
+
+	it("does not fall back to skills when the skill tool is disabled", async () => {
+		const block: ToolUse<"run_slash_command"> = {
+			type: "tool_use" as const,
+			name: "run_slash_command" as const,
+			params: {},
+			partial: false,
+			nativeArgs: {
+				command: "skill-only",
+			},
+		}
+
+		const getSkillContent = vi.fn().mockResolvedValue({
+			name: "skill-only",
+			description: "Blocked skill",
+			path: "/mock/.roo/skills/skill-only/SKILL.md",
+			source: "project" as const,
+			instructions: "Should not run",
+		})
+
+		mockTask.providerRef.deref = vi.fn().mockReturnValue({
+			getState: vi.fn().mockResolvedValue({
+				experiments: { runSlashCommand: true },
+				disabledTools: ["skill"],
+			}),
+			getSkillsManager: vi.fn().mockReturnValue({ getSkillContent }),
+		})
+
+		vi.mocked(getCommand).mockResolvedValue(undefined)
+		vi.mocked(getCommandNames).mockResolvedValue([])
+
+		await runSlashCommandTool.handle(mockTask as Task, block, mockCallbacks)
+
+		expect(getSkillContent).not.toHaveBeenCalled()
+		expect(mockCallbacks.askApproval).not.toHaveBeenCalled()
+		expect(mockCallbacks.pushToolResult).toHaveBeenCalledWith(
+			formatResponse.toolError("Command 'skill-only' not found. Available commands: (none)"),
+		)
+	})
 })

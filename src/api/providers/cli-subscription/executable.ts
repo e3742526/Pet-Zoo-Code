@@ -16,11 +16,13 @@ function fallbackSearchDirectories(): string[] {
 }
 
 export function getCliSearchDirectories(): string[] {
-	// Resolve checked paths in the host, before the child process changes directories.
+	// A relative entry (such as "." or "node_modules/.bin") would depend on the extension host's
+	// current folder, which can be a workspace. A CLI found there could be a project file, not the
+	// installed CLI, so only absolute entries are searched.
 	const pathDirectories = (process.env.PATH ?? "")
 		.split(path.delimiter)
-		.filter(Boolean)
-		.map((directory) => path.resolve(directory))
+		.filter((directory) => path.isAbsolute(directory))
+		.map((directory) => path.normalize(directory))
 	return [...new Set([...pathDirectories, ...fallbackSearchDirectories()])]
 }
 

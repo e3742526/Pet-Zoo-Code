@@ -158,6 +158,17 @@ export const BUILT_IN_TOOL_CORRECTION = [
 	"</zoo_host_correction>",
 ].join("\n")
 
+/**
+ * The retry correction for a text completion. The agent correction asks for a tool call block, and
+ * a completion has no tools, so that text would end up in the completion result.
+ */
+export const BUILT_IN_TOOL_TEXT_CORRECTION = [
+	"<zoo_host_correction>",
+	"Your previous reply to this exact request used your native function calling to call a built-in tool. Built-in tools are switched off, so that call failed and nothing ran.",
+	"Do not call any tools and do not write tool call blocks. Reply only with the requested text.",
+	"</zoo_host_correction>",
+].join("\n")
+
 /** Builds the prompt for a single text completion (no tools), for example prompt enhancement. */
 export function buildCompletionPrompt(prompt: string): string {
 	return [

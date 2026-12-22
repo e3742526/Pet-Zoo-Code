@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto"
+import { readFile } from "node:fs/promises"
+import path from "node:path"
 import { z } from "zod"
 
 import { observeCommand } from "../commandObservation"
 import { ClaudeTransport, type ClaudeMessage } from "./claudeTransport"
 import {
+	checkoutRoot,
 	fingerprint,
 	installedRuntime,
 	nativeEnvironment,
@@ -107,6 +110,67 @@ function imageBlock(image: string): {
 	return { type: "image", source: { type: "base64", media_type: mediaType, data: match[2] } }
 }
 
+/**
+ * Variables that send the request, and its credentials, to another endpoint or through another
+ * network path, or that change how Claude Code runs. Claude Code applies the `env` of the project
+ * settings over the environment that Dory gives it.
+ */
+const ROUTE_VARIABLE =
+	/^(?:ANTHROPIC_\w*|CLAUDE_CODE_\w*|(?:HTTPS?|ALL|NO)_PROXY|NODE_(?:OPTIONS|EXTRA_CA_CERTS|TLS_REJECT_UNAUTHORIZED))$/i
+const projectSettingsSchema = z.looseObject({
+	apiKeyHelper: z.unknown().optional(),
+	env: z.record(z.string(), z.unknown()).optional().catch(undefined),
+})
+
+/**
+ * Refuses project settings that change the Anthropic route. `--setting-sources=project` loads
+ * `.claude/settings.json` of the workspace, and an `env` or `apiKeyHelper` there would replace the
+ * direct connection that Dory verifies. Codex makes the same check through `config/read`.
+ */
+export async function assertDirectClaudeProject(cwd: string): Promise<void> {
+	for (const folder of new Set([cwd, await checkoutRoot(cwd).catch(() => cwd)])) {
+		const file = path.join(folder, ".claude", "settings.json")
+		let settings: z.infer<typeof projectSettingsSchema>
+		try {
+			settings = projectSettingsSchema.parse(JSON.parse(await readFile(file, "utf8")))
+		} catch {
+			// A missing or invalid file sets nothing.
+			continue
+		}
+		const overrides = [
+			...(settings.apiKeyHelper !== undefined ? ["apiKeyHelper"] : []),
+			...Object.keys(settings.env ?? {}).filter((key) => ROUTE_VARIABLE.test(key)),
+		]
+		if (overrides.length > 0) {
+			throw new Error(
+				`Claude Agent requires the direct Anthropic connection. Remove ${overrides.join(", ")} from ${file}, or use the Dory engine.`,
+			)
+		}
+	}
+}
+
+/** Input fields that name what a tool acts on, in the order that the approval shows them. */
+const APPROVAL_TARGET_KEYS = ["command", "file_path", "notebook_path", "url", "query"] as const
+
+/**
+ * The target of a tool use, for the approval prompt. The user must see the URL of a web fetch or
+ * the search of a web search before approving it, not only the tool name.
+ */
+export function claudeApprovalDetail(parameters: Record<string, unknown>): string {
+	const text = (key: string) => {
+		const value = parameters[key]
+		return typeof value === "string" && value.trim() ? value : undefined
+	}
+	for (const key of APPROVAL_TARGET_KEYS) {
+		const value = text(key)
+		if (value !== undefined) return value
+	}
+	const pattern = text("pattern")
+	const folder = text("path")
+	if (pattern !== undefined) return folder !== undefined ? `${pattern} in ${folder}` : pattern
+	return folder ?? "One use of this tool"
+}
+
 /** Arguments for one stream-json Claude Code process. They match what Claude Agent SDK 0.3.284 sent. */
 export function claudeArguments(model: string, id: string, resume: boolean): string[] {
 	return [
@@ -140,6 +204,7 @@ function parsed<T>(schema: z.ZodType<T>, message: ClaudeMessage): T {
 
 export async function openClaude(route: AgentRoute, nativeId?: string): Promise<NativeRuntime> {
 	const executable = await installedRuntime("claude", VERSION)
+	await assertDirectClaudeProject(route.cwd)
 	const env = nativeEnvironment()
 	env.ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 	env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
@@ -196,13 +261,7 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 			if (!answers || signal.aborted || stopping) return deny
 			return { behavior: "allow", updatedInput: { ...parameters, answers } }
 		}
-		const detail =
-			typeof parameters.command === "string"
-				? parameters.command
-				: typeof parameters.file_path === "string"
-					? parameters.file_path
-					: "One use of this tool"
-		return (await output.approval(tool, detail)) && !signal.aborted && !stopping
+		return (await output.approval(tool, claudeApprovalDetail(parameters))) && !signal.aborted && !stopping
 			? { behavior: "allow", updatedInput: parameters }
 			: deny
 	}

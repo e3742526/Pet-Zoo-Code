@@ -14,7 +14,6 @@ import type { ApiHandlerOptions } from "../../shared/api"
 import { getModelParams } from "../transform/model-params"
 
 import { CliSubscriptionHandler, type CliTurnEvent, type CliTurnRequest } from "./cli-subscription/base-handler"
-import { BUILT_IN_TOOL_CORRECTION } from "./cli-subscription/prompt"
 import {
 	createStructuredCliError,
 	formatCliFailure,
@@ -131,7 +130,7 @@ export class MuseCodeHandler extends CliSubscriptionHandler {
 		// with a direct correction fixes this in practice; a second miss is left to the task, which
 		// then asks the model to use a tool.
 		for (let attempt = 0; attempt <= MAX_BUILT_IN_TOOL_RETRIES; attempt++) {
-			const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${BUILT_IN_TOOL_CORRECTION}`
+			const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${request.builtInToolCorrection}`
 			let producedOutput = false
 			const reducer = new MuseEventReducer()
 			for await (const event of this.runOnce(executable, prompt, request, reducer)) {

@@ -16,6 +16,7 @@ export const ANTHROPIC_API_PROTOCOL = "anthropic"
 
 export const anthropicModels = {
 	"claude-sonnet-4-6": {
+		deprecated: true,
 		maxTokens: 64_000, // Overridden to 8k if `enableReasoningEffort` is false.
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
@@ -40,6 +41,7 @@ export const anthropicModels = {
 		],
 	},
 	"claude-sonnet-5": {
+		deprecated: true,
 		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
 		contextWindow: 1_000_000, // 1M context window native (no beta header required)
 		supportsImages: true,
@@ -150,6 +152,7 @@ export const anthropicModels = {
 		],
 	},
 	"claude-opus-4-6": {
+		deprecated: true,
 		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag
 		supportsImages: true,
@@ -174,6 +177,7 @@ export const anthropicModels = {
 		],
 	},
 	"claude-opus-4-7": {
+		deprecated: true,
 		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
 		contextWindow: 1_000_000,
 		supportsImages: true,
@@ -193,6 +197,7 @@ export const anthropicModels = {
 		supportsTemperature: false,
 	},
 	"claude-opus-4-8": {
+		deprecated: true,
 		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
 		contextWindow: 1_000_000, // 1M context window native (no beta header required, same as 4.7)
 		supportsImages: true,
@@ -213,6 +218,7 @@ export const anthropicModels = {
 		supportsTemperature: false,
 	},
 	"claude-opus-5": {
+		deprecated: true,
 		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
 		contextWindow: 1_000_000, // 1M context window native (no beta header required)
 		supportsImages: true,
@@ -348,6 +354,7 @@ export const anthropicModels = {
 			"Claude Mythos 5.2 is Claude Fable 5.2 for verified organizations, built for demanding reasoning and long-horizon agentic work, with always-on adaptive thinking. Access requires Anthropic verification-program approval.",
 	},
 	"claude-fable-5-1": {
+		deprecated: true,
 		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
 		contextWindow: 1_000_000,
 		supportsImages: true,
@@ -367,6 +374,7 @@ export const anthropicModels = {
 			"Claude Fable 5.1 extends Fable 5 with stronger long-running agentic coding, multistep research, and document work.",
 	},
 	"claude-fable-5": {
+		deprecated: true,
 		maxTokens: 128_000, // Overridden to 8k if `enableReasoningEffort` is false.
 		contextWindow: 1_000_000,
 		supportsImages: true,
@@ -518,6 +526,7 @@ export const anthropicModels = {
 		cacheReadsPrice: 0.03,
 	},
 	"claude-haiku-4-5-20251001": {
+		deprecated: true,
 		releaseDate: "2025-10-01",
 		maxTokens: 64_000,
 		contextWindow: 200_000,

@@ -5,7 +5,7 @@ import { providerIdentifiers } from "../provider-identifiers.js"
 import { baseProviderSettingsShape, createModelIdAccessor, createProviderDefinition } from "./common.js"
 
 // https://openrouter.ai/models?order=newest&supported_parameters=tools
-export const openRouterDefaultModelId = "anthropic/claude-sonnet-4.5"
+export const openRouterDefaultModelId = "anthropic/claude-sonnet-5.6"
 
 export const OPENROUTER_API_BASE_URL = "https://openrouter.ai/api/v1"
 

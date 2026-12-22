@@ -622,6 +622,7 @@ export const opencodeGoModels: Record<string, ModelInfo> = {
 	// not currently provide their capability metadata. These values intentionally
 	// describe the Go Responses route, not the OpenAI-native or Codex routes.
 	"gpt-5.6-luna": {
+		deprecated: true,
 		maxTokens: 128_000,
 		contextWindow: 1_050_000,
 		supportsImages: true,

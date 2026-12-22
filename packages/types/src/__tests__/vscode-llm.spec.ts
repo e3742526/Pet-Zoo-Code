@@ -73,7 +73,11 @@ describe("vscodeLlmModels", () => {
 		["gemini-3.7-flash", "Gemini 3.7 Flash", 935793, 935783],
 		["gemini-3.6-flash", "Gemini 3.6 Flash", 935793, 935785],
 	] as const)("preserves measured row %s (%s)", (family, name, contextWindow, maxInputTokens) => {
-		expect(vscodeLlmModels[family]).toEqual({
+		const { deprecated, ...row } = vscodeLlmModels[family] as typeof vscodeLlmModels[typeof family] & { deprecated?: boolean }
+		// Models outside the supported generations stay in the table for saved profiles
+		// but are hidden from new selection.
+		expect(deprecated === true).toBe(!["claude-opus-5.5"].includes(family))
+		expect(row).toEqual({
 			contextWindow,
 			supportsImages: true,
 			supportsPromptCache: false,
@@ -137,7 +141,12 @@ describe("vscodeLlmModels", () => {
 	] as const)(
 		"records the October capture for %s without unmeasured prices",
 		(family, name, contextWindow, maxInputTokens, supportsImages) => {
-			expect(vscodeLlmModels[family]).toEqual({
+			const { deprecated, ...row } = vscodeLlmModels[family] as (typeof vscodeLlmModels)[typeof family] & {
+				deprecated?: boolean
+			}
+			// Fable before 5.2 and GPT before 6 are hidden from new selection but stay in the table.
+			expect(deprecated === true).toBe(["gpt-5.6-sol-fast", "claude-fable-5.1", "claude-fable-5"].includes(family))
+			expect(row).toEqual({
 				contextWindow,
 				maxInputTokens,
 				supportsImages,
@@ -153,8 +162,9 @@ describe("vscodeLlmModels", () => {
 	)
 
 	it("assigns Fable 5.5 the requested Fable 5.1 values rather than claiming a measurement", () => {
+		const { deprecated: _hiddenFromSelection, ...fable51 } = vscodeLlmModels["claude-fable-5.1"] as (typeof vscodeLlmModels)["claude-fable-5.1"] & { deprecated?: boolean }
 		expect(vscodeLlmModels["claude-fable-5.5"]).toEqual({
-			...vscodeLlmModels["claude-fable-5.1"],
+			...fable51,
 			family: "claude-fable-5.5",
 			version: "claude-fable-5.5",
 			name: "Claude Fable 5.5",

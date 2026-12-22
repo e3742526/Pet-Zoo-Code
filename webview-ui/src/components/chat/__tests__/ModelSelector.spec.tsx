@@ -116,7 +116,7 @@ describe("ModelSelector", () => {
 		const allItems = screen.getAllByTestId("model-selector-item")
 		expect(allItems.length).toBeGreaterThan(6)
 
-		fireEvent.change(screen.getByTestId("model-search-input"), { target: { value: "claude-opus-4-6" } })
+		fireEvent.change(screen.getByTestId("model-search-input"), { target: { value: "claude-opus-5-5" } })
 
 		const filteredItems = screen.getAllByTestId("model-selector-item")
 		expect(filteredItems.length).toBeLessThan(allItems.length)
@@ -174,7 +174,7 @@ describe("ModelSelector", () => {
 		render(<ModelSelector apiConfiguration={anthropicConfig} title="Select model" />)
 
 		fireEvent.click(screen.getByTestId("model-selector-trigger"))
-		fireEvent.change(screen.getByTestId("model-search-input"), { target: { value: "claude-opus-4-6" } })
+		fireEvent.change(screen.getByTestId("model-search-input"), { target: { value: "claude-opus-5-5" } })
 
 		fireEvent.click(screen.getAllByTestId("model-selector-item")[0])
 
@@ -184,7 +184,7 @@ describe("ModelSelector", () => {
 			values: {
 				expectedProvider: providerIdentifiers.anthropic,
 				patch: expect.objectContaining({
-					apiModelId: "claude-opus-4-6",
+					apiModelId: "claude-opus-5-5",
 					reasoningEffort: null,
 					modelMaxTokens: null,
 					modelMaxThinkingTokens: null,

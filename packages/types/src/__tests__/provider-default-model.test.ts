@@ -94,7 +94,7 @@ describe("getProviderDefaultModelId", () => {
 
 	it.each([
 		[providerIdentifiers.anthropic, "claude-sonnet-5-6"],
-		[providerIdentifiers.vertex, "claude-sonnet-4-6"],
+		[providerIdentifiers.vertex, "claude-sonnet-5-6"],
 		[providerIdentifiers.geminiCli, ""],
 		[providerIdentifiers.fakeAi, anthropicDefaultModelId],
 	])("returns the intended default for %s", (provider, modelId) => {
@@ -120,7 +120,7 @@ describe("legacy model selections", () => {
 			},
 			"claude-sonnet-4-5",
 		],
-		[{ apiProvider: providerIdentifiers.vertex, apiModelId: "claude-sonnet-4-5@20250929" }, "claude-sonnet-4-6"],
+		[{ apiProvider: providerIdentifiers.vertex, apiModelId: "claude-sonnet-4-5@20250929" }, "claude-sonnet-5-6"],
 		[{ apiProvider: providerIdentifiers.vertex, apiModelId: "gemini-2.5-flash" }, "gemini-3.8-flash"],
 		[{ apiProvider: providerIdentifiers.gemini, apiModelId: "gemini-2.5-flash" }, "gemini-3.5-flash-lite"],
 		[

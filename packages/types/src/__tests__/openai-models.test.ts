@@ -69,8 +69,8 @@ describe("OpenAI native models", () => {
 	})
 
 	it("describes GPT-6.1 Terra pricing and optional native reasoning without changing defaults", () => {
-		expect(openAiNativeDefaultModelId).toBe("gpt-5.6-sol")
-		expect(openAiCodexDefaultModelId).toBe("gpt-5.6-sol")
+		expect(openAiNativeDefaultModelId).toBe("gpt-6-sol")
+		expect(openAiCodexDefaultModelId).toBe("gpt-6-sol")
 		const model = openAiNativeModels["gpt-6.1-terra"]
 		expect(model).toMatchObject({
 			maxTokens: 128_000,
@@ -134,8 +134,8 @@ describe("OpenAI native models", () => {
 	})
 
 	it("describes GPT-6.1 Sol pricing and required reasoning without changing defaults", () => {
-		expect(openAiNativeDefaultModelId).toBe("gpt-5.6-sol")
-		expect(openAiCodexDefaultModelId).toBe("gpt-5.6-sol")
+		expect(openAiNativeDefaultModelId).toBe("gpt-6-sol")
+		expect(openAiCodexDefaultModelId).toBe("gpt-6-sol")
 		expect(openAiNativeModels["gpt-6.1-sol"]).toMatchObject({
 			maxTokens: 128_000,
 			contextWindow: 1_050_000,
@@ -196,7 +196,7 @@ describe("OpenAI native models", () => {
 	})
 
 	it("describes GPT-6 Astra without changing the provider default", () => {
-		expect(openAiNativeDefaultModelId).toBe("gpt-5.6-sol")
+		expect(openAiNativeDefaultModelId).toBe("gpt-6-sol")
 		expect(openAiNativeModels["gpt-6-astra"]).toMatchObject({
 			maxTokens: 128_000,
 			contextWindow: 1_050_000,

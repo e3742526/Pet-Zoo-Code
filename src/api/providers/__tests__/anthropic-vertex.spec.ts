@@ -1350,7 +1350,8 @@ describe("VertexHandler", () => {
 			expect(model.betas).toContain("context-1m-2025-08-07")
 		})
 
-		it("should enable 1M context for Claude Sonnet 4.5 when beta flag is set", () => {
+		it("should resolve a saved Claude Sonnet 4.5 profile to the current default model", () => {
+			// Sonnet 4.5 is retired from the catalog, so an existing profile moves to the default.
 			const handler = new AnthropicVertexHandler({
 				apiModelId: VERTEX_1M_CONTEXT_MODEL_IDS[1],
 				vertexProjectId: "test-project",
@@ -1359,10 +1360,8 @@ describe("VertexHandler", () => {
 			})
 
 			const model = handler.getModel()
+			expect(model.id).toBe("claude-sonnet-5-6")
 			expect(model.info.contextWindow).toBe(1_000_000)
-			expect(model.info.inputPrice).toBe(3.0)
-			expect(model.info.outputPrice).toBe(15.0)
-			expect(model.betas).toContain("context-1m-2025-08-07")
 		})
 
 		it("should enable 1M context for Claude Sonnet 4.6 when beta flag is set", () => {

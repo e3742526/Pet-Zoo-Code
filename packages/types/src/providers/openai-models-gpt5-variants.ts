@@ -5,6 +5,7 @@ import type { ModelInfo } from "../model.js"
 
 export const gpt5VariantModels = {
 	"gpt-5.6-sol": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 1_050_000,
 		includedTools: ["apply_patch"],
@@ -49,6 +50,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.6 Sol: OpenAI's flagship model for frontier reasoning, coding, and agentic workflows",
 	},
 	"gpt-5.6-terra": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 1_050_000,
 		includedTools: ["apply_patch"],
@@ -93,6 +95,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.6 Terra: Balanced everyday model with GPT-5.5-competitive performance at 2x lower cost",
 	},
 	"gpt-5.6-luna": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 1_050_000,
 		includedTools: ["apply_patch"],
@@ -137,6 +140,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.6 Luna: The fastest, most affordable member of the GPT-5.6 family",
 	},
 	"gpt-5.1-codex-max": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -155,6 +159,7 @@ export const gpt5VariantModels = {
 			"GPT-5.1 Codex Max: Our most intelligent coding model optimized for long-horizon, agentic coding tasks",
 	},
 	"gpt-5.5": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 1_050_000,
 		includedTools: ["apply_patch"],
@@ -181,6 +186,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.5: A new class of intelligence for coding and professional work",
 	},
 	"gpt-5.4": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 1_050_000,
 		includedTools: ["apply_patch"],
@@ -207,6 +213,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.4: Our most capable model for professional work",
 	},
 	"gpt-5.4-mini": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -227,6 +234,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.4 Mini: A faster, lower-cost GPT-5.4 model for coding and agentic workflows",
 	},
 	"gpt-5.4-nano": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -244,6 +252,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.4 Nano: The smallest GPT-5.4 model for high-volume, low-latency tasks",
 	},
 	"gpt-5.2": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -265,6 +274,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.2: Our flagship model for coding and agentic tasks across industries",
 	},
 	"gpt-5.2-codex": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -283,6 +293,7 @@ export const gpt5VariantModels = {
 			"GPT-5.2 Codex: Our most intelligent coding model optimized for long-horizon, agentic coding tasks",
 	},
 	"gpt-5.3-codex": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -301,6 +312,7 @@ export const gpt5VariantModels = {
 			"GPT-5.3 Codex: Our most intelligent coding model optimized for long-horizon, agentic coding tasks",
 	},
 	"gpt-5.2-chat-latest": {
+		deprecated: true,
 		maxTokens: 16_384,
 		contextWindow: 128_000,
 		includedTools: ["apply_patch"],
@@ -313,6 +325,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.2 Chat: Optimized for conversational AI and chat use cases",
 	},
 	"gpt-5.3-chat-latest": {
+		deprecated: true,
 		maxTokens: 16_384,
 		contextWindow: 128_000,
 		includedTools: ["apply_patch"],
@@ -325,6 +338,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.3 Chat: Optimized for conversational AI and chat use cases",
 	},
 	"gpt-5.1": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -346,6 +360,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.1: The best model for coding and agentic tasks across domains",
 	},
 	"gpt-5.1-codex": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],
@@ -363,6 +378,7 @@ export const gpt5VariantModels = {
 		description: "GPT-5.1 Codex: A version of GPT-5.1 optimized for agentic coding in Codex",
 	},
 	"gpt-5.1-codex-mini": {
+		deprecated: true,
 		maxTokens: 128000,
 		contextWindow: 400000,
 		includedTools: ["apply_patch"],

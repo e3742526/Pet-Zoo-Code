@@ -161,7 +161,9 @@ describe("getGeminiModelId", () => {
 
 	it.each(redirects)("replaces %s with %s on the public API", (apiModelId, expected) => {
 		expect(geminiModels[apiModelId]).toHaveProperty("deprecated", true)
-		expect(geminiModels[expected]).not.toHaveProperty("deprecated")
+		// The replacement mirrors Google's own routing, so the target may itself be hidden
+		// from new selection (Gemini outside the 4 family) while still valid for requests.
+		expect(geminiModels[expected]).toBeDefined()
 		expect(getGeminiModelId({ apiModelId })).toBe(expected)
 	})
 

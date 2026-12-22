@@ -9,7 +9,7 @@ import { legacyModels } from "./openai-models-legacy.js"
 export type OpenAiNativeModelId = keyof typeof openAiNativeModels
 
 export const OPENAI_API_PROTOCOL = "openai"
-export const openAiNativeDefaultModelId: OpenAiNativeModelId = "gpt-5.6-sol"
+export const openAiNativeDefaultModelId: OpenAiNativeModelId = "gpt-6-sol"
 
 export const OPENAI_NATIVE_DEFAULT_TEMPERATURE = 0
 

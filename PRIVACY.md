@@ -107,7 +107,7 @@ If our privacy policy changes, we will notify you within the extension.
 
 ## **Contact Us**
 
-For any privacy-related questions, reach out to us at support@zoocode.dev.
+For any privacy-related questions, contact the fork maintainer in private.
 
 ---
 

@@ -1,7 +1,7 @@
 # Command output and summary audit
 
 On 2026-12-13, Codex reviewed the changes from `43fafa731` to `ba3d63b6d` on a clean `main` branch.
-The source review preceded the comparison with [the optimization review](../archive/optimization-review-2026-12-13.md).
+The source review preceded the comparison with [the optimization review](../optimization-review-2026-12-13.md).
 The review described normal operation. The tests below cover failures and event order.
 
 ## Findings and fixes

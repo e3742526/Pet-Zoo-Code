@@ -66,7 +66,7 @@ Die Maintainer des Projekts können festlegen und erklären, was als Vertretung 
 
 ## Durchsetzung
 
-Melde missbräuchliches, belästigendes oder sonstiges inakzeptables Verhalten beim Projektteam unter support@zoocode.dev. Das Projektteam prüft und untersucht alle Beschwerden. Es reagiert so, wie es für die Umstände nötig und angemessen ist. Das Projektteam muss die Identität der Person, die einen Vorfall meldet, vertraulich halten. Es kann weitere Details zu bestimmten Durchsetzungsregeln separat veröffentlichen.
+Melde missbräuchliches, belästigendes oder sonstiges inakzeptables Verhalten beim Projektteam. Das Projektteam prüft und untersucht alle Beschwerden. Es reagiert so, wie es für die Umstände nötig und angemessen ist. Das Projektteam muss die Identität der Person, die einen Vorfall meldet, vertraulich halten. Es kann weitere Details zu bestimmten Durchsetzungsregeln separat veröffentlichen.
 
 Die Maintainer des Projekts müssen den Verhaltenskodex nach bestem Wissen und Gewissen befolgen und durchsetzen. Wenn sie das nicht tun, können vorübergehende oder dauerhafte Konsequenzen folgen. Andere Mitglieder der Projektleitung entscheiden über die Konsequenzen.
 

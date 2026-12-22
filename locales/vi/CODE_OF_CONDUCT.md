@@ -66,7 +66,7 @@ Người bảo trì dự án có thể định nghĩa và làm rõ việc đại
 
 ## Thực thi
 
-Để báo cáo hành vi lạm dụng, quấy rối hoặc hành vi không được chấp nhận khác, hãy liên hệ nhóm dự án qua support@zoocode.dev. Nhóm dự án xem xét và điều tra mọi khiếu nại. Nhóm phản hồi theo cách họ cho là cần thiết và phù hợp với hoàn cảnh. Nhóm dự án phải giữ kín danh tính người báo cáo sự việc. Nhóm có thể đăng riêng chi tiết về các chính sách thực thi cụ thể.
+Để báo cáo hành vi lạm dụng, quấy rối hoặc hành vi không được chấp nhận khác, hãy liên hệ nhóm dự án. Nhóm dự án xem xét và điều tra mọi khiếu nại. Nhóm phản hồi theo cách họ cho là cần thiết và phù hợp với hoàn cảnh. Nhóm dự án phải giữ kín danh tính người báo cáo sự việc. Nhóm có thể đăng riêng chi tiết về các chính sách thực thi cụ thể.
 
 Người bảo trì dự án phải tuân thủ và thực thi Quy tắc ứng xử một cách thiện chí. Nếu không, họ có thể chịu biện pháp xử lý tạm thời hoặc vĩnh viễn. Các thành viên khác trong ban lãnh đạo dự án quyết định biện pháp xử lý.
 

@@ -3,6 +3,9 @@ name: evals-context
 description: Provides context about the Roo Code evals system structure in this monorepo. Use when tasks mention "evals", "evaluation", "eval runs", "eval exercises", or working with the evals infrastructure. Helps distinguish between the evals execution system (packages/evals, apps/web-evals) and the public website evals display page (apps/web-roo-code/src/app/evals).
 ---
 
+> **Stale in this fork:** `packages/evals` and `apps/web-evals` are not in this repository. Do not use the paths below until you verify them.
+
+
 # Evals Codebase Context
 
 ## When to Use This Skill

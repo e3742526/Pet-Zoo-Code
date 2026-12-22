@@ -66,7 +66,7 @@ Els mantenidors del projecte poden definir i aclarir què vol dir representar el
 
 ## Aplicació
 
-Per informar d'un comportament abusiu, d'assetjament o d'altres comportaments inacceptables, contacta amb l'equip del projecte a support@zoocode.dev. L'equip revisa i investiga totes les queixes. Respon de la manera que considera necessària i adequada a les circumstàncies. L'equip ha de mantenir en secret la identitat de qui informa d'un incident. Pot publicar per separat més detalls sobre les polítiques d'aplicació concretes.
+Per informar d'un comportament abusiu, d'assetjament o d'altres comportaments inacceptables, contacta amb l'equip del projecte. L'equip revisa i investiga totes les queixes. Respon de la manera que considera necessària i adequada a les circumstàncies. L'equip ha de mantenir en secret la identitat de qui informa d'un incident. Pot publicar per separat més detalls sobre les polítiques d'aplicació concretes.
 
 Els mantenidors del projecte han de seguir i fer complir el codi de conducta de bona fe. Si no ho fan, poden afrontar conseqüències temporals o permanents. Altres membres de la direcció del projecte decideixen aquestes conseqüències.
 

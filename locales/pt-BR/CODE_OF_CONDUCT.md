@@ -66,7 +66,7 @@ Os mantenedores podem definir e esclarecer o que significa representar o projeto
 
 ## Aplicação das regras
 
-Para relatar abuso, assédio ou outro comportamento inaceitável, entre em contato com a equipe do projeto em support@zoocode.dev. A equipe analisa e investiga todas as reclamações. Responde da forma que considera necessária e adequada às circunstâncias. A equipe precisa manter em sigilo a identidade de quem relata um incidente. Pode publicar separadamente mais detalhes sobre políticas específicas de aplicação das regras.
+Para relatar abuso, assédio ou outro comportamento inaceitável, entre em contato com a equipe do projeto. A equipe analisa e investiga todas as reclamações. Responde da forma que considera necessária e adequada às circunstâncias. A equipe precisa manter em sigilo a identidade de quem relata um incidente. Pode publicar separadamente mais detalhes sobre políticas específicas de aplicação das regras.
 
 Os mantenedores precisam seguir e aplicar o código de conduta de boa-fé. Se não fizerem isso, podem sofrer consequências temporárias ou permanentes. Outros membros da liderança do projeto decidem as consequências.
 

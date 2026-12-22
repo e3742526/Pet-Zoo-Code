@@ -1,3 +1,5 @@
+import { spawn } from "child_process"
+
 import {
 	ANTIGRAVITY_DEFAULT_EXECUTABLE,
 	antigravityDefaultModelId,
@@ -32,6 +34,10 @@ const TOOL_PERMISSION_DENIED =
 /**
  * Permission rules that refuse every built-in tool action, in subagents too. A deny rule wins over
  * the allow rules and the `always-proceed` mode in the user's own Antigravity settings.
+ *
+ * agy 1.6.1 reports `unsandboxed(*)` as an invalid rule and ignores it; `command(*)` then refuses
+ * `run_workflow` scripts. The rule stays for earlier releases, and its warning is removed from
+ * failure details (see UNSANDBOXED_RULE_WARNING).
  */
 const DENIED_PERMISSIONS = [
 	"read_file(*)",
@@ -78,9 +84,50 @@ export function buildAntigravityEnvironment(base: NodeJS.ProcessEnv = process.en
  * writes, and commands were refused, and the turn continued. `--mode plan` is not used: the CLI
  * reports that it has no effect together with `--disable-slash-commands`. The prompt goes through
  * stdin as one stream-json message, so its size is not limited by the command line.
+ *
+ * Checked again live with agy 1.6.1: write_file, read_file, run_command, and run_workflow were
+ * refused in the turn and in a subagent. search_web and schedule still run; neither reads or
+ * changes local files.
  */
 export const ANTIGRAVITY_SESSION_FLAGS = ["--settings", SESSION_SETTINGS] as const
 export const ANTIGRAVITY_RESTRICTION_FLAGS = [...ANTIGRAVITY_SESSION_FLAGS, "--disable-slash-commands"] as const
+
+/** agy 1.6.1 prints this block on stderr for the `unsandboxed(*)` rule in SESSION_SETTINGS. */
+const UNSANDBOXED_RULE_WARNING =
+	/^warning: Invalid "unsandboxed" permission rules found[^\n]*\n(?:[ \t][^\n]*\n|[ \t]*\n)*Fix: [^\n]*\n?/m
+
+const CONVERSATION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+const CONVERSATION_CLEANUP_TIMEOUT_MS = 10_000
+
+/**
+ * Deletes the conversation that agy saved for one turn, with its subagent conversations. agy keeps
+ * every print-mode turn, with the full prompt, in its conversation store; Dory Code keeps the task
+ * history itself, as it does for the Muse and Vibe turns that write no session log. A failure only
+ * leaves the conversation in place.
+ */
+export async function deleteAntigravityConversation(
+	executable: string,
+	conversationId: string | undefined,
+	cwd: string,
+): Promise<void> {
+	if (!conversationId || !CONVERSATION_ID.test(conversationId)) return
+	await new Promise<void>((resolve) => {
+		const child = spawn(executable, ["conversations", "clean", "--yes", conversationId], {
+			cwd,
+			env: buildAntigravityEnvironment(),
+			stdio: "ignore",
+			windowsHide: true,
+		})
+		const timer = setTimeout(() => child.kill("SIGKILL"), CONVERSATION_CLEANUP_TIMEOUT_MS)
+		timer.unref()
+		const done = () => {
+			clearTimeout(timer)
+			resolve()
+		}
+		child.once("error", done)
+		child.once("close", done)
+	})
+}
 
 export class AntigravityHandler extends CliSubscriptionHandler {
 	protected readonly providerId = providerIdentifiers.antigravity
@@ -143,6 +190,20 @@ export class AntigravityHandler extends CliSubscriptionHandler {
 		allowToolCorrection: boolean,
 	): AsyncGenerator<CliTurnEvent, boolean> {
 		const reducer = new AntigravityEventReducer()
+		try {
+			return yield* this.consumeTurn(executable, prompt, request, allowToolCorrection, reducer)
+		} finally {
+			await deleteAntigravityConversation(executable, reducer.conversationId, request.workingDirectory)
+		}
+	}
+
+	private async *consumeTurn(
+		executable: string,
+		prompt: string,
+		request: CliTurnRequest,
+		allowToolCorrection: boolean,
+		reducer: AntigravityEventReducer,
+	): AsyncGenerator<CliTurnEvent, boolean> {
 		let output: "none" | "reasoning" | "text" = "none"
 		let usage: Extract<CliTurnEvent, { type: "usage" }> | undefined
 
@@ -155,6 +216,8 @@ export class AntigravityHandler extends CliSubscriptionHandler {
 			signal: request.signal,
 			inactivityTimeoutMs: this.timeoutMs,
 			label: LABEL,
+			// The conversation is deleted after the turn, so agy must have stopped writing it.
+			waitForExit: true,
 		})) {
 			if (item.type === "event") {
 				const events = reducer.consume(item.value)
@@ -175,13 +238,14 @@ export class AntigravityHandler extends CliSubscriptionHandler {
 			}
 
 			const result = reducer.result
-			const stderrError = parseAntigravityStderrError(item.stderr)
+			const stderr = item.stderr.replace(UNSANDBOXED_RULE_WARNING, "")
+			const stderrError = parseAntigravityStderrError(stderr)
 			const summary = result
 				? `the turn ended with status "${result.status}"${result.error ? `: ${result.error}` : ""}.`
 				: stderrError
 					? `${stderrError}.`
 					: `the CLI exited (code ${item.exitCode ?? "none"}${item.signal ? `, signal ${item.signal}` : ""}) without a result.`
-			const diagnostic = [reducer.errors, result?.response, item.stderr, ...item.nonJsonLines]
+			const diagnostic = [reducer.errors, result?.response, stderr, ...item.nonJsonLines]
 				.filter(Boolean)
 				.join("\n")
 			const message = formatCliFailure(LABEL, summary, diagnostic, COMMANDS)

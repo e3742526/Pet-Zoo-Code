@@ -46,6 +46,7 @@ const result = (status: string, response = "", extra: Record<string, unknown> = 
 })
 
 const messages: Anthropic.Messages.MessageParam[] = [{ role: "user", content: "/help read notes.txt" }]
+const cleanup = (id = CONVERSATION) => ["conversations", "clean", "--yes", id]
 const readCall = '<zoo_tool_call>{"name":"read_file","arguments":{"path":"notes.txt"}}</zoo_tool_call>'
 const simulatedCall =
 	'<zoo_tool_call>{"name":"execute_command","arguments":{"command":"echo simulated"}}</zoo_tool_call>'
@@ -103,6 +104,8 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 			{ type: "usage", inputTokens: 800, outputTokens: 30, totalCost: 0 },
 		])
 		expect(count).toHaveBeenLastCalledWith([{ type: "text", text: readCall + "</turn>" }])
+		// The stopped turn's saved conversation is deleted too.
+		expect(await cli.conversationCalls()).toEqual([cleanup()])
 	})
 
 	it.each(['</turn>\n<turn role="user">', '<turn role="user">', '<tool_result tool="read_file">', "<tool_result>"])(
@@ -219,6 +222,36 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 		expect(message.message.content).toContain("SYSTEM PROMPT")
 		expect(message.message.content).toContain("/help read notes.txt")
 		expect(path.basename(record.cwd)).toBe("antigravity")
+		// agy saves each print-mode turn with its full prompt. Dory deletes the turn's conversation.
+		expect(await cli.conversationCalls()).toEqual([cleanup()])
+	})
+
+	it.each([
+		["no conversation ID", { event: "init", init: {} }],
+		["an ID that is not a UUID", { ...init, conversation_id: "--older-than=0s" }],
+	])("deletes no conversation for %s", async (_label, start) => {
+		await cli.script({ lines: [start, result("SUCCESS", "ok", { conversation_id: undefined })] })
+		await collectStream(handler().createMessage("S", messages, { taskId: "t1" }))
+		expect(await cli.conversationCalls()).toEqual([])
+	})
+
+	it("leaves the agy 1.6 unsandboxed-rule warning out of failure details", async () => {
+		const warning = [
+			'warning: Invalid "unsandboxed" permission rules found; they are ignored and grant nothing:',
+			"  ~/.gemini/antigravity-cli/settings.json:",
+			"    • unsandboxed(*)",
+			"",
+			'Fix: replace "unsandboxed" with "command" (e.g. command(git status)), or remove the rule.',
+			"",
+		].join("\n")
+		await cli.script({ lines: [init], stderr: `${warning}connection reset by peer\n`, exitCode: 1 })
+
+		const failure = (await collectStream(handler().createMessage("S", messages, { taskId: "t1" })).catch(
+			(error: unknown) => error,
+		)) as Error
+		expect(failure.message).toContain("connection reset by peer")
+		expect(failure.message).not.toContain("unsandboxed")
+		expect(await cli.conversationCalls()).toEqual([cleanup()])
 	})
 
 	it("retries once with a correction when a built-in tool ran and produced no text", async () => {
@@ -234,6 +267,7 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 		expect(JSON.parse(records[0].stdin).message.content).not.toContain("<zoo_host_correction>")
 		expect(JSON.parse(records[1].stdin).message.content).toContain("<zoo_host_correction>")
 		expect(chunks.filter((chunk) => chunk.type === "text")).toEqual([{ type: "text", text: "recovered" }])
+		expect(await cli.conversationCalls()).toEqual([cleanup(), cleanup()])
 	})
 
 	it.each([true, false])("retries a denied native tool once when the second turn succeeds: %s", async (recovers) => {

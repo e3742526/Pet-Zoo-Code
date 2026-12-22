@@ -40,7 +40,9 @@ const COMMANDS: CliFailureCommands = {
  * fewer input tokens per turn than the default); shell and file writes are refused even when the
  * model is told to use them; reminder agents and the approval judge make no extra model calls; one
  * model step means that a call to a remaining read-only built-in tool (read_file, search) ends
- * the run instead of continuing it; no session log is written.
+ * the run instead of continuing it; no session log is written. Checked again live with Muse Code
+ * 1.5.1: every flag still exists, shell and writes inside and outside the working folder did not
+ * run, and the workspace root stayed the neutral working folder.
  */
 export const MUSE_RESTRICTION_FLAGS = [
 	"--preset",

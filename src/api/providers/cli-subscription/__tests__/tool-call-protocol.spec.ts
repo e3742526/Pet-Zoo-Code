@@ -45,6 +45,8 @@ describe("normalizeToolCallPayload", () => {
 		[{ name: "read_file", input: { path: "a" } }],
 		[{ tool: "read_file", parameters: { path: "a" } }],
 		[{ name: "read_file", arguments: '{"path": "a"}' }],
+		[{ name: "read_file", path: "a" }],
+		[{ tool_name: "read_file", path: "a" }],
 	])("accepts %j", (payload) => {
 		expect(normalizeToolCallPayload(payload)).toEqual({ name: "read_file", arguments: '{"path":"a"}' })
 	})

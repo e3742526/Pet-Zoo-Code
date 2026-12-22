@@ -10,7 +10,9 @@ import {
 } from "./common.js"
 
 // Google Antigravity runs through the locally installed, subscription-authenticated `agy` CLI.
-// Catalog qualified with `agy models` (agy 1.5.20). Antigravity encodes the reasoning effort in
+// Catalog qualified with `agy models` (agy 1.5.20; Helium added from agy 1.6.1). agy 1.6.1 did not
+// list the Argon, Gemini 3.8 Flash, or GPT-OSS entries for the checked account, so they stay for
+// accounts and profiles that still use them. Antigravity encodes the reasoning effort in
 // the model ID (for example `-medium`), so these models do not expose a separate effort control.
 // The CLI does not publish context or output limits; the limits below are conservative estimates.
 // Users can enter any other model ID that `agy models` lists.
@@ -51,6 +53,10 @@ export const antigravityModels = {
 	"gemini-4-hydrogen-medium": gemini("Gemini 4 Hydrogen (Medium effort) via Antigravity."),
 	"gemini-4-hydrogen-high": gemini("Gemini 4 Hydrogen (High effort) via Antigravity."),
 	"gemini-4-hydrogen-xhigh": gemini("Gemini 4 Hydrogen (XHigh effort) via Antigravity."),
+	"gemini-helium-low": gemini("Gemini Helium (Low effort) via Antigravity."),
+	"gemini-helium-medium": gemini("Gemini Helium (Medium effort) via Antigravity."),
+	"gemini-helium-high": gemini("Gemini Helium (High effort) via Antigravity."),
+	"gemini-helium-xhigh": gemini("Gemini Helium (XHigh effort) via Antigravity."),
 	"gemini-pro-orchestrator-neon": gemini("Orchestrator (Neon) via Antigravity."),
 	"gemini-pro-orchestrator": gemini("Orchestrator (Carbon) via Antigravity."),
 	"gemini-pro-orchestrator-argon": gemini("Orchestrator (Argon) via Antigravity."),

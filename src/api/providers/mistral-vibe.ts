@@ -24,7 +24,7 @@ import {
 } from "./cli-subscription/errors"
 import { expandHomeDirectory, resolveCliExecutable } from "./cli-subscription/executable"
 import { buildCliEnvironment, runJsonlProcess, type CliProcessExit } from "./cli-subscription/process"
-import { TOOL_CALL_OPEN_TAG } from "./cli-subscription/tool-call-protocol"
+import { TOOL_CALL_CLOSE_TAG, TOOL_CALL_OPEN_TAG, ToolCallStreamParser } from "./cli-subscription/tool-call-protocol"
 import { parseVibeRunExport, VibeEventReducer, type VibeRunExport } from "./cli-subscription/vibe-events"
 import { OutputTokenLimitError } from "./utils/output-token-limit-error"
 
@@ -89,6 +89,15 @@ const DENIED_VIBE_TOOLS = [
 const LEGACY_HARNESS_UNSUPPORTED_STDERR =
 	/^(?:[^\r\n]*?\berror:\s*)?(?:unrecognized arguments|unexpected argument|no such option|unknown option)[^\r\n]*--legacy-harness(?=[\s'".,:]|$)/im
 const DEFAULT_MISTRAL_API_BASE = "https://api.mistral.ai/v1"
+
+// Repeat the format after the conversation so it stays close to the response on long turns.
+const TOOL_REPLY = [
+	"Start your answer with the literal text below. Replace NAME with a tool from <zoo_tools> and fill in its arguments.",
+	TOOL_CALL_OPEN_TAG,
+	'{"name":"NAME","arguments":{}}',
+	TOOL_CALL_CLOSE_TAG,
+	"Stop after the block. Do not announce a plan or invoke a native function.",
+].join("\n")
 
 const MAX_BUILT_IN_TOOL_RETRIES = 1
 /** Stops the legacy harness from summarizing the prompt. Zoo Code manages the context itself. */
@@ -382,46 +391,52 @@ export class MistralVibeHandler extends CliSubscriptionHandler {
 			LABEL,
 		)
 
-		// A model can still try a native tool call. Vibe refuses it, and the turn limit ends the run.
-		// One retry with a direct correction follows; a second miss is left to the task.
+		// A blocked native call can follow a short plan. Keep that text out of the conversation
+		// until we know the attempt includes a Dory call. Account for usage on every attempt.
+		const initialPrompt = request.hasTools ? `${request.prompt}\n\n${TOOL_REPLY}` : request.prompt
 		for (let attempt = 0; attempt <= MAX_BUILT_IN_TOOL_RETRIES; attempt++) {
-			const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${request.builtInToolCorrection}`
-			let reducer = new VibeEventReducer()
-			let producedText = false
-			const useLegacyHarness = !MistralVibeHandler.legacyHarnessUnsupported.has(executable)
-			try {
-				for await (const event of this.runOnce(
-					executable,
-					prompt,
-					path.join(request.scratchDirectory, `attempt-${attempt}`),
-					request,
-					reducer,
-					useLegacyHarness,
-				)) {
-					if (event.type === "text") producedText = true
-					yield event
-				}
-			} catch (error) {
-				if (!(error instanceof LegacyHarnessRemovedError)) {
-					throw error
-				}
-				MistralVibeHandler.legacyHarnessUnsupported.add(executable)
-				reducer = new VibeEventReducer()
-				for await (const event of this.runOnce(
-					executable,
-					prompt,
-					path.join(request.scratchDirectory, `attempt-${attempt}-unified`),
-					request,
-					reducer,
-					false,
-				)) {
-					if (event.type === "text") producedText = true
-					yield event
-				}
+			const correction = request.hasTools
+				? "<zoo_host_correction>Your previous reply contained no Dory Code tool call. Return only the requested text block.</zoo_host_correction>"
+				: request.builtInToolCorrection
+			const prompt = attempt === 0 ? initialPrompt : `${initialPrompt}\n\n${correction}`
+			const reducer = new VibeEventReducer()
+			let text = ""
+			for await (const event of this.runAttempt(executable, prompt, attempt, request, reducer)) {
+				if (event.type === "text") text += event.text
+				if (event.type !== "text" || !request.hasTools) yield event
 			}
-			if (producedText || reducer.refusedToolCalls.length === 0) {
-				return
+			if (request.hasTools) {
+				const parser = new ToolCallStreamParser()
+				if (![...parser.push(text), ...parser.finish()].some((event) => event.type === "tool_call")) {
+					if (attempt < MAX_BUILT_IN_TOOL_RETRIES) continue
+					throw new Error(
+						`${LABEL}: ${this.getModel().id} returned no Dory Code tool call after two attempts. Try another model in the Mistral Vibe profile.`,
+					)
+				}
+			} else if (!text && reducer.refusedToolCalls.length > 0) {
+				continue
 			}
+			if (request.hasTools && text) yield { type: "text", text }
+			return
+		}
+	}
+
+	private async *runAttempt(
+		executable: string,
+		prompt: string,
+		attempt: number,
+		request: CliTurnRequest,
+		reducer: VibeEventReducer,
+	): AsyncGenerator<CliTurnEvent> {
+		const directory = path.join(request.scratchDirectory, `attempt-${attempt}`)
+		const useLegacyHarness = !MistralVibeHandler.legacyHarnessUnsupported.has(executable)
+		try {
+			yield* this.runOnce(executable, prompt, directory, request, reducer, useLegacyHarness)
+		} catch (error) {
+			if (!(error instanceof LegacyHarnessRemovedError)) throw error
+			// This error is raised only before the CLI emits its first event.
+			MistralVibeHandler.legacyHarnessUnsupported.add(executable)
+			yield* this.runOnce(executable, prompt, `${directory}-unified`, request, reducer, false)
 		}
 	}
 

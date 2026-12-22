@@ -9,7 +9,7 @@ import { mistralVibeCustomModelInfo, mistralVibeDefaultModelId, mistralVibeModel
 import { checkContextWindowExceededError } from "../../../core/context/context-management/context-error-handling"
 import { isTaskProviderFailure } from "../../../core/task/taskProviderFailover"
 import { collectStream } from "../../../test-utils/stream"
-import { createFakeCli, type FakeCli } from "../cli-subscription/__tests__/fake-cli"
+import { createFakeCli, type FakeCli, type FakeCliRun } from "../cli-subscription/__tests__/fake-cli"
 import { ProviderQuotaExhaustedError } from "../cli-subscription/errors"
 import {
 	buildVibeConfig,
@@ -266,7 +266,59 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 		expect(records[1].promptFile?.content).toContain("<zoo_host_correction>")
 	})
 
-	it("leaves text before a native call that left no entry to the task", async () => {
+	const runAgent = (allowedFunctionNames?: string[]) =>
+		collectStream(
+			handler({ apiModelId: "zai-glm-5-3-flash" }).createMessage("SYSTEM PROMPT", messages, {
+				taskId: "t1",
+				tools: [{ type: "function", function: { name: "read_file" } }],
+				allowedFunctionNames,
+			}),
+		)
+	const call = () => answer('<zoo_tool_call>{"name":"read_file","arguments":{"path":"a.ts"}}</zoo_tool_call>')
+
+	it.each([
+		[
+			"a plan before a hidden native call",
+			{ ...refusedTurn(), lines: [answer("I will inspect the docs."), stopEvent()] },
+		],
+		["a text-only reply", finished(answer("I will inspect the docs."))],
+		["reasoning alone", finished(entry({ type: "reasoning", text: "thinking" }))],
+		["a malformed call", finished(answer("<zoo_tool_call>invalid</zoo_tool_call>"))],
+	] satisfies [string, FakeCliRun][])(
+		"retries after %s without forwarding the failed reply",
+		async (_label, first) => {
+			await cli.script([first, finished(call())])
+			const result = await runAgent()
+			expect(result.filter((event) => event.type === "text" || event.type === "tool_call")).toEqual([
+				expect.objectContaining({ type: "tool_call", name: "read_file" }),
+			])
+			expect(result.filter((event) => event.type === "usage")).toHaveLength(2)
+			const records = await cli.records()
+			expect(records).toHaveLength(2)
+			expect(records[1].promptFile?.content).toContain("<zoo_host_correction>")
+		},
+	)
+
+	it("delivers a valid call once even when Vibe also tried a native tool", async () => {
+		await cli.script({ ...refusedTurn(), lines: [answer("Reading."), call(), nativeCall("failed")] })
+		const result = await runAgent()
+		expect(result.filter((event) => event.type === "tool_call")).toHaveLength(1)
+		expect(await cli.records()).toHaveLength(1)
+	})
+
+	it("reports the model when neither attempt contains a call", async () => {
+		await cli.script(finished(entry({ type: "reasoning", text: "thinking" })))
+		await expect(runAgent()).rejects.toThrow("zai-glm-5-3-flash returned no Dory Code tool call")
+		expect(await cli.records()).toHaveLength(2)
+	})
+
+	it("does not require a call when the mode excludes all tools", async () => {
+		await cli.script(finished(answer("ok")))
+		expect(await runAgent([])).toEqual([{ type: "text", text: "ok" }, usageChunk])
+		expect(await cli.records()).toHaveLength(1)
+	})
+
+	it("keeps partial text when no tools were supplied", async () => {
 		await cli.script({ lines: [answer("partial")], exportFile: runExport("turn_limit"), exitCode: 3 })
 
 		expect(await run()).toEqual([{ type: "text", text: "partial" }, usageChunk])

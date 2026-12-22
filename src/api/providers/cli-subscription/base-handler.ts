@@ -31,6 +31,8 @@ export type CliTurnEvent =
 
 export interface CliTurnRequest {
 	prompt: string
+	/** The agent protocol requires a call when at least one function is available. */
+	hasTools?: boolean
 	signal?: AbortSignal
 	/** Folder used as the CLI working directory. It contains no project files. */
 	workingDirectory: string
@@ -108,11 +110,12 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 		prompt: string,
 		builtInToolCorrection: string,
 		signal?: AbortSignal,
+		hasTools = false,
 	): AsyncGenerator<CliTurnEvent> {
 		const workingDirectory = await getNeutralWorkingDirectory(this.providerId)
 		const scratchDirectory = await fs.mkdtemp(path.join(os.tmpdir(), `zoo-code-${this.providerId}-`))
 		try {
-			yield* this.runTurn({ prompt, signal, workingDirectory, scratchDirectory, builtInToolCorrection })
+			yield* this.runTurn({ prompt, signal, workingDirectory, scratchDirectory, builtInToolCorrection, hasTools })
 		} finally {
 			await fs.rm(scratchDirectory, { recursive: true, force: true }).catch(() => {})
 		}
@@ -168,6 +171,11 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 			prompt,
 			BUILT_IN_TOOL_CORRECTION,
 			metadata?.abortSignal,
+			metadata?.tools?.some(
+				(tool) =>
+					tool.type === "function" &&
+					(!metadata.allowedFunctionNames || metadata.allowedFunctionNames.includes(tool.function.name)),
+			),
 		)) {
 			if (this.turnEndTags.length && event.type !== "usage") streamedOutput.push(event.text)
 			if (event.type === "text") {

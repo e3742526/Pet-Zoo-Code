@@ -349,6 +349,109 @@ describe("ApplyPatchTool.execute moves", () => {
 		expect(mockPushToolResult).toHaveBeenCalledWith("wrote src/b.txt")
 	})
 
+	it("keeps the file when the destination is the source path", async () => {
+		await requestMove("src/a.txt")
+
+		await expect(fs.readFile(path.join(workspaceRoot, "src", "a.txt"), "utf8")).resolves.toBe("two\n")
+		expect(mockPushToolResult).toHaveBeenCalledWith("wrote src/a.txt")
+	})
+
+	it("renames the file when the destination differs only in letter case", async () => {
+		// A case-insensitive file system (the macOS default) resolves both names to one file.
+		await requestMove("src/A.txt")
+
+		await expect(fs.readdir(path.join(workspaceRoot, "src"))).resolves.toEqual(["A.txt"])
+		await expect(fs.readFile(path.join(workspaceRoot, "src", "A.txt"), "utf8")).resolves.toBe("two\n")
+	})
+
+	it("refuses an existing destination file before it opens the diff or asks", async () => {
+		const destination = path.join(workspaceRoot, "src", "b.txt")
+		await fs.writeFile(destination, "keep\n")
+
+		await requestMove("src/b.txt")
+
+		expect(mockAskApproval).not.toHaveBeenCalled()
+		expect(diffViewProvider.open).not.toHaveBeenCalled()
+		expect(mockPushToolResult).toHaveBeenCalledWith(expect.stringContaining("already exists"))
+		await expect(fs.readFile(destination, "utf8")).resolves.toBe("keep\n")
+		await expect(fs.readFile(path.join(workspaceRoot, "src", "a.txt"), "utf8")).resolves.toBe("one\n")
+	})
+
+	it("refuses a destination file that appears during approval", async () => {
+		const destination = path.join(workspaceRoot, "src", "b.txt")
+		mockAskApproval.mockImplementation(async () => {
+			await fs.writeFile(destination, "new\n")
+			return true
+		})
+
+		await requestMove("src/b.txt")
+
+		expect(diffViewProvider.saveDirectly).not.toHaveBeenCalled()
+		expect(mockPushToolResult).toHaveBeenCalledWith(expect.stringContaining("already exists"))
+		await expect(fs.readFile(destination, "utf8")).resolves.toBe("new\n")
+		await expect(fs.readFile(path.join(workspaceRoot, "src", "a.txt"), "utf8")).resolves.toBe("one\n")
+	})
+
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"reports a source file that the move could not remove",
+		async () => {
+			const sourceDirectory = path.join(workspaceRoot, "src")
+			mockAskApproval.mockImplementation(async () => {
+				// A read-only folder keeps its entries, so the source cannot be removed.
+				await fs.chmod(sourceDirectory, 0o555)
+				return true
+			})
+
+			try {
+				await requestMove("other/b.txt")
+			} finally {
+				await fs.chmod(sourceDirectory, 0o755)
+			}
+
+			await expect(fs.readFile(path.join(workspaceRoot, "other", "b.txt"), "utf8")).resolves.toBe("two\n")
+			expect(mockPushToolResult).toHaveBeenCalledWith(expect.stringContaining("could not remove src/a.txt"))
+		},
+	)
+
+	it("applies two sections for the same file in order", async () => {
+		const file = path.join(workspaceRoot, "src", "a.txt")
+		await fs.writeFile(file, "one\ntwo\n")
+		// The diff view writes the content of its last update to the file it opened.
+		let opened = ""
+		let pending = ""
+		diffViewProvider.open.mockImplementation(async (relPath) => {
+			opened = relPath
+		})
+		diffViewProvider.update.mockImplementation(async (content) => {
+			pending = content
+		})
+		diffViewProvider.saveChanges.mockImplementation(async () => {
+			await fs.writeFile(path.resolve(workspaceRoot, opened), pending)
+		})
+		const patch = [
+			"*** Begin Patch",
+			"*** Update File: src/a.txt",
+			"@@",
+			"-one",
+			"+ONE",
+			"*** Update File: src/a.txt",
+			"@@",
+			"-two",
+			"+TWO",
+			"*** End Patch",
+		].join("\n")
+
+		await tool.execute({ patch }, task, {
+			askApproval: mockAskApproval,
+			handleError: vi.fn().mockResolvedValue(undefined),
+			pushToolResult: mockPushToolResult,
+			toolCallId: "same-file-call",
+		})
+
+		expect(mockAskApproval).toHaveBeenCalledTimes(2)
+		await expect(fs.readFile(file, "utf8")).resolves.toBe("ONE\nTWO\n")
+	})
+
 	it("rejects a write-protected destination before it opens the diff or asks", async () => {
 		isWriteProtected.mockImplementation((target) => target === "src/b.txt")
 

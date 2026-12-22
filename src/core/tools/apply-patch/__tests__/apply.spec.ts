@@ -1,5 +1,5 @@
-import { applyChunksToContent, ApplyPatchError } from "../apply"
-import type { UpdateFileChunk } from "../parser"
+import { applyChunksToContent, ApplyPatchError, processAllHunks } from "../apply"
+import { parsePatch, type UpdateFileChunk } from "../parser"
 
 describe("apply-patch apply", () => {
 	describe("applyChunksToContent", () => {
@@ -184,6 +184,119 @@ describe("apply-patch apply", () => {
 			// Should still work by stripping trailing empty
 			const result = applyChunksToContent(original, "test.txt", chunks)
 			expect(result).toBe("foo\nbaz\n")
+		})
+	})
+	describe("processAllHunks", () => {
+		// Each case reads from this disk snapshot. Later sections of a patch must see the
+		// result of earlier sections, because the tool applies them in order.
+		const disk: Record<string, string> = { "a.txt": "one\ntwo\n", "keep.txt": "keep\n" }
+		const readFile = async (filePath: string) => {
+			if (!Object.hasOwn(disk, filePath)) throw new Error(`ENOENT: ${filePath}`)
+			return disk[filePath]
+		}
+		const process = (patch: string) => processAllHunks(parsePatch(patch).hunks, readFile)
+
+		it("applies a second section for the same file to the result of the first", async () => {
+			const changes = await process(
+				[
+					"*** Begin Patch",
+					"*** Update File: a.txt",
+					"@@",
+					"-one",
+					"+ONE",
+					"*** Update File: a.txt",
+					"@@",
+					"-two",
+					"+TWO",
+					"*** End Patch",
+				].join("\n"),
+			)
+			expect(changes.map((change) => change.newContent)).toEqual(["ONE\ntwo\n", "ONE\nTWO\n"])
+			expect(changes[1].originalContent).toBe("ONE\ntwo\n")
+		})
+
+		it("updates a file that an earlier section added or moved into place", async () => {
+			const added = await process(
+				[
+					"*** Begin Patch",
+					"*** Add File: new.txt",
+					"+first",
+					"*** Update File: new.txt",
+					"@@",
+					"-first",
+					"+second",
+					"*** End Patch",
+				].join("\n"),
+			)
+			expect(added[1]).toMatchObject({ originalContent: "first\n", newContent: "second\n" })
+
+			const moved = await process(
+				[
+					"*** Begin Patch",
+					"*** Update File: a.txt",
+					"*** Move to: b.txt",
+					"@@",
+					"-one",
+					"+ONE",
+					"*** Update File: b.txt",
+					"@@",
+					"-two",
+					"+TWO",
+					"*** End Patch",
+				].join("\n"),
+			)
+			expect(moved[1]).toMatchObject({ path: "b.txt", newContent: "ONE\nTWO\n" })
+		})
+
+		it("refuses to update a file that an earlier section deleted or moved away", async () => {
+			await expect(
+				process(
+					[
+						"*** Begin Patch",
+						"*** Delete File: a.txt",
+						"*** Update File: a.txt",
+						"@@",
+						"-one",
+						"+ONE",
+						"*** End Patch",
+					].join("\n"),
+				),
+			).rejects.toThrow(ApplyPatchError)
+			await expect(
+				process(
+					[
+						"*** Begin Patch",
+						"*** Update File: a.txt",
+						"*** Move to: b.txt",
+						"@@",
+						"-one",
+						"+ONE",
+						"*** Update File: a.txt",
+						"@@",
+						"-two",
+						"+TWO",
+						"*** End Patch",
+					].join("\n"),
+				),
+			).rejects.toThrow(ApplyPatchError)
+		})
+
+		it("still reads independent files from disk", async () => {
+			const changes = await process(
+				[
+					"*** Begin Patch",
+					"*** Update File: a.txt",
+					"@@",
+					"-one",
+					"+ONE",
+					"*** Update File: keep.txt",
+					"@@",
+					"-keep",
+					"+kept",
+					"*** End Patch",
+				].join("\n"),
+			)
+			expect(changes.map((change) => change.originalContent)).toEqual(["one\ntwo\n", "keep\n"])
 		})
 	})
 })

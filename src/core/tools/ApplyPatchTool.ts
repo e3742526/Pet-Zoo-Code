@@ -25,6 +25,36 @@ interface ApplyPatchParams {
 	patch: string
 }
 
+function isMissingEntryError(error: unknown): boolean {
+	const code = (error as NodeJS.ErrnoException | undefined)?.code
+	return code === "ENOENT" || code === "ENOTDIR"
+}
+
+/**
+ * Compares a move destination with its source. "same" means that both names reach one file:
+ * the same path, a name that differs only in letter case on a case-insensitive file system,
+ * or a link to the source. Any other entry at the destination, including a broken link, is
+ * "other".
+ */
+async function moveDestinationState(source: string, destination: string): Promise<"absent" | "same" | "other"> {
+	const ignoreMissing = (error: unknown) => {
+		if (isMissingEntryError(error)) return undefined
+		throw error
+	}
+	const entry = await fs.lstat(destination).catch(ignoreMissing)
+	if (!entry) return "absent"
+	const [sourceStat, destinationStat] = await Promise.all([
+		fs.stat(source, { bigint: true }).catch(ignoreMissing),
+		fs.stat(destination, { bigint: true }).catch(ignoreMissing),
+	])
+	const sameFile =
+		sourceStat !== undefined &&
+		destinationStat !== undefined &&
+		sourceStat.dev === destinationStat.dev &&
+		sourceStat.ino === destinationStat.ino
+	return sameFile ? "same" : "other"
+}
+
 export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 	readonly name = "apply_patch" as const
 
@@ -432,16 +462,16 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		const movePath = change.movePath
 		const moveAbsolutePath = movePath ? path.resolve(task.cwd, movePath) : undefined
 		if (movePath && moveAbsolutePath) {
-			const moveError = await this.validateMoveDestination(task, movePath, moveAbsolutePath)
-			if (moveError) {
-				if (moveError.kind === "rooignore") {
+			const moveCheck = await this.validateMoveDestination(task, absolutePath, movePath, moveAbsolutePath)
+			if (moveCheck.kind !== "ok") {
+				if (moveCheck.kind === "rooignore") {
 					await task.say("rooignore_error", movePath)
 					pushToolResult(formatResponse.rooIgnoreError(movePath))
 				} else {
 					task.consecutiveMistakeCount++
 					task.recordToolError("apply_patch")
-					await task.say("error", moveError.message)
-					pushToolResult(formatResponse.toolError(moveError.message))
+					await task.say("error", moveCheck.message)
+					pushToolResult(formatResponse.toolError(moveCheck.message))
 				}
 				return false
 			}
@@ -511,14 +541,15 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		}
 
 		// Handle file move if specified
+		let sourceRemovalWarning: string | undefined
 		if (movePath && moveAbsolutePath) {
 			// Check the destination again: the filesystem can change during approval.
-			const moveError = await this.validateMoveDestination(task, movePath, moveAbsolutePath)
-			if (moveError) {
+			const moveCheck = await this.validateMoveDestination(task, absolutePath, movePath, moveAbsolutePath)
+			if (moveCheck.kind !== "ok") {
 				task.consecutiveMistakeCount++
 				task.recordToolError("apply_patch")
-				await task.say("error", moveError.message)
-				pushToolResult(formatResponse.toolError(moveError.message))
+				await task.say("error", moveCheck.message)
+				pushToolResult(formatResponse.toolError(moveCheck.message))
 				if (!isPreventFocusDisruptionEnabled) {
 					await task.diffViewProvider.revertChanges()
 				}
@@ -532,6 +563,15 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 				await task.diffViewProvider.revertChanges()
 			}
 
+			// The destination can be the source file itself: the same path, a name that differs
+			// only in letter case on a case-insensitive file system, or a link to the source.
+			// Writing it and then removing the source would delete the only copy, so rename
+			// the file first and do not remove anything afterwards.
+			const { sameFile } = moveCheck
+			if (sameFile) {
+				await fs.rename(absolutePath, moveAbsolutePath)
+			}
+
 			// Save new content to the new path. saveDirectly also records the destination
 			// for the write result and its diagnostics.
 			await task.diffViewProvider.saveDirectly(
@@ -542,11 +582,14 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 				writeDelayMs,
 			)
 
-			// Delete the original file
-			try {
-				await fs.unlink(absolutePath)
-			} catch (error) {
-				console.error(`Failed to delete original file after move: ${error}`)
+			if (!sameFile) {
+				try {
+					await fs.unlink(absolutePath)
+				} catch (error) {
+					// The destination is written. Report the leftover source instead of only logging it.
+					sourceRemovalWarning = `The new file ${movePath} was written, but Dory Code could not remove ${relPath}: ${error instanceof Error ? error.message : String(error)}. Remove ${relPath} if it is no longer needed.`
+					await task.say("error", sourceRemovalWarning)
+				}
 			}
 
 			await task.fileContextTracker.trackFileContext(movePath, "roo_edited" as RecordSource)
@@ -564,22 +607,25 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		task.didEditFile = true
 
 		const message = await task.diffViewProvider.pushToolWriteResult(task, task.cwd, false)
-		pushToolResult(message)
+		pushToolResult(sourceRemovalWarning ? `${message}\n\n${sourceRemovalWarning}` : message)
 		await task.diffViewProvider.reset()
 		task.processQueuedMessages()
 		return true
 	}
 
 	/**
-	 * Checks a move destination against .rooignore, write protection and the workspace
-	 * boundary. The boundary check resolves symlinks, so a link inside the workspace
-	 * cannot redirect the write outside it.
+	 * Checks a move destination against .rooignore, write protection, the workspace
+	 * boundary and existing files. The boundary check resolves symlinks, so a link inside
+	 * the workspace cannot redirect the write outside it. An existing destination is refused,
+	 * as Add File refuses one: the approval shows only the source diff, so the user would not
+	 * see that another file is replaced.
 	 */
 	private async validateMoveDestination(
 		task: Task,
+		sourceAbsolutePath: string,
 		movePath: string,
 		moveAbsolutePath: string,
-	): Promise<{ kind: "rooignore" | "error"; message: string } | undefined> {
+	): Promise<{ kind: "rooignore" | "error"; message: string } | { kind: "ok"; sameFile: boolean }> {
 		if (task.rooIgnoreController?.validateAccess(movePath) === false) {
 			return { kind: "rooignore", message: formatResponse.rooIgnoreError(movePath) }
 		}
@@ -589,7 +635,20 @@ export class ApplyPatchTool extends BaseTool<"apply_patch"> {
 		if (isPathOutsideWorkspace(moveAbsolutePath) || (await isRealPathOutsideWorkspace(moveAbsolutePath))) {
 			return { kind: "error", message: `Cannot move file to path outside workspace: ${movePath}` }
 		}
-		return undefined
+		let destination: Awaited<ReturnType<typeof moveDestinationState>>
+		try {
+			destination = await moveDestinationState(sourceAbsolutePath, moveAbsolutePath)
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error)
+			return { kind: "error", message: `Cannot check the move destination ${movePath}: ${reason}` }
+		}
+		if (destination === "other") {
+			return {
+				kind: "error",
+				message: `Cannot move file: ${movePath} already exists. Delete it in an earlier section of the patch, or update it instead.`,
+			}
+		}
+		return { kind: "ok", sameFile: destination === "same" }
 	}
 
 	override async handlePartial(task: Task, block: ToolUse<"apply_patch">): Promise<void> {

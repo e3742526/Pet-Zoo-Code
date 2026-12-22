@@ -10,9 +10,10 @@ import {
 } from "./common.js"
 
 // Meta Muse Code runs through the locally installed, subscription-authenticated `muse` CLI.
-// Catalog qualified with `muse exec --list-models` (Muse Code 1.4.25). The CLI does not publish
-// context or output limits, so the limits below are conservative estimates. Zoo Code uses them
-// to decide when to condense context. Users can enter any other model ID that the CLI accepts.
+// Catalog qualified with `muse exec --list-models` (Muse Code 1.4.25; Ember 1.1 added from Muse
+// Code 1.5.1). The CLI does not publish context or output limits, so the limits below are
+// conservative estimates. Zoo Code uses them to decide when to condense context. Users can enter
+// any other model ID that the CLI accepts.
 
 export const MUSE_CODE_DEFAULT_EXECUTABLE = "muse"
 
@@ -41,6 +42,10 @@ export const museCodeModels = {
 		...museCodeBaseModelInfo,
 		description:
 			"Muse Wonder 1.0 - Meta's model for complex technical analysis, billed to your Muse Code subscription.",
+	},
+	"muse-ember-1.1": {
+		...museCodeBaseModelInfo,
+		description: "Muse Ember 1.1 - billed to your Muse Code subscription.",
 	},
 	"muse-ember-1.0": {
 		...museCodeBaseModelInfo,

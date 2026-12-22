@@ -40,9 +40,15 @@ export class AntigravityEventReducer {
 	private resultValue: AntigravityResult | undefined
 	private streamedText = false
 	private errorMessages: string[] = []
+	/** The conversation that agy saved for this turn. */
 	conversationId: string | undefined
 	/** Names of built-in tools the model attempted, including calls that the CLI denied. */
 	readonly builtInToolsUsed: string[] = []
+
+	/** The first conversation ID is the turn's own. Subagent steps report their own IDs later. */
+	private recordConversation(value: unknown): void {
+		if (typeof value === "string" && value) this.conversationId ??= value
+	}
 
 	get result(): AntigravityResult | undefined {
 		return this.resultValue
@@ -63,7 +69,7 @@ export class AntigravityEventReducer {
 
 		switch (event.event) {
 			case "init":
-				if (typeof event.conversation_id === "string") this.conversationId = event.conversation_id
+				this.recordConversation(event.conversation_id)
 				return []
 			case "step_update":
 				return this.consumeStep(event.step_update)
@@ -79,6 +85,7 @@ export class AntigravityEventReducer {
 
 	private consumeStep(step: unknown): CliTurnEvent[] {
 		if (!isRecord(step) || this.resultValue) return []
+		this.recordConversation(step.conversation_id)
 
 		if (
 			step.step_type === "tool" &&
@@ -102,6 +109,7 @@ export class AntigravityEventReducer {
 
 	private consumeResult(result: unknown): CliTurnEvent[] {
 		if (!isRecord(result) || this.resultValue) return []
+		this.recordConversation(result.conversation_id)
 
 		this.resultValue = {
 			status: typeof result.status === "string" ? result.status : "UNKNOWN",

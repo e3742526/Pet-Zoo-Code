@@ -61,9 +61,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+const NAME_KEYS = new Set(["name", "tool", "tool_name"])
+
 /**
  * Accepts `{ name, arguments }` and the common variants that models produce
- * (`input`/`parameters`/`args`, or arguments encoded as a JSON string).
+ * (`input`/`parameters`/`args`, arguments encoded as a JSON string, or arguments written next to
+ * the name without an argument object).
  */
 export function normalizeToolCallPayload(raw: unknown): ParsedToolCall | undefined {
 	if (!isRecord(raw)) {
@@ -75,7 +78,13 @@ export function normalizeToolCallPayload(raw: unknown): ParsedToolCall | undefin
 		return undefined
 	}
 
-	let args: unknown = raw.arguments ?? raw.input ?? raw.parameters ?? raw.args ?? {}
+	let args: unknown =
+		raw.arguments ??
+		raw.input ??
+		raw.parameters ??
+		raw.args ??
+		// Live GLM 5.3 Flash replies through Vibe 3.2.7 wrote `{"name": ..., "command": ...}`.
+		Object.fromEntries(Object.entries(raw).filter(([key]) => !NAME_KEYS.has(key)))
 	if (typeof args === "string") {
 		try {
 			args = args.trim() === "" ? {} : JSON.parse(args)

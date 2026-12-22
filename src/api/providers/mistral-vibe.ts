@@ -25,6 +25,7 @@ import {
 import { expandHomeDirectory, resolveCliExecutable } from "./cli-subscription/executable"
 import { buildCliEnvironment, runJsonlProcess, type CliProcessExit } from "./cli-subscription/process"
 import { BUILT_IN_TOOL_CORRECTION } from "./cli-subscription/prompt"
+import { TOOL_CALL_OPEN_TAG } from "./cli-subscription/tool-call-protocol"
 import { parseVibeRunExport, VibeEventReducer, type VibeRunExport } from "./cli-subscription/vibe-events"
 import { OutputTokenLimitError } from "./utils/output-token-limit-error"
 
@@ -49,9 +50,13 @@ export const MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS = [
  *
  * Verified with Vibe 2.26.1. The legacy harness with an allowlist that matches no tool registers
  * no tools: native calls to bash, write_file, and run_typescript failed as unknown tools, and a
- * request used about 6,400 fewer input tokens than with the default harness. When a newer Vibe
- * release removes `--legacy-harness`, the Unified Harness can still advertise built-ins. The
- * isolated configuration denies its file, shell and skill calls at the permission layer.
+ * request used about 6,400 fewer input tokens than with the default harness.
+ *
+ * Vibe 3.2.7 removed `--legacy-harness`. Its Unified Harness ignores the tool allowlist and
+ * `system_prompt_id`: it still offers search_tool_functions, run_typescript, read_file, write_file,
+ * edit, bash, and skill. The isolated configuration denies the file, shell, and skill calls at the
+ * permission layer (checked with forced calls from a local mock server), and
+ * `--system-prompt-file` replaces Vibe's own instructions with UNIFIED_SYSTEM_PROMPT.
  */
 export const MISTRAL_VIBE_RESTRICTION_FLAGS = ["--legacy-harness", ...MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS] as const
 
@@ -66,6 +71,19 @@ const VIBE_COMPACTION_OFF_THRESHOLD = 1_000_000_000
 const SYSTEM_PROMPT_ID = "zoo-host"
 const SYSTEM_PROMPT =
 	"You are the model behind a host application. Follow the instructions in the user message exactly.\n"
+/**
+ * Replaces Vibe's instructions in the Unified Harness, which keeps its own tool and date guidance
+ * around this text. In a live check with Vibe 3.2.7, GLM 5.3 Flash wrote a tool call block in 9 of
+ * 9 replies with this prompt and in 1 of 3 without it; Mistral Medium 3.5 wrote one in 3 of 3.
+ */
+const UNIFIED_SYSTEM_PROMPT = [
+	"You are the model behind Dory Code, a coding assistant in VS Code. Dory Code runs every tool, not you.",
+	"Your native functions (run_typescript, search_tool_functions, skill, read_file, write_file, edit, bash, and all others) are switched off for this request. A native function call fails, returns nothing, and ends your reply. Never call one, not even to read the current date or time.",
+	`The user message contains <zoo_host_protocol>, the Dory Code tools in <zoo_tools>, the Dory Code instructions, and the conversation. Follow <zoo_host_protocol> exactly: write each Dory Code tool call as plain text in a ${TOOL_CALL_OPEN_TAG} block, then stop.`,
+	"",
+].join("\n")
+/** Path of UNIFIED_SYSTEM_PROMPT in a Vibe home made by createVibeHome. */
+const UNIFIED_SYSTEM_PROMPT_FILE = path.join("prompts", "dory-unified.md")
 
 /**
  * Extracts a custom HTTPS `api_base` for the `mistral` provider from `~/.vibe/config.toml` when
@@ -131,6 +149,14 @@ export function extractMistralProviderApiBase(tomlSource: string): string | unde
 	return undefined
 }
 
+export interface VibeConfigOptions {
+	/** HTTPS `api_base` of a dedicated Mistral tenant. */
+	customApiBase?: string
+	consoleBaseUrl?: string
+	/** Adds the settings that only the legacy harness reads. Vibe 3.2.7 warns about them. */
+	legacyHarness?: boolean
+}
+
 /**
  * The configuration for one turn. The model is defined here because Vibe replaces an active model
  * that it does not know with its default model, and only logs a warning.
@@ -139,8 +165,7 @@ export function buildVibeConfig(
 	modelId: string,
 	thinking: "high" | "off" | undefined,
 	temperature: number,
-	customApiBase?: string,
-	consoleBaseUrl?: string,
+	{ customApiBase, consoleBaseUrl, legacyHarness = false }: VibeConfigOptions = {},
 ): string {
 	const toolBlocks = DENIED_VIBE_TOOLS.flatMap((tool) => [`[tools.${tool}]`, `permission = "never"`, ""])
 	const providerBlocks = customApiBase
@@ -167,8 +192,7 @@ export function buildVibeConfig(
 		"enable_auto_update = false",
 		"enable_notifications = false",
 		"include_commit_signature = false",
-		"include_model_info = false",
-		"include_prompt_detail = false",
+		...(legacyHarness ? ["include_model_info = false", "include_prompt_detail = false"] : []),
 		"include_project_context = false",
 		"experimental_enable_registry_skills = false",
 		"",
@@ -239,20 +263,20 @@ export async function createVibeHome(
 	modelId: string,
 	thinking: "high" | "off" | undefined,
 	temperature: number,
+	legacyHarness = false,
 ): Promise<void> {
 	const userHome = path.resolve(expandHomeDirectory(process.env.VIBE_HOME || path.join(os.homedir(), ".vibe")))
 	const source = await fs.readFile(path.join(userHome, "config.toml"), "utf8").catch(() => "")
-	const config = buildVibeConfig(
-		modelId,
-		thinking,
-		temperature,
-		extractMistralProviderApiBase(source),
-		readConsoleBaseUrl(source),
-	)
+	const config = buildVibeConfig(modelId, thinking, temperature, {
+		customApiBase: extractMistralProviderApiBase(source),
+		consoleBaseUrl: readConsoleBaseUrl(source),
+		legacyHarness,
+	})
 
 	await fs.mkdir(path.join(directory, "prompts"), { recursive: true, mode: 0o700 })
 	await fs.writeFile(path.join(directory, "config.toml"), config, { encoding: "utf8", mode: 0o600 })
 	await fs.writeFile(path.join(directory, "prompts", `${SYSTEM_PROMPT_ID}.md`), SYSTEM_PROMPT, "utf8")
+	await fs.writeFile(path.join(directory, UNIFIED_SYSTEM_PROMPT_FILE), UNIFIED_SYSTEM_PROMPT, "utf8")
 
 	const userEnvFile = path.join(userHome, ".env")
 	try {
@@ -302,11 +326,12 @@ export class MistralVibeHandler extends CliSubscriptionHandler {
 		return { id, info, ...params }
 	}
 
-	/** Builds the `vibe` arguments for one turn. */
-	buildArgs(promptFile: string, outputDirectory: string, useLegacyHarness = true): string[] {
-		const restrictionFlags = useLegacyHarness
-			? MISTRAL_VIBE_RESTRICTION_FLAGS
-			: MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS
+	/**
+	 * Builds the `vibe` arguments for one turn. Without `vibeHome`, the turn uses the legacy harness.
+	 * With it, the turn uses the Unified Harness and that home's system prompt file. Vibe 2.26.1
+	 * does not know `--system-prompt-file`.
+	 */
+	buildArgs(promptFile: string, outputDirectory: string, vibeHome?: string): string[] {
 		return [
 			"--prompt-file",
 			promptFile,
@@ -314,7 +339,13 @@ export class MistralVibeHandler extends CliSubscriptionHandler {
 			"streaming",
 			"--output-dir",
 			outputDirectory,
-			...restrictionFlags,
+			...(vibeHome
+				? [
+						"--system-prompt-file",
+						path.join(vibeHome, UNIFIED_SYSTEM_PROMPT_FILE),
+						...MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS,
+					]
+				: MISTRAL_VIBE_RESTRICTION_FLAGS),
 		]
 	}
 
@@ -380,7 +411,7 @@ export class MistralVibeHandler extends CliSubscriptionHandler {
 		const outputDirectory = path.join(directory, "output")
 		const { id, info, temperature } = this.getModel()
 		const thinking = this.resolveThinkingLevel(info)
-		await createVibeHome(vibeHome, id, thinking, temperature ?? 1)
+		await createVibeHome(vibeHome, id, thinking, temperature ?? 1, useLegacyHarness)
 
 		// The prompt goes through a private file: it can be far larger than a command line allows.
 		const promptFile = path.join(directory, "prompt.md")
@@ -389,12 +420,14 @@ export class MistralVibeHandler extends CliSubscriptionHandler {
 		let emittedEvents = false
 		for await (const item of runJsonlProcess({
 			executable,
-			args: this.buildArgs(promptFile, outputDirectory, useLegacyHarness),
+			args: this.buildArgs(promptFile, outputDirectory, useLegacyHarness ? undefined : vibeHome),
 			cwd: request.workingDirectory,
 			env: buildVibeEnvironment(vibeHome),
 			signal: request.signal,
 			inactivityTimeoutMs: this.timeoutMs,
 			label: LABEL,
+			// A stopped Vibe still writes export.json, after the caller removes the turn folder.
+			waitForExit: true,
 		})) {
 			if (item.type === "event") {
 				emittedEvents = true
@@ -419,6 +452,7 @@ export class MistralVibeHandler extends CliSubscriptionHandler {
 			) {
 				throw new LegacyHarnessRemovedError()
 			}
+			if (runExport?.outcome === "turn_limit") reducer.recordTurnLimit()
 			const succeeded =
 				runExport?.outcome === "finished" ||
 				// The turn limit is expected only after a refused native tool call.
@@ -456,7 +490,13 @@ function buildFailure(runExport: VibeRunExport | undefined, exit: CliProcessExit
 		? `the run ended with status "${runExport.outcome}"${runExport.errorCode ? ` (${runExport.errorCode})` : ""}.`
 		: `the CLI exited (code ${exit.exitCode ?? "none"}${exit.signal ? `, signal ${exit.signal}` : ""}) without a result.`
 	// The export holds the full error. stderr repeats it, so stderr is used only without one.
-	const diagnostic = runExport?.errorMessage ?? [exit.stderr, ...exit.nonJsonLines].filter(Boolean).join("\n")
+	// Configuration notices are left out: they do not explain a failure.
+	const warnings = new Set(runExport?.warnings)
+	const stderr = exit.stderr
+		.split("\n")
+		.filter((line) => !warnings.has(line.trim()))
+		.join("\n")
+	const diagnostic = runExport?.errorMessage ?? [stderr, ...exit.nonJsonLines].filter(Boolean).join("\n")
 	const message = formatCliFailure(LABEL, summary, diagnostic, COMMANDS)
 
 	if (!runExport) {

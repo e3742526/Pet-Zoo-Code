@@ -31,11 +31,20 @@ const userEcho = () => entry({ type: "message", role: "user", content: [{ type: 
 const answer = (text: string) => entry({ type: "message", role: "assistant", content: [{ type: "text", text }] })
 const stopEvent = () => answer("<vibe_stop_event>Turn limit of 1 reached</vibe_stop_event>")
 const nativeCall = (status: string) => entry({ type: "effect", title: "bash", state: { status } })
+// Vibe 3.2.7 shape: display text in the title, the tool name in the detail.
+const discoveryCall = () =>
+	entry({
+		type: "effect",
+		title: "Searching for relevant tools",
+		detail: { toolName: "search_tool_functions", kind: "tool" },
+		state: { status: "completed" },
+	})
 
-const runExport = (outcome: string, error: Record<string, unknown> | null = null) => ({
+const runExport = (outcome: string, error: Record<string, unknown> | null = null, warnings: string[] = []) => ({
 	outcome,
 	error,
 	usage: { input_tokens: 900, output_tokens: 40, cached_input_tokens: 100, total_tokens: 940 },
+	warnings: warnings.map((message) => ({ message, source: null })),
 })
 const finished = (...lines: unknown[]) => ({ lines, exportFile: runExport("finished") })
 const refusedTurn = () => ({
@@ -116,6 +125,9 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 		expect(record.vibe?.config).toContain("enable_background_processes = false")
 		expect(record.vibe?.config).toContain("enable_auto_approve = false")
 		expect(record.vibe?.config).toContain('[tools.bash]\npermission = "never"')
+		// Only the legacy harness reads these settings.
+		expect(record.vibe?.config).toContain("include_prompt_detail = false")
+		expect(record.argv).not.toContain("--system-prompt-file")
 		// The private home goes away with the turn.
 		await expect(fs.access(record.vibe!.home)).rejects.toThrow()
 	})
@@ -194,6 +206,10 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 		expect(records[1].argv.slice(-MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS.length)).toEqual([
 			...MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS,
 		])
+		// The Unified Harness ignores system_prompt_id, so its instructions come from a file.
+		expect(records[1].systemPromptFile?.content).toContain("Never call one, not even to read the current date")
+		expect(records[1].systemPromptFile?.content).toContain("<zoo_tool_call>")
+		expect(records[1].vibe?.config).not.toContain("include_prompt_detail")
 		// Cached per executable so the next turn skips the failing legacy attempt.
 		expect(records[2].argv).not.toContain("--legacy-harness")
 	})
@@ -232,6 +248,39 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 	it("fails closed when a native tool call did not fail", async () => {
 		await cli.script(finished(nativeCall("completed"), answer("done")))
 		await expect(run()).rejects.toThrow(/ran its built-in tool "bash"/)
+	})
+
+	it.each([
+		["a native call that left no entry", [userEcho()]],
+		["a completed tool discovery call", [userEcho(), discoveryCall()]],
+	])("retries once with a correction after %s", async (_label, lines) => {
+		await cli.script([{ lines, exportFile: runExport("turn_limit"), exitCode: 3 }, finished(answer("done"))])
+
+		expect(await run()).toEqual([usageChunk, { type: "text", text: "done" }, usageChunk])
+		const records = await cli.records()
+		expect(records).toHaveLength(2)
+		expect(records[1].promptFile?.content).toContain("<zoo_host_correction>")
+	})
+
+	it("leaves text before a native call that left no entry to the task", async () => {
+		await cli.script({ lines: [answer("partial")], exportFile: runExport("turn_limit"), exitCode: 3 })
+
+		expect(await run()).toEqual([{ type: "text", text: "partial" }, usageChunk])
+		expect(await cli.records()).toHaveLength(1)
+	})
+
+	it("leaves Vibe configuration notices out of failure details", async () => {
+		const notice = "Settings in your config.toml that Vibe ignores: `x` is no longer used."
+		await cli.script({
+			lines: [],
+			exportFile: runExport("infrastructure_failure", null, [notice]),
+			stderr: `${notice}\nconnection reset by peer\n`,
+			exitCode: 2,
+		})
+
+		const failure = (await run().catch((error: unknown) => error)) as Error
+		expect(failure.message).toContain("connection reset by peer")
+		expect(failure.message).not.toContain("Vibe ignores")
 	})
 
 	it.each([
@@ -299,13 +348,6 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 			},
 			/status "infrastructure_failure" \(backend_error\)/,
 			true,
-			false,
-		],
-		[
-			"a turn limit without a refused call",
-			{ lines: [answer("partial")], exportFile: runExport("turn_limit"), exitCode: 3 },
-			/status "turn_limit"/,
-			false,
 			false,
 		],
 	])("explains and classifies %s", async (_name, script, expected, expectedFailover, expectedCondense) => {

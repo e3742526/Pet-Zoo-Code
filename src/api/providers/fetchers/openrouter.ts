@@ -335,6 +335,11 @@ export const parseOpenRouterModel = ({
 		modelInfo.requiredReasoningBudget = true
 	}
 
+	// Newer Claude models reject sampling parameters. The catalog omits `temperature` for them.
+	if (id.startsWith("anthropic/") && supportedParameters && !supportedParameters.includes("temperature")) {
+		modelInfo.supportsTemperature = false
+	}
+
 	// For backwards compatibility with the old model definitions we will
 	// continue to disable extending thinking for anthropic/claude-3.7-sonnet
 	// and force it for anthropic/claude-3.7-sonnet:thinking.
@@ -401,13 +406,6 @@ export const parseOpenRouterModel = ({
 	// Set claude-opus-5 model to use the correct Anthropic configuration
 	if (id === "anthropic/claude-opus-5") {
 		modelInfo.maxTokens = anthropicModels["claude-opus-5"].maxTokens
-		modelInfo.supportsReasoningBinary = true
-		modelInfo.supportsTemperature = false
-	}
-
-	// Set claude-opus-5-5 model to use the correct Anthropic configuration
-	if (id === "anthropic/claude-opus-5-5") {
-		modelInfo.maxTokens = anthropicModels["claude-opus-5-5"].maxTokens
 		modelInfo.supportsReasoningBinary = true
 		modelInfo.supportsTemperature = false
 	}

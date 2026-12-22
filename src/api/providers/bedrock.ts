@@ -50,6 +50,7 @@ import { ModelInfo as CacheModelInfo } from "../transform/cache-strategy/types"
 import { convertToBedrockConverseMessages as sharedConverter } from "../transform/bedrock-converse-format"
 import { getModelParams } from "../transform/model-params"
 import { shouldUseReasoningBudget } from "../../shared/api"
+import { supportsForcedToolChoice } from "../../core/prompts/tools/native-tools/converters"
 import { normalizeToolSchema } from "../../utils/json-schema"
 import { getSystemProxyUrl } from "../../utils/networkProxy"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata, CompletePromptOptions } from "../index"
@@ -557,7 +558,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 
 		const toolConfig: ToolConfiguration = {
 			tools: this.convertToolsForBedrock(metadata?.tools ?? []),
-			toolChoice: this.convertToolChoiceForBedrock(metadata?.tool_choice),
+			toolChoice: this.convertToolChoiceForBedrock(metadata?.tool_choice, baseModelId),
 		}
 
 		// Build payload with optional service_tier at top level
@@ -1415,7 +1416,17 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 	 */
 	private convertToolChoiceForBedrock(
 		toolChoice: OpenAI.Chat.ChatCompletionCreateParams["tool_choice"],
+		baseModelId?: string,
 	): ToolChoice | undefined {
+		// These models return a 400 error for forced tool choice. Use automatic choice instead.
+		if (
+			toolChoice !== "none" &&
+			baseModelId?.startsWith("anthropic.") &&
+			!supportsForcedToolChoice(baseModelId.slice("anthropic.".length))
+		) {
+			return { auto: {} } as ToolChoice
+		}
+
 		if (!toolChoice) {
 			// Default to auto - model decides whether to use tools
 			return { auto: {} } as ToolChoice

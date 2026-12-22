@@ -107,7 +107,7 @@ describe("getApiMetrics", () => {
 		})
 
 		it.each(["command", "use_mcp_server"] as const)(
-			"preserves the legacy result when a %s row shares a metric timestamp",
+			"keeps the request usage when a %s row shares a metric timestamp",
 			(ask) => {
 				const messages: ClineMessage[] = [
 					createApiReqStartedMessage('{"tokensIn":30}', 1),
@@ -118,7 +118,7 @@ describe("getApiMetrics", () => {
 				const metrics = getTaskMessageMetrics(messages)
 
 				expect(metrics).toEqual(getApiMetrics(combineApiRequests(combineCommandSequences(messages))))
-				expect(metrics.totalTokensIn).toBe(0)
+				expect(metrics.totalTokensIn).toBe(30)
 				expect(metrics.contextTokens).toBe(8)
 			},
 		)

@@ -6,6 +6,8 @@ import { GoogleAuth } from "google-auth-library"
 
 import { VERTEX_1M_CONTEXT_MODEL_IDS } from "@roo-code/types"
 
+import { ModelRefusalError } from "../utils/model-refusal-error"
+
 import { AnthropicVertexHandler } from "../anthropic-vertex"
 import { MAX_TIMEOUT_MS } from "../utils/abort-signal"
 import { asyncStreamFrom, collectStream } from "../../../test-utils/stream"
@@ -1358,8 +1360,8 @@ describe("VertexHandler", () => {
 
 			const model = handler.getModel()
 			expect(model.info.contextWindow).toBe(1_000_000)
-			expect(model.info.inputPrice).toBe(6.0)
-			expect(model.info.outputPrice).toBe(22.5)
+			expect(model.info.inputPrice).toBe(3.0)
+			expect(model.info.outputPrice).toBe(15.0)
 			expect(model.betas).toContain("context-1m-2025-08-07")
 		})
 
@@ -1373,8 +1375,8 @@ describe("VertexHandler", () => {
 
 			const model = handler.getModel()
 			expect(model.info.contextWindow).toBe(1_000_000)
-			expect(model.info.inputPrice).toBe(6.0)
-			expect(model.info.outputPrice).toBe(22.5)
+			expect(model.info.inputPrice).toBe(3.0)
+			expect(model.info.outputPrice).toBe(15.0)
 			expect(model.betas).toContain("context-1m-2025-08-07")
 		})
 
@@ -1388,8 +1390,8 @@ describe("VertexHandler", () => {
 
 			const model = handler.getModel()
 			expect(model.info.contextWindow).toBe(1_000_000)
-			expect(model.info.inputPrice).toBe(10.0)
-			expect(model.info.outputPrice).toBe(37.5)
+			expect(model.info.inputPrice).toBe(5.0)
+			expect(model.info.outputPrice).toBe(25.0)
 			expect(model.betas).toContain("context-1m-2025-08-07")
 		})
 
@@ -1403,8 +1405,8 @@ describe("VertexHandler", () => {
 
 			const model = handler.getModel()
 			expect(model.info.contextWindow).toBe(1_000_000)
-			expect(model.info.inputPrice).toBe(10.0)
-			expect(model.info.outputPrice).toBe(37.5)
+			expect(model.info.inputPrice).toBe(5.0)
+			expect(model.info.outputPrice).toBe(25.0)
 			expect(model.info.supportsTemperature).toBe(false)
 			expect(model.betas).toContain("context-1m-2025-08-07")
 		})
@@ -1994,6 +1996,82 @@ describe("VertexHandler", () => {
 			const request = mockCreate.mock.calls[0][0]
 			expect(request.thinking).not.toHaveProperty("budget_tokens")
 			expect(request.temperature).toBeUndefined()
+		})
+
+		describe.each(["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"])("%s requests", (apiModelId) => {
+			const createHandler = (create: ReturnType<typeof vitest.fn>, enableReasoningEffort?: boolean) => {
+				const handler = new AnthropicVertexHandler({
+					apiModelId,
+					vertexProjectId: "test-project",
+					vertexRegion: "global",
+					enableReasoningEffort,
+				})
+				// The SDK client's overloaded `create` signature can't be assigned a
+				// vitest mock directly, so a structural double assertion is required.
+				;(handler["client"].messages as unknown as { create: typeof create }).create = create
+				return handler
+			}
+			const blockBinding = { prefix_mismatch_behavior: "drop_block" }
+			const headers = { "anthropic-beta": "thinking-binding-controls-2026-08-01" }
+
+			it.each([true, false, undefined])("sends adaptive thinking when reasoning is %s", async (enabled) => {
+				const create = vitest.fn().mockResolvedValue(asyncStreamFrom([]))
+				const handler = createHandler(create, enabled)
+
+				await collectStream(handler.createMessage("System", [{ role: "user", content: "Hello" }]))
+
+				const [request, options] = create.mock.calls[0]
+				expect(request.thinking).toEqual({
+					type: "adaptive",
+					...(enabled ? { display: "summarized" } : {}),
+					block_binding: blockBinding,
+				})
+				expect(request.max_tokens).toBe(128_000)
+				expect(request.temperature).toBeUndefined()
+				expect(options).toEqual({ headers })
+			})
+
+			it("sends the beta header for completePrompt", async () => {
+				const create = vitest.fn().mockResolvedValue({ content: [{ type: "text", text: "Done" }] })
+
+				await expect(createHandler(create).completePrompt("Hello")).resolves.toBe("Done")
+
+				expect(create.mock.calls[0][0].thinking).toEqual({ type: "adaptive", block_binding: blockBinding })
+				expect(create.mock.calls[0][1]).toEqual({ headers })
+			})
+		})
+
+		it("reports a refusal after the usage chunks", async () => {
+			const handler = new AnthropicVertexHandler({
+				apiModelId: "claude-opus-5-6",
+				vertexProjectId: "test-project",
+			})
+			const create = vitest.fn().mockResolvedValue(
+				asyncStreamFrom([
+					{ type: "message_start", message: { usage: { input_tokens: 10, output_tokens: 1 } } },
+					{
+						type: "message_delta",
+						delta: {
+							stop_reason: "refusal",
+							stop_details: { category: "cyber", explanation: "Not allowed." },
+						},
+						usage: { output_tokens: 3 },
+					},
+				]),
+			)
+			;(handler["client"].messages as unknown as { create: typeof create }).create = create
+			const chunks: unknown[] = []
+
+			await expect(async () => {
+				for await (const chunk of handler.createMessage("System", [{ role: "user", content: "Hello" }])) {
+					chunks.push(chunk)
+				}
+			}).rejects.toThrow(ModelRefusalError)
+
+			expect(chunks).toEqual([
+				expect.objectContaining({ type: "usage", inputTokens: 10 }),
+				expect.objectContaining({ type: "usage", outputTokens: 3 }),
+			])
 		})
 
 		it("should surface thinking_tokens from output_tokens_details in usage chunks", async () => {

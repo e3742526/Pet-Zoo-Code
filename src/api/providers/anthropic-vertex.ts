@@ -19,7 +19,7 @@ import { addCacheBreakpoints } from "../transform/caching/vertex"
 import { cacheControl, resolveCacheTtl } from "../transform/caching/ttl"
 import { getModelParams } from "../transform/model-params"
 import { prepareAnthropicMessages } from "../transform/anthropic-filter"
-import { getAnthropicProviderReasoning } from "../transform/reasoning"
+import { getAnthropicProviderReasoning, THINKING_PREFIX_CHECK_MODEL_IDS } from "../transform/reasoning"
 import {
 	convertOpenAIToolsToAnthropic,
 	convertOpenAIToolChoiceToAnthropic,
@@ -27,6 +27,7 @@ import {
 
 import { BaseProvider } from "./base-provider"
 import { bridgeExternalAbortSignal, hasUsableTimeout, toSdkTimeoutMs } from "./utils/abort-signal"
+import { ModelRefusalError } from "./utils/model-refusal-error"
 import { NOT_PROVIDED } from "./constants"
 import { parseVertexJsonCredentials } from "./utils/vertex-credentials"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata, CompletePromptOptions } from "../index"
@@ -182,6 +183,10 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 								: {}),
 						}
 
+						if (chunk.delta?.stop_reason === "refusal") {
+							throw new ModelRefusalError(chunk.delta.stop_details)
+						}
+
 						break
 					}
 					case "content_block_start": {
@@ -312,6 +317,11 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 			betas.push("context-1m-2025-08-07")
 		}
 
+		// A condensed history can change the prefix of a thinking block.
+		if (THINKING_PREFIX_CHECK_MODEL_IDS.has(id)) {
+			betas.push("thinking-binding-controls-2026-08-01")
+		}
+
 		// The `:thinking` suffix indicates that the model is a "Hybrid"
 		// reasoning model and that reasoning is required to be enabled.
 		// The actual model ID honored by Anthropic's API does not have this
@@ -333,6 +343,7 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 				temperature,
 				maxTokens = ANTHROPIC_DEFAULT_MAX_TOKENS,
 				reasoning: thinking,
+				betas,
 			} = this.getModel()
 			const { supportsPromptCache } = info
 
@@ -360,6 +371,10 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 
 			// Build request options with abortSignal and/or timeout handling
 			const requestOptions: Anthropic.RequestOptions = {}
+			// The block_binding field in `thinking` is only valid with its beta header.
+			if (THINKING_PREFIX_CHECK_MODEL_IDS.has(id) && betas?.length) {
+				requestOptions.headers = { "anthropic-beta": betas.join(",") }
+			}
 			if (options?.abortSignal) {
 				requestOptions.signal = options.abortSignal
 			}
@@ -375,6 +390,10 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 				params,
 				Object.keys(requestOptions).length > 0 ? requestOptions : undefined,
 			)
+			if (response.stop_reason === "refusal") {
+				throw new ModelRefusalError(response.stop_details)
+			}
+
 			const content = response.content.find(({ type }) => type === "text")
 
 			return content?.type === "text" ? content.text : ""

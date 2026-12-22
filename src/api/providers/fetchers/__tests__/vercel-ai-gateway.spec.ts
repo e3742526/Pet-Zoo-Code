@@ -298,7 +298,13 @@ describe("Vercel AI Gateway Fetchers", () => {
 			{ id: "anthropic/claude-sonnet-5", overridden: true },
 			{ id: "anthropic/claude-sonnet-5.5", overridden: true },
 			{ id: "anthropic/claude-opus-5", overridden: true },
-			{ id: "anthropic/claude-opus-5-5", overridden: true },
+			{ id: "anthropic/claude-opus-5.5", overridden: true },
+			{ id: "anthropic/claude-opus-5.6", overridden: true },
+			{ id: "anthropic/claude-sonnet-5.6", overridden: true },
+			{ id: "anthropic/claude-fable-5.2", overridden: true },
+			{ id: "anthropic/claude-opus-4.7", overridden: true },
+			{ id: "anthropic/claude-opus-4.8", overridden: true },
+			{ id: "anthropic/claude-opus-5-5", overridden: false },
 			{ id: "anthropic/claude-haiku-5.5", overridden: true },
 			{ id: "anthropic/claude-sonnet-4", overridden: false },
 			{ id: "anthropic/claude-sonnet-5.50", overridden: false },
@@ -306,6 +312,7 @@ describe("Vercel AI Gateway Fetchers", () => {
 		])("preserves the temperature override for $id", ({ id, overridden }) => {
 			const result = parseVercelAiGatewayModel({ id, model: { ...baseModel, id } })
 			expect(result.supportsTemperature).toBe(overridden ? false : undefined)
+			if (overridden) expect(VERCEL_AI_GATEWAY_PROMPT_CACHING_MODELS.has(id)).toBe(true)
 		})
 
 		it("marks Claude Fable 5 as not supporting temperature", () => {
@@ -401,10 +408,10 @@ describe("Vercel AI Gateway Fetchers", () => {
 
 		it("marks Claude Opus 5.5 as not supporting temperature", () => {
 			const result = parseVercelAiGatewayModel({
-				id: "anthropic/claude-opus-5-5",
+				id: "anthropic/claude-opus-5.5",
 				model: {
 					...baseModel,
-					id: "anthropic/claude-opus-5-5",
+					id: "anthropic/claude-opus-5.5",
 					context_window: 1000000,
 					max_tokens: 128000,
 				},

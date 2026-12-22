@@ -48,6 +48,21 @@ export function convertOpenAIToolsToAnthropic(tools: OpenAI.Chat.ChatCompletionT
 	return tools.map(convertOpenAIToolToAnthropic)
 }
 
+/** These Claude models return a 400 error for the `any` and `tool` tool choices. */
+const FORCED_TOOL_CHOICE_UNSUPPORTED_MODEL_IDS: ReadonlySet<string> = new Set([
+	"claude-fable-5-1",
+	"claude-fable-5-2",
+	"claude-mythos-5-1",
+	"claude-mythos-5-2",
+	"claude-opus-5-5",
+	"claude-opus-5-6",
+	"claude-sonnet-5-5",
+	"claude-sonnet-5-6",
+])
+
+export const supportsForcedToolChoice = (modelId?: string): boolean =>
+	!modelId || !FORCED_TOOL_CHOICE_UNSUPPORTED_MODEL_IDS.has(modelId)
+
 /**
  * Converts OpenAI tool_choice to Anthropic ToolChoice format.
  *
@@ -79,8 +94,8 @@ export function convertOpenAIToolChoiceToAnthropic(
 	// Parallel tool calls are enabled by default. When parallelToolCalls is explicitly false,
 	// we disable parallel tool use to ensure one tool call at a time.
 	const disableParallelToolUse = parallelToolCalls === false
-	// Sonnet 5.5 rejects forced tool choice. Preserve automatic choice and explicit opt-out.
-	const supportsForcedToolChoice = modelId !== "claude-sonnet-5-5"
+	// Preserve automatic choice and explicit opt-out for models that reject forced tool choice.
+	const canForceToolChoice = supportsForcedToolChoice(modelId)
 
 	if (!toolChoice) {
 		// Default to auto with parallel tool use control
@@ -95,7 +110,7 @@ export function convertOpenAIToolChoiceToAnthropic(
 				return { type: "auto", disable_parallel_tool_use: disableParallelToolUse }
 			case "required":
 				return {
-					type: supportsForcedToolChoice ? "any" : "auto",
+					type: canForceToolChoice ? "any" : "auto",
 					disable_parallel_tool_use: disableParallelToolUse,
 				}
 			default:
@@ -104,7 +119,7 @@ export function convertOpenAIToolChoiceToAnthropic(
 	}
 
 	// Handle object form { type: "function", function: { name: string } }
-	if (supportsForcedToolChoice && typeof toolChoice === "object" && "function" in toolChoice) {
+	if (canForceToolChoice && typeof toolChoice === "object" && "function" in toolChoice) {
 		return {
 			type: "tool",
 			name: toolChoice.function.name,

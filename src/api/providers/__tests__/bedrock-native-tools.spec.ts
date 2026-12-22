@@ -242,6 +242,29 @@ describe("AwsBedrockHandler Native Tool Calling", () => {
 	})
 
 	describe("createMessage with native tools", () => {
+		it.each([
+			["global.anthropic.claude-opus-5-6", "required" as const, { auto: {} }],
+			[
+				"us.anthropic.claude-sonnet-5-6",
+				{ type: "function" as const, function: { name: "read_file" } },
+				{ auto: {} },
+			],
+			["anthropic.claude-opus-5-6", "none" as const, undefined],
+			["anthropic.claude-opus-5", "required" as const, { any: {} }],
+		])("sends a tool choice that %s accepts for %j", async (apiModelId, tool_choice, expected) => {
+			const bedrockHandler = new AwsBedrockHandler({ apiModelId, awsRegion: "us-east-1" })
+
+			await bedrockHandler
+				.createMessage("System", [{ role: "user", content: "Hello" }], {
+					taskId: "test-task",
+					tools: testTools,
+					tool_choice,
+				})
+				.next()
+
+			expect(mockConverseStreamCommand.mock.calls[0]?.[0].toolConfig?.toolChoice).toEqual(expected)
+		})
+
 		it("should include toolConfig when tools are provided", async () => {
 			const handlerWithNativeTools = new AwsBedrockHandler({
 				apiModelId: "anthropic.claude-3-5-sonnet-20241022-v2:0",

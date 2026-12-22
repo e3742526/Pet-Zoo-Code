@@ -491,22 +491,35 @@ describe("reasoning.ts", () => {
 			expect(result).toEqual(enabled ? { type: "adaptive", display: "summarized" } : { type: "between_tools" })
 		})
 
-		it.each([
-			"claude-sonnet-5",
-			"claude-opus-5-5",
-			"claude-sonnet-5-50",
-			"anthropic/claude-sonnet-5-50",
-			undefined,
-		])("does not apply the Sonnet 5.5 off mode to %s", (modelId) => {
+		// These models think by default, so the off selection must send `disabled`.
+		it.each(
+			["claude-sonnet-5", "claude-opus-5", "claude-haiku-5-5"].flatMap((modelId) =>
+				[true, false, undefined].map((enabled) => ({ modelId, enabled })),
+			),
+		)("maps $modelId enabled=$enabled to an explicit mode", ({ modelId, enabled }) => {
 			expect(
 				getAnthropicProviderReasoning({
 					modelId,
-					model: { ...baseModel, supportsReasoningBinary: true },
+					model: { ...baseModel, supportsReasoningBinary: true, supportsReasoningBudget: true },
 					reasoningBudget: undefined,
-					settings: { enableReasoningEffort: false },
+					settings: { enableReasoningEffort: enabled },
 				}),
-			).toBeUndefined()
+			).toEqual(enabled ? { type: "adaptive", display: "summarized" } : { type: "disabled" })
 		})
+
+		it.each(["claude-opus-5-5", "claude-sonnet-5-50", "anthropic/claude-sonnet-5-50", undefined])(
+			"does not apply the Sonnet 5.5 off mode to %s",
+			(modelId) => {
+				expect(
+					getAnthropicProviderReasoning({
+						modelId,
+						model: { ...baseModel, supportsReasoningBinary: true },
+						reasoningBudget: undefined,
+						settings: { enableReasoningEffort: false },
+					}),
+				).toBeUndefined()
+			},
+		)
 
 		it("should use adaptive thinking for Claude Opus 4.7 when reasoning is enabled", () => {
 			const modelWithBinaryReasoning: ModelInfo = {
@@ -560,7 +573,7 @@ describe("reasoning.ts", () => {
 		// selection maps to adaptive thinking with the documented drop_block
 		// stopgap. The reasoning toggle only controls thinking text display.
 		it.each(
-			["claude-fable-5-2", "claude-mythos-5-2"].flatMap((modelId) =>
+			["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6", "claude-sonnet-5-6"].flatMap((modelId) =>
 				[true, false, undefined].flatMap((enabled) =>
 					[undefined, 1024, 32768].map((budget) => ({ modelId, enabled, budget })),
 				),

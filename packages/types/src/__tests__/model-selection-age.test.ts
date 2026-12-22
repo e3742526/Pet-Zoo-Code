@@ -144,7 +144,7 @@ describe("static catalog release dates", () => {
 	})
 
 	it("keeps models released inside the window selectable", () => {
-		expect(isModelHiddenFromSelection(anthropicModels["claude-3-7-sonnet-20250219"], NOW)).toBe(false)
+		expect(isModelHiddenFromSelection(anthropicModels["claude-haiku-4-5-20251001"], NOW)).toBe(false)
 		expect(isModelHiddenFromSelection(bedrockModels["amazon.nova-pro-v1:0"], NOW)).toBe(false)
 		expect(isModelHiddenFromSelection(openAiNativeModels["o1"], NOW)).toBe(false)
 	})

@@ -176,6 +176,32 @@ describe("converters", () => {
 			expect(result).toEqual({ type: "auto", disable_parallel_tool_use: false })
 		})
 
+		describe.each([
+			["claude-fable-5-1", false],
+			["claude-fable-5-2", false],
+			["claude-mythos-5-1", false],
+			["claude-mythos-5-2", false],
+			["claude-opus-5-5", false],
+			["claude-opus-5-6", false],
+			["claude-sonnet-5-5", false],
+			["claude-sonnet-5-6", false],
+			["claude-opus-5", true],
+			["claude-sonnet-5", true],
+			["claude-haiku-5-5", true],
+		])("forced tool choice for %s", (modelId, supported) => {
+			it("converts forced choices to a type that the model accepts", () => {
+				const named = { type: "function" as const, function: { name: "read_file" } }
+				expect(convertOpenAIToolChoiceToAnthropic("required", true, modelId)?.type).toBe(
+					supported ? "any" : "auto",
+				)
+				expect(convertOpenAIToolChoiceToAnthropic(named, true, modelId)?.type).toBe(supported ? "tool" : "auto")
+			})
+
+			it("keeps an explicit opt-out", () => {
+				expect(convertOpenAIToolChoiceToAnthropic("none", true, modelId)).toEqual({ type: "none" })
+			})
+		})
+
 		it("should convert function object form to tool type", () => {
 			const result = convertOpenAIToolChoiceToAnthropic({
 				type: "function",

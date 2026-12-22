@@ -23,8 +23,7 @@ export const openRouterDefaultModelInfo: ModelInfo = {
 	outputPrice: 15.0,
 	cacheWritesPrice: 3.75,
 	cacheReadsPrice: 0.3,
-	description:
-		"Claude 3.7 Sonnet is an advanced large language model with improved reasoning, coding, and problem-solving capabilities. It introduces a hybrid reasoning approach, allowing users to choose between rapid responses and extended, step-by-step processing for complex tasks. The model demonstrates notable improvements in coding, particularly in front-end development and full-stack updates, and excels in agentic workflows, where it can autonomously navigate multi-step processes. Claude 3.7 Sonnet maintains performance parity with its predecessor in standard mode while offering an extended reasoning mode for enhanced accuracy in math, coding, and instruction-following tasks. Read more at the [blog post here](https://www.anthropic.com/news/claude-3-7-sonnet)",
+	description: "Claude Sonnet 4.5 is an Anthropic model for coding, tool use, and long-running agent work.",
 }
 
 export const OPENROUTER_DEFAULT_PROVIDER_NAME = "[default]"
@@ -52,12 +51,18 @@ export const OPEN_ROUTER_PROMPT_CACHING_MODELS = new Set([
 	"anthropic/claude-sonnet-4.6",
 	"anthropic/claude-sonnet-5",
 	"anthropic/claude-sonnet-5.5",
+	"anthropic/claude-sonnet-5.6",
 	"anthropic/claude-opus-4",
 	"anthropic/claude-opus-4.1",
 	"anthropic/claude-opus-4.5",
 	"anthropic/claude-opus-4.6",
+	"anthropic/claude-opus-4.7",
+	"anthropic/claude-opus-4.8",
 	"anthropic/claude-opus-5",
-	"anthropic/claude-opus-5-5",
+	"anthropic/claude-opus-5.5",
+	"anthropic/claude-opus-5.6",
+	"anthropic/claude-fable-5.2",
+	"anthropic/claude-mythos-5.2",
 	"anthropic/claude-fable-5.1",
 	"anthropic/claude-fable-5",
 	"anthropic/claude-haiku-4.5",
@@ -86,6 +91,8 @@ export const OPEN_ROUTER_REQUIRED_REASONING_BUDGET_MODELS = new Set([
 	"google/gemini-2.5-flash-preview-05-20:thinking",
 ])
 
+// Do not add newer adaptive-only Claude models here. The catalog gives them effort
+// levels, and a reasoning budget would replace those levels with an on/off control.
 export const OPEN_ROUTER_REASONING_BUDGET_MODELS = new Set([
 	"anthropic/claude-3.7-sonnet:beta",
 	"anthropic/claude-opus-4",
@@ -93,7 +100,6 @@ export const OPEN_ROUTER_REASONING_BUDGET_MODELS = new Set([
 	"anthropic/claude-opus-4.5",
 	"anthropic/claude-opus-4.6",
 	"anthropic/claude-opus-5",
-	"anthropic/claude-opus-5-5",
 	"anthropic/claude-fable-5.1",
 	"anthropic/claude-fable-5",
 	"anthropic/claude-sonnet-4",

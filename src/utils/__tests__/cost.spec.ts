@@ -1,6 +1,6 @@
 // npx vitest utils/__tests__/cost.spec.ts
 
-import { OpenAiServiceTier, xaiModels, type ModelInfo } from "@roo-code/types"
+import { anthropicModels, OpenAiServiceTier, xaiModels, type ModelInfo } from "@roo-code/types"
 
 import { calculateApiCostAnthropic, calculateApiCostOpenAI } from "../../shared/cost"
 
@@ -112,6 +112,13 @@ describe("Cost Utility", () => {
 			expect(result.totalInputTokens).toBe(6000) // 1000 + 2000 + 3000
 			expect(result.totalOutputTokens).toBe(500)
 		})
+	})
+
+	// Anthropic input counts exclude cached tokens, so the threshold uses the sum of all input classes.
+	it("uses a 100,000-token threshold and a 5x multiplier for Haiku 5.5", () => {
+		const info = anthropicModels["claude-haiku-5-5"]
+		expect(calculateApiCostAnthropic(info, 60_000, 0, 0, 40_000).totalCost).toBeCloseTo(0.0064, 10)
+		expect(calculateApiCostAnthropic(info, 60_000, 0, 0, 40_001).totalCost).toBeCloseTo(0.03200005, 10)
 	})
 
 	describe("calculateApiCostOpenAI", () => {

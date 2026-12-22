@@ -93,7 +93,7 @@ describe("getProviderDefaultModelId", () => {
 	)
 
 	it.each([
-		[providerIdentifiers.anthropic, "claude-sonnet-5-5"],
+		[providerIdentifiers.anthropic, "claude-sonnet-5-6"],
 		[providerIdentifiers.vertex, "claude-sonnet-4-6"],
 		[providerIdentifiers.geminiCli, ""],
 		[providerIdentifiers.fakeAi, anthropicDefaultModelId],
@@ -110,7 +110,7 @@ describe("legacy model selections", () => {
 				apiModelId: "claude-sonnet-4-5-20250929",
 				anthropicBaseUrl: "https://api.anthropic.com/",
 			},
-			"claude-sonnet-5-5",
+			"claude-sonnet-5-6",
 		],
 		[
 			{

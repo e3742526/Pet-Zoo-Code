@@ -747,7 +747,7 @@ describe("useSelectedModel", () => {
 	})
 
 	it.each([
-		[{ apiProvider: providerIdentifiers.anthropic, apiModelId: "claude-sonnet-4-5" }, "claude-sonnet-5-5"],
+		[{ apiProvider: providerIdentifiers.anthropic, apiModelId: "claude-sonnet-4-5" }, "claude-sonnet-5-6"],
 		[
 			{
 				apiProvider: providerIdentifiers.vertex,
@@ -797,8 +797,8 @@ describe("useSelectedModel", () => {
 
 			expect(result.current.id).toBe("claude-sonnet-4-6")
 			expect(result.current.info?.contextWindow).toBe(1_000_000)
-			expect(result.current.info?.inputPrice).toBe(6.0)
-			expect(result.current.info?.outputPrice).toBe(22.5)
+			expect(result.current.info?.inputPrice).toBe(3.0)
+			expect(result.current.info?.outputPrice).toBe(15.0)
 		})
 
 		it("should apply 1M pricing tier for Claude Opus 4.6 when enabled", () => {
@@ -813,8 +813,8 @@ describe("useSelectedModel", () => {
 
 			expect(result.current.id).toBe("claude-opus-4-6")
 			expect(result.current.info?.contextWindow).toBe(1_000_000)
-			expect(result.current.info?.inputPrice).toBe(10.0)
-			expect(result.current.info?.outputPrice).toBe(37.5)
+			expect(result.current.info?.inputPrice).toBe(5.0)
+			expect(result.current.info?.outputPrice).toBe(25.0)
 		})
 
 		it.each([providerIdentifiers.anthropic, providerIdentifiers.fakeAi] as const)(
@@ -970,7 +970,7 @@ describe("useSelectedModel", () => {
 		it("uses the 1M pricing tier for a custom ARN base model when 1M context is enabled", () => {
 			const opus48: ModelInfo = bedrockModels["anthropic.claude-opus-4-8"]
 			const tier = opus48.tiers?.[0]
-			expect(tier?.inputPrice).toBeGreaterThan(opus48.inputPrice ?? 0)
+			expect(tier?.inputPrice).toBeGreaterThan(0)
 
 			expect(
 				renderCustomArn({ awsCustomArnBaseModelId: "anthropic.claude-opus-4-8", awsBedrock1MContext: true })

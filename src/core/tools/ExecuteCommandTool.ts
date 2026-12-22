@@ -22,6 +22,7 @@ import { parseCommand } from "../../shared/parse-command"
 import {
 	ExitCodeDetails,
 	RooTerminalCallbacks,
+	RooTerminalProcess,
 	RooTerminalProvider,
 	ShellIntegrationError,
 	ShellIntegrationErrorDetails,
@@ -436,6 +437,13 @@ export async function executeCommandInTerminal(
 	let persistedResult: PersistedCommandOutput | undefined
 	let exitDetails: ExitCodeDetails | undefined
 	let shellIntegrationError: ShellIntegrationError | undefined
+	// A shell integration retry reuses the tool call ID, so remove only this attempt's process.
+	const registration: { process?: RooTerminalProcess } = {}
+	const unregisterProcess = () => {
+		if (registration.process && task.terminalProcesses.get(toolCallId) === registration.process) {
+			task.terminalProcesses.delete(toolCallId)
+		}
+	}
 
 	const { terminalProvider, isCmdExeFallback } = getTerminalProviderForExecution(terminalShellIntegrationDisabled)
 	const provider = await task.providerRef.deref()
@@ -583,7 +591,7 @@ export async function executeCommandInTerminal(
 			}
 
 			completed = true
-			task.terminalProcesses.delete(toolCallId)
+			unregisterProcess()
 			resolveOnCompleted?.()
 		},
 		onShellExecutionStarted: (pid: number | undefined) => {
@@ -619,7 +627,10 @@ export async function executeCommandInTerminal(
 	}
 
 	const process = terminal.runCommand(command, callbacks)
-	task.terminalProcesses.set(toolCallId, process)
+	registration.process = process
+	if (!completed) {
+		task.terminalProcesses.set(toolCallId, process)
+	}
 
 	// Dual-timeout logic:
 	// - Agent timeout: transitions the command to background (continues running)
@@ -678,9 +689,12 @@ export async function executeCommandInTerminal(
 		clearTimeout(agentTimeoutId)
 		clearTimeout(userTimeoutId)
 		clearTimeout(pendingCommandOutputEmitTimer)
-		// Keep backgrounded commands registered until onCompleted fires so abort/handoff still sees them.
-		if (!runInBackground) {
-			task.terminalProcesses.delete(toolCallId)
+		// Keep backgrounded commands registered until they finish so abort/handoff still sees them.
+		// The process settling also unregisters it, because a process that fails does not call onCompleted.
+		if (runInBackground) {
+			void process.then(unregisterProcess, unregisterProcess)
+		} else {
+			unregisterProcess()
 		}
 		// Background callbacks can still update this record. Do not log the unsubmitted
 		// attempt that precedes a shell integration retry.

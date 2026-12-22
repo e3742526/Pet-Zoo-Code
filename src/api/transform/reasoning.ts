@@ -37,6 +37,25 @@ export type AnthropicProviderReasoningParams =
 	  }
 	| { type: "between_tools" }
 
+/**
+ * These models always use adaptive thinking. They return a 400 error when the
+ * prefix of a replayed thinking block changed, unless the request selects
+ * `drop_block`. That field needs the `thinking-binding-controls-2026-08-01` beta.
+ */
+export const THINKING_PREFIX_CHECK_MODEL_IDS: ReadonlySet<string> = new Set([
+	"claude-fable-5-2",
+	"claude-mythos-5-2",
+	"claude-opus-5-6",
+	"claude-sonnet-5-6",
+])
+
+/** These models think when the request omits the `thinking` field, but they accept `disabled`. */
+const THINKING_DISABLE_MODEL_IDS: ReadonlySet<string> = new Set([
+	"claude-sonnet-5",
+	"claude-opus-5",
+	"claude-haiku-5-5",
+])
+
 export type OpenAiReasoningParams = { reasoning_effort: OpenAI.Chat.ChatCompletionCreateParams["reasoning_effort"] }
 
 // Valid Gemini thinking levels for effort-based reasoning
@@ -140,7 +159,7 @@ export const getAnthropicProviderReasoning = ({
 }: GetModelReasoningOptions & { modelId?: string }): AnthropicProviderReasoningParams | undefined => {
 	// These models always use adaptive thinking. After truncation or a prompt
 	// edit, let the provider discard blocks that no longer match the prefix.
-	if (modelId === "claude-fable-5-2" || modelId === "claude-mythos-5-2") {
+	if (modelId && THINKING_PREFIX_CHECK_MODEL_IDS.has(modelId)) {
 		return {
 			type: "adaptive",
 			...(settings.enableReasoningEffort ? { display: "summarized" as const } : {}),
@@ -155,6 +174,10 @@ export const getAnthropicProviderReasoning = ({
 	// Sonnet 5.5 enables adaptive thinking when this field is absent.
 	if (modelId === "claude-sonnet-5-5" || modelId === "anthropic/claude-sonnet-5-5") {
 		return { type: "between_tools" }
+	}
+
+	if (modelId && THINKING_DISABLE_MODEL_IDS.has(modelId)) {
+		return { type: "disabled" }
 	}
 
 	return getAnthropicReasoning({ model, reasoningBudget, settings })

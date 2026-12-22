@@ -671,32 +671,42 @@ describe("OpenRouter API", () => {
 			expect(result.supportsReasoningBinary).toBe(true)
 		})
 
-		it("sets claude-opus-5-5 model to Anthropic max tokens and omits temperature", () => {
-			const mockModel = {
-				name: "Claude Opus 5.5",
-				description: "Test model",
-				context_length: 1000000,
-				max_completion_tokens: 128000,
-				pricing: {
-					prompt: "0.000004",
-					completion: "0.00002",
-				},
-			}
+		describe.each([
+			"anthropic/claude-opus-5.5",
+			"anthropic/claude-opus-5.6",
+			"anthropic/claude-sonnet-5.6",
+			"anthropic/claude-fable-5.2",
+			"anthropic/claude-mythos-5.2",
+			"anthropic/claude-opus-4.7",
+			"anthropic/claude-opus-4.8",
+		])("%s", (id) => {
+			const parse = (supportedParameters: string[]) =>
+				parseOpenRouterModel({
+					id,
+					model: {
+						name: id,
+						context_length: 1_000_000,
+						pricing: { prompt: "0.000004", completion: "0.00002" },
+					},
+					inputModality: ["text", "image"],
+					outputModality: ["text"],
+					maxTokens: 128_000,
+					supportedParameters,
+				})
 
-			const result = parseOpenRouterModel({
-				id: "anthropic/claude-opus-5-5",
-				model: mockModel,
-				inputModality: ["text", "image"],
-				outputModality: ["text"],
-				maxTokens: 128000,
-				supportedParameters: ["reasoning", "include_reasoning"],
+			it("omits temperature, keeps effort levels, and uses prompt caching", () => {
+				const result = parse(["reasoning", "include_reasoning"])
+
+				expect(result.maxTokens).toBe(128_000)
+				expect(result.supportsTemperature).toBe(false)
+				expect(result.supportsReasoningEffort).toBe(true)
+				expect(result.supportsReasoningBudget).toBeUndefined()
+				expect(OPEN_ROUTER_PROMPT_CACHING_MODELS.has(id)).toBe(true)
 			})
 
-			expect(result.maxTokens).toBe(128000)
-			expect(result.contextWindow).toBe(1000000)
-			expect(result.supportsTemperature).toBe(false)
-			expect(result.supportsReasoningBudget).toBe(true)
-			expect(result.supportsReasoningBinary).toBe(true)
+			it("keeps temperature when the catalog lists it", () => {
+				expect(parse(["reasoning", "temperature"]).supportsTemperature).toBeUndefined()
+			})
 		})
 
 		it("sets claude-haiku-5-5 model to Anthropic max tokens and omits temperature", () => {

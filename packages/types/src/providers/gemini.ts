@@ -40,11 +40,9 @@ export const geminiModels = {
 		reasoningEffort: "medium",
 		supportsReasoningBudget: false,
 		supportsTemperature: false,
-		// Track price updates: https://github.com/Zoo-Code-Org/Zoo-Code/issues/2642
-		// TODO (2026-12-01): Set input to $4, output to $20, and cache reads to $0.20 per million tokens.
-		inputPrice: 2,
-		outputPrice: 10,
-		cacheReadsPrice: 0.1,
+		inputPrice: 4,
+		outputPrice: 20,
+		cacheReadsPrice: 0.2,
 	},
 	// https://aistudio.google.com/docs/models/gemini-4-hydrogen
 	"gemini-4-hydrogen": {
@@ -93,6 +91,7 @@ export const geminiModels = {
 	},
 	// https://cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon
 	"gemini-4-argon": {
+		deprecated: true,
 		maxTokens: 65_536, // Single-request streaming cap; long decodes up to 1M via continuation tokens.
 		contextWindow: 1_048_576, // Shared across input, thinking, and output tokens.
 		supportsImages: true,
@@ -105,19 +104,20 @@ export const geminiModels = {
 		supportsReasoningBudget: false,
 		// The backend ignores temperature/top_p/top_k.
 		supportsTemperature: false,
-		// Promo pricing through Nov 30, 2026; from Dec 1, 2026: input $4.00,
-		// output $20.00, cached input $0.20 per 1M tokens.
-		inputPrice: 2.0,
-		outputPrice: 10.0, // Includes thinking tokens.
-		cacheReadsPrice: 0.1,
+		inputPrice: 4.0,
+		outputPrice: 20.0, // Includes thinking tokens.
+		cacheReadsPrice: 0.2,
 	},
 	"gemini-3.7-flash": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["low", "medium", "high"],
 		reasoningEffort: "medium",
+		// Track price updates: https://github.com/Zoo-Code-Org/Zoo-Code/issues/2642
+		// TODO (2027-01-01): Double these four prices.
 		inputPrice: 0.75,
 		outputPrice: 3.75,
 		cacheReadsPrice: 0.075,
@@ -131,13 +131,16 @@ export const geminiModels = {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
 		reasoningEffort: "medium",
-		inputPrice: 1.5,
-		outputPrice: 7.5,
-		cacheReadsPrice: 0.15,
-		cacheWritesPrice: 1.0,
+		// Track price updates: https://github.com/Zoo-Code-Org/Zoo-Code/issues/2642
+		// TODO (2027-01-01): Double these four prices.
+		inputPrice: 0.75,
+		outputPrice: 3.75,
+		cacheReadsPrice: 0.075,
+		cacheWritesPrice: 0.5,
 		supportsReasoningBudget: false,
 	},
 	"gemini-3.5-flash": {
+		deprecated: true,
 		maxTokens: 65_536,
 		contextWindow: 1_048_576,
 		supportsImages: true,
@@ -478,12 +481,15 @@ export const geminiModels = {
 // Resolve retired public IDs before selecting request parameters or usage rates.
 // https://aistudio.google.com/docs/deprecations
 const geminiModelReplacements = new Map<string, GeminiModelId>([
+	["gemini-4-argon", "gemini-4-carbon"],
+	["gemini-3.7-flash", "gemini-3.8-flash"],
+	["gemini-3.5-flash", "gemini-3.6-flash"],
 	["gemini-3-pro-preview", "gemini-3.1-pro-preview"],
 	["gemini-2.5-pro", "gemini-3.8-flash"],
 	["gemini-2.5-pro-preview-06-05", "gemini-3.8-flash"],
 	["gemini-2.5-pro-preview-05-06", "gemini-3.8-flash"],
 	["gemini-2.5-pro-preview-03-25", "gemini-3.8-flash"],
-	["gemini-2.5-flash-preview-09-2025", "gemini-3.6-flash"],
+	["gemini-2.5-flash-preview-09-2025", "gemini-3.5-flash-lite"],
 	["gemini-2.5-flash", "gemini-3.5-flash-lite"],
 	["gemini-2.5-flash-lite-preview-09-2025", "gemini-3.1-flash-lite"],
 ])

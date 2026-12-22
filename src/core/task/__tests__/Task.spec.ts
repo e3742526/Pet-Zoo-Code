@@ -31,6 +31,7 @@ import { summarizeConversation } from "../../condense"
 import { getEnvironmentDetails } from "../../environment/getEnvironmentDetails"
 import { ClineProvider } from "../../webview/ClineProvider"
 import { ApiStreamChunk } from "../../../api/transform/stream"
+import { ModelRefusalError } from "../../../api/providers/utils/model-refusal-error"
 import { OutputTokenLimitError } from "../../../api/providers/utils/output-token-limit-error"
 import { ProviderQuotaExhaustedError } from "../../../api/providers/cli-subscription/errors"
 import { ContextProxy } from "../../config/ContextProxy"
@@ -771,6 +772,12 @@ describe("Cline", () => {
 			throw new OutputTokenLimitError()
 		}
 
+		// A refusal often has no text, so only the usage chunk comes before the error.
+		async function* refusedStream(): AsyncGenerator<ApiStreamChunk> {
+			yield { type: "usage", inputTokens: 10, outputTokens: 0 }
+			throw new ModelRefusalError({ type: "refusal", category: "cyber", explanation: null })
+		}
+
 		function createStreamingTask(autoApprovalEnabled = true, apiConfiguration = mockApiConfig) {
 			vi.spyOn(mockProvider, "getState").mockResolvedValue(
 				providerStateWith({ autoApprovalEnabled, requestDelaySeconds: 0 }),
@@ -787,19 +794,22 @@ describe("Cline", () => {
 			return task
 		}
 
-		it("asks once instead of auto-retrying, even with auto-approval", async () => {
+		it.each([
+			["an output token limit", truncatedStream, "Output token limit reached"],
+			["a refusal", refusedStream, "The model declined this request (category: cyber)."],
+		])("asks once instead of auto-retrying after %s, even with auto-approval", async (_name, stream, message) => {
 			const task = createStreamingTask()
 			const askSpy = vi
 				.spyOn(task, "ask")
 				.mockResolvedValue({ response: "noButtonClicked" } satisfies TaskAskResult)
 			const backoffSpy = vi.spyOn(getTaskTestAccess(task), "backoffAndAnnounce")
-			const attemptApiRequestSpy = vi.spyOn(task, "attemptApiRequest").mockImplementation(() => truncatedStream())
+			const attemptApiRequestSpy = vi.spyOn(task, "attemptApiRequest").mockImplementation(() => stream())
 
 			await task.recursivelyMakeClineRequests([{ type: "text", text: "long request" }])
 
 			expect(attemptApiRequestSpy).toHaveBeenCalledOnce()
 			expect(backoffSpy).not.toHaveBeenCalled()
-			expect(askSpy).toHaveBeenCalledWith("api_req_failed", expect.stringContaining("Output token limit reached"))
+			expect(askSpy).toHaveBeenCalledWith("api_req_failed", expect.stringContaining(message))
 		})
 
 		it("retries from a fresh attempt count when the user confirms", async () => {

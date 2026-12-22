@@ -1,6 +1,6 @@
 import type { ModelInfo } from "../model.js"
 import { VERCEL_AI_GATEWAY_VISION_AND_TOOLS_MODELS } from "../providers/vercel-ai-gateway.js"
-import { geminiModels } from "../providers/gemini.js"
+import { geminiModels, getGeminiModelId } from "../providers/gemini.js"
 import { vertexModels } from "../providers/vertex.js"
 
 describe.each([
@@ -8,7 +8,7 @@ describe.each([
 	["Vertex AI", vertexModels["gemini-4-argon"]],
 ])("Gemini 4 Argon on %s", (_provider, model) => {
 	// https://cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon
-	it("exposes the documented limits, thinking levels, and promo pricing", () => {
+	it("exposes the documented limits, thinking levels, and pricing", () => {
 		expect(model.maxTokens).toBe(65_536)
 		expect(model.contextWindow).toBe(1_048_576)
 		expect(model.supportsImages).toBe(true)
@@ -21,11 +21,9 @@ describe.each([
 		expect(model.supportsReasoningBudget).toBe(false)
 		// The backend ignores temperature/top_p/top_k.
 		expect(model.supportsTemperature).toBe(false)
-		// Promo pricing through Nov 30, 2026 (input $4 / output $20 / cache
-		// $0.20 per 1M tokens from Dec 1, 2026).
-		expect(model.inputPrice).toBe(2.0)
-		expect(model.outputPrice).toBe(10.0)
-		expect(model.cacheReadsPrice).toBe(0.1)
+		expect(model.inputPrice).toBe(4.0)
+		expect(model.outputPrice).toBe(20.0)
+		expect(model.cacheReadsPrice).toBe(0.2)
 	})
 })
 
@@ -87,7 +85,7 @@ const newGeminiModels = [
 	{
 		id: "gemini-4-carbon",
 		levels: ["low", "medium", "high"],
-		price: [2, 10, 0.1],
+		price: [4, 20, 0.2],
 		defaultLevel: "medium",
 	},
 	{
@@ -135,14 +133,43 @@ describe.each([
 })
 
 // Public catalog: https://ai-gateway.vercel.sh/v1/models
-// gemini-helium is not yet listed on Vercel AI Gateway.
-it.each(newGeminiModels.filter(({ id }) => id !== "gemini-helium"))(
-	"keeps image and tool support for Gateway model $id",
-	({ id }) => {
-		expect(VERCEL_AI_GATEWAY_VISION_AND_TOOLS_MODELS.has(`google/${id}`)).toBe(true)
-	},
-)
+it.each(newGeminiModels)("keeps image and tool support for Gateway model $id", ({ id }) => {
+	expect(VERCEL_AI_GATEWAY_VISION_AND_TOOLS_MODELS.has(`google/${id}`)).toBe(true)
+})
 
-it("keeps gemini-helium absent from the Gateway catalog until it is listed", () => {
-	expect(VERCEL_AI_GATEWAY_VISION_AND_TOOLS_MODELS.has("google/gemini-helium")).toBe(false)
+describe.each([
+	["Gemini API", geminiModels],
+	["Vertex AI", vertexModels],
+])("introductory Flash prices on %s", (_provider, catalog: Record<string, ModelInfo>) => {
+	it.each(["gemini-3.7-flash", "gemini-3.6-flash"])("applies to %s", (id) => {
+		expect(catalog[id]).toMatchObject({
+			inputPrice: 0.75,
+			outputPrice: 3.75,
+			cacheReadsPrice: 0.075,
+			cacheWritesPrice: 0.5,
+		})
+	})
+})
+
+describe("getGeminiModelId", () => {
+	const redirects = [
+		["gemini-4-argon", "gemini-4-carbon"],
+		["gemini-3.7-flash", "gemini-3.8-flash"],
+		["gemini-3.5-flash", "gemini-3.6-flash"],
+		["gemini-2.5-flash-preview-09-2025", "gemini-3.5-flash-lite"],
+	] as const
+
+	it.each(redirects)("replaces %s with %s on the public API", (apiModelId, expected) => {
+		expect(geminiModels[apiModelId]).toHaveProperty("deprecated", true)
+		expect(geminiModels[expected]).not.toHaveProperty("deprecated")
+		expect(getGeminiModelId({ apiModelId })).toBe(expected)
+	})
+
+	it.each(redirects)("keeps %s on a custom gateway", (apiModelId) => {
+		expect(getGeminiModelId({ apiModelId, googleGeminiBaseUrl: "https://proxy.example.com" })).toBe(apiModelId)
+	})
+
+	it("keeps an active model", () => {
+		expect(getGeminiModelId({ apiModelId: "gemini-4-carbon" })).toBe("gemini-4-carbon")
+	})
 })

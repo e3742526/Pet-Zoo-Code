@@ -19,11 +19,12 @@ import type { ApiHandlerOptions } from "../../shared/api"
 import { ApiStream } from "../transform/stream"
 import { getModelParams } from "../transform/model-params"
 import { prepareAnthropicMessages } from "../transform/anthropic-filter"
-import { getAnthropicProviderReasoning } from "../transform/reasoning"
+import { getAnthropicProviderReasoning, THINKING_PREFIX_CHECK_MODEL_IDS } from "../transform/reasoning"
 import { cacheControl, resolveCacheTtl } from "../transform/caching/ttl"
 
 import { BaseProvider } from "./base-provider"
 import { bridgeExternalAbortSignal, hasUsableTimeout, toSdkTimeoutMs } from "./utils/abort-signal"
+import { ModelRefusalError } from "./utils/model-refusal-error"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata, CompletePromptOptions } from "../index"
 import { calculateApiCostAnthropic } from "../../shared/cost"
 import {
@@ -108,16 +109,13 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 			modelId,
 		)
 		let toolChoice = convertedToolChoice
-		const checksThinkingPrefix = modelId === "claude-fable-5-2" || modelId === "claude-mythos-5-2"
-		if (modelId === "claude-fable-5-1" || checksThinkingPrefix) {
-			if (metadata?.tool_choice === undefined && metadata?.parallelToolCalls !== false) {
-				toolChoice = undefined
-			} else if (metadata.tool_choice === "required" || typeof metadata.tool_choice === "object") {
-				toolChoice = {
-					type: "auto" as const,
-					disable_parallel_tool_use: metadata.parallelToolCalls === false,
-				}
-			}
+		const checksThinkingPrefix = THINKING_PREFIX_CHECK_MODEL_IDS.has(modelId)
+		if (
+			(modelId === "claude-fable-5-1" || checksThinkingPrefix) &&
+			metadata?.tool_choice === undefined &&
+			metadata?.parallelToolCalls !== false
+		) {
+			toolChoice = undefined
 		}
 		const nativeToolParams = {
 			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),
@@ -136,6 +134,7 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		switch (modelId) {
 			case "claude-sonnet-5":
 			case "claude-sonnet-5-5":
+			case "claude-sonnet-5-6":
 			case "claude-sonnet-4-6":
 			case "claude-sonnet-4-5":
 			case "claude-sonnet-4-20250514":
@@ -144,6 +143,7 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 			case "claude-opus-4-8":
 			case "claude-opus-5":
 			case "claude-opus-5-5":
+			case "claude-opus-5-6":
 			case "claude-haiku-5-5":
 			case "claude-fable-5-2":
 			case "claude-mythos-5-2":
@@ -274,6 +274,7 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		let cacheWriteTokens = 0
 		let cacheWrite1hTokens = 0
 		let cacheReadTokens = 0
+		let refusal: ModelRefusalError | undefined
 
 		for await (const chunk of withFinallyCleanup(stream, removeExternalAbortListener)) {
 			switch (chunk.type) {
@@ -325,6 +326,10 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 					// The API reports the cumulative output token count, so adopt
 					// it rather than adding it to the message_start seed value.
 					outputTokens = chunk.usage.output_tokens || outputTokens
+
+					if (chunk.delta?.stop_reason === "refusal") {
+						refusal = new ModelRefusalError(chunk.delta.stop_details)
+					}
 
 					yield {
 						type: "usage",
@@ -418,6 +423,11 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 				outputTokens: 0,
 				totalCost,
 			}
+		}
+
+		// Report the refusal after the usage chunks, so that the task records the cost.
+		if (refusal) {
+			throw refusal
 		}
 	}
 
@@ -531,6 +541,10 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 				),
 			)
 			throw error
+		}
+
+		if (message.stop_reason === "refusal") {
+			throw new ModelRefusalError(message.stop_details)
 		}
 
 		const content = message.content.find(({ type }) => type === "text")

@@ -45,11 +45,9 @@ export const vertexModels = {
 		reasoningEffort: "medium",
 		supportsReasoningBudget: false,
 		supportsTemperature: false,
-		// Track price updates: https://github.com/Zoo-Code-Org/Zoo-Code/issues/2642
-		// TODO (2026-12-01): Set input to $4, output to $20, and cache reads to $0.20 per million tokens.
-		inputPrice: 2,
-		outputPrice: 10,
-		cacheReadsPrice: 0.1,
+		inputPrice: 4,
+		outputPrice: 20,
+		cacheReadsPrice: 0.2,
 	},
 	// https://aistudio.google.com/docs/models/gemini-4-hydrogen
 	"gemini-4-hydrogen": {
@@ -113,12 +111,9 @@ export const vertexModels = {
 		supportsReasoningBudget: false,
 		// The backend ignores temperature/top_p/top_k.
 		supportsTemperature: false,
-		// Standard tier promo pricing (Global) through Nov 30, 2026; from
-		// Dec 1, 2026: input $4.00, output $20.00, cached input $0.20 per 1M
-		// tokens. Non-global locations are +10%.
-		inputPrice: 2.0,
-		outputPrice: 10.0, // Includes thinking tokens.
-		cacheReadsPrice: 0.1,
+		inputPrice: 4.0,
+		outputPrice: 20.0, // Includes thinking tokens.
+		cacheReadsPrice: 0.2,
 	},
 	"gemini-3.7-flash": {
 		maxTokens: 65_536,
@@ -127,6 +122,8 @@ export const vertexModels = {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["low", "medium", "high"],
 		reasoningEffort: "medium",
+		// Track price updates: https://github.com/Zoo-Code-Org/Zoo-Code/issues/2642
+		// TODO (2027-01-01): Double these four prices.
 		inputPrice: 0.75,
 		outputPrice: 3.75,
 		cacheReadsPrice: 0.075,
@@ -140,10 +137,12 @@ export const vertexModels = {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["minimal", "low", "medium", "high"],
 		reasoningEffort: "medium",
-		inputPrice: 1.5,
-		outputPrice: 7.5,
-		cacheReadsPrice: 0.15,
-		cacheWritesPrice: 1.0,
+		// Track price updates: https://github.com/Zoo-Code-Org/Zoo-Code/issues/2642
+		// TODO (2027-01-01): Double these four prices.
+		inputPrice: 0.75,
+		outputPrice: 3.75,
+		cacheReadsPrice: 0.075,
+		cacheWritesPrice: 0.5,
 		supportsReasoningBudget: false,
 	},
 	"gemini-3.5-flash": {
@@ -500,19 +499,19 @@ export const vertexModels = {
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
 		supportsPromptCache: true,
-		inputPrice: 3.0, // $3 per million input tokens (≤200K context)
-		outputPrice: 15.0, // $15 per million output tokens (≤200K context)
+		inputPrice: 3.0, // $3 per million input tokens
+		outputPrice: 15.0, // $15 per million output tokens
 		cacheWritesPrice: 3.75, // $3.75 per million tokens
 		cacheReadsPrice: 0.3, // $0.30 per million tokens
 		supportsReasoningBudget: true,
-		// Tiered pricing for extended context (requires beta flag 'context-1m-2025-08-07')
+		// The 1M context window costs the same per token as the default window.
 		tiers: [
 			{
 				contextWindow: 1_000_000, // 1M tokens with beta flag
-				inputPrice: 6.0, // $6 per million input tokens (>200K context)
-				outputPrice: 22.5, // $22.50 per million output tokens (>200K context)
-				cacheWritesPrice: 7.5, // $7.50 per million tokens (>200K context)
-				cacheReadsPrice: 0.6, // $0.60 per million tokens (>200K context)
+				inputPrice: 3.0,
+				outputPrice: 15.0,
+				cacheWritesPrice: 3.75,
+				cacheReadsPrice: 0.3,
 			},
 		],
 	},
@@ -521,10 +520,10 @@ export const vertexModels = {
 		contextWindow: 1_000_000, // 1M context window native (no beta header required)
 		supportsImages: true,
 		supportsPromptCache: true,
-		inputPrice: 2.0, // $2 per million input tokens (introductory pricing through Aug 31, 2026)
-		outputPrice: 10.0, // $10 per million output tokens (introductory pricing through Aug 31, 2026)
-		cacheWritesPrice: 2.5, // $2.50 per million tokens (introductory pricing through Aug 31, 2026)
-		cacheReadsPrice: 0.2, // $0.20 per million tokens (introductory pricing through Aug 31, 2026)
+		inputPrice: 2.0, // $2 per million input tokens
+		outputPrice: 10.0, // $10 per million output tokens
+		cacheWritesPrice: 2.5, // $2.50 per million tokens
+		cacheReadsPrice: 0.2, // $0.20 per million tokens
 		supportsReasoningBudget: true,
 		supportsReasoningBinary: true,
 		supportsTemperature: false,
@@ -545,6 +544,21 @@ export const vertexModels = {
 		supportsTemperature: false,
 		description: "Claude Sonnet 5.5 is the best combination of speed and intelligence for everyday tasks.",
 	},
+	"claude-sonnet-5-6": {
+		maxTokens: 128_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		inputPrice: 2.0,
+		outputPrice: 10.0,
+		cacheWritesPrice: 2.5,
+		cacheReadsPrice: 0.1,
+		// Adaptive thinking is always on, so the 8K cap for budget models does not apply.
+		supportsReasoningBinary: true,
+		supportsTemperature: false,
+		description:
+			"Claude Sonnet 5.6 is the best combination of speed and intelligence, with always-on adaptive thinking.",
+	},
 	"claude-haiku-4-5@20251001": {
 		releaseDate: "2025-10-01",
 		maxTokens: 8192,
@@ -562,19 +576,19 @@ export const vertexModels = {
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
 		supportsPromptCache: true,
-		inputPrice: 5.0, // $5 per million input tokens (≤200K context)
-		outputPrice: 25.0, // $25 per million output tokens (≤200K context)
+		inputPrice: 5.0, // $5 per million input tokens
+		outputPrice: 25.0, // $25 per million output tokens
 		cacheWritesPrice: 6.25, // $6.25 per million tokens
 		cacheReadsPrice: 0.5, // $0.50 per million tokens
 		supportsReasoningBudget: true,
-		// Tiered pricing for extended context (requires beta flag 'context-1m-2025-08-07')
+		// The 1M context window costs the same per token as the default window.
 		tiers: [
 			{
 				contextWindow: 1_000_000, // 1M tokens with beta flag
-				inputPrice: 10.0, // $10 per million input tokens (>200K context)
-				outputPrice: 37.5, // $37.50 per million output tokens (>200K context)
-				cacheWritesPrice: 12.5, // $12.50 per million tokens (>200K context)
-				cacheReadsPrice: 1.0, // $1.00 per million tokens (>200K context)
+				inputPrice: 5.0,
+				outputPrice: 25.0,
+				cacheWritesPrice: 6.25,
+				cacheReadsPrice: 0.5,
 			},
 		],
 	},
@@ -583,21 +597,21 @@ export const vertexModels = {
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
 		supportsPromptCache: true,
-		inputPrice: 5.0, // $5 per million input tokens (≤200K context)
-		outputPrice: 25.0, // $25 per million output tokens (≤200K context)
+		inputPrice: 5.0, // $5 per million input tokens
+		outputPrice: 25.0, // $25 per million output tokens
 		cacheWritesPrice: 6.25, // $6.25 per million tokens
 		cacheReadsPrice: 0.5, // $0.50 per million tokens
 		supportsReasoningBudget: true,
 		supportsReasoningBinary: true,
 		supportsTemperature: false,
-		// Tiered pricing for extended context (requires beta flag 'context-1m-2025-08-07')
+		// The 1M context window costs the same per token as the default window.
 		tiers: [
 			{
 				contextWindow: 1_000_000, // 1M tokens with beta flag
-				inputPrice: 10.0, // $10 per million input tokens (>200K context)
-				outputPrice: 37.5, // $37.50 per million output tokens (>200K context)
-				cacheWritesPrice: 12.5, // $12.50 per million tokens (>200K context)
-				cacheReadsPrice: 1.0, // $1.00 per million tokens (>200K context)
+				inputPrice: 5.0,
+				outputPrice: 25.0,
+				cacheWritesPrice: 6.25,
+				cacheReadsPrice: 0.5,
 			},
 		],
 	},
@@ -606,22 +620,21 @@ export const vertexModels = {
 		contextWindow: 200_000, // Default 200K, extendable to 1M with beta flag 'context-1m-2025-08-07'
 		supportsImages: true,
 		supportsPromptCache: true,
-		inputPrice: 5.0, // $5 per million input tokens (≤200K context)
-		outputPrice: 25.0, // $25 per million output tokens (≤200K context)
+		inputPrice: 5.0, // $5 per million input tokens
+		outputPrice: 25.0, // $25 per million output tokens
 		cacheWritesPrice: 6.25, // $6.25 per million tokens
 		cacheReadsPrice: 0.5, // $0.50 per million tokens
 		supportsReasoningBudget: true,
 		supportsReasoningBinary: true,
 		supportsTemperature: false,
-		// 4.8 inherits the same Vertex pricing structure as 4.7 — no breaking changes.
-		// Tiered pricing for extended context (requires beta flag 'context-1m-2025-08-07')
+		// The 1M context window costs the same per token as the default window.
 		tiers: [
 			{
 				contextWindow: 1_000_000, // 1M tokens with beta flag
-				inputPrice: 10.0, // $10 per million input tokens (>200K context)
-				outputPrice: 37.5, // $37.50 per million output tokens (>200K context)
-				cacheWritesPrice: 12.5, // $12.50 per million tokens (>200K context)
-				cacheReadsPrice: 1.0, // $1.00 per million tokens (>200K context)
+				inputPrice: 5.0,
+				outputPrice: 25.0,
+				cacheWritesPrice: 6.25,
+				cacheReadsPrice: 0.5,
 			},
 		],
 	},
@@ -651,25 +664,61 @@ export const vertexModels = {
 		supportsReasoningBudget: true,
 		supportsReasoningBinary: true,
 		supportsTemperature: false,
+		description: "Claude Opus 5.5 is a highly capable model for complex agentic coding and enterprise work.",
+	},
+	"claude-opus-5-6": {
+		maxTokens: 128_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		inputPrice: 4.0,
+		outputPrice: 20.0,
+		cacheWritesPrice: 5.0,
+		cacheReadsPrice: 0.2,
+		// Adaptive thinking is always on, so the 8K cap for budget models does not apply.
+		supportsReasoningBinary: true,
+		supportsTemperature: false,
 		description:
-			"Claude Opus 5.5 is Anthropic's most capable model for complex agentic coding and enterprise work.",
+			"Claude Opus 5.6 is Anthropic's most capable Opus model for complex agentic coding and enterprise work, with always-on adaptive thinking.",
 	},
 	"claude-haiku-5-5": {
 		maxTokens: 128_000,
 		contextWindow: 1_000_000, // 1M context window native (no beta header required)
 		supportsImages: true,
 		supportsPromptCache: true,
-		// Standard pricing (prompts of 100,000 tokens or fewer). Prompts over
-		// 100,000 tokens bill at higher tiered rates per Anthropic's pricing page.
+		// Base prices apply to prompts of 100,000 tokens or fewer. A longer prompt
+		// bills every token class at five times the base price.
 		inputPrice: 0.1, // $0.10 per million input tokens
 		outputPrice: 0.5, // $0.50 per million output tokens
 		cacheWritesPrice: 0.125, // $0.125 per million tokens (5m cache writes)
 		cacheReadsPrice: 0.01, // $0.01 per million tokens (cache hits / refreshes)
+		longContextPricing: {
+			thresholdTokens: 100_000,
+			inputPriceMultiplier: 5,
+			outputPriceMultiplier: 5,
+			cacheWritesPriceMultiplier: 5,
+			cacheReadsPriceMultiplier: 5,
+		},
 		supportsReasoningBudget: true,
 		supportsReasoningBinary: true,
 		supportsTemperature: false,
 		description:
 			"Claude Haiku 5.5 is the fastest, most efficient Claude 5.5 model, built for high-volume, latency-sensitive coding and agent work.",
+	},
+	"claude-fable-5-2": {
+		maxTokens: 128_000,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		inputPrice: 8.0,
+		outputPrice: 40.0,
+		cacheWritesPrice: 10.0,
+		cacheReadsPrice: 0.2,
+		// Adaptive thinking is always on, so the 8K cap for budget models does not apply.
+		supportsReasoningBinary: true,
+		supportsTemperature: false,
+		description:
+			"Claude Fable 5.2 is built for demanding reasoning and long-horizon agentic work, with always-on adaptive thinking.",
 	},
 	"claude-fable-5-1": {
 		maxTokens: 128_000,

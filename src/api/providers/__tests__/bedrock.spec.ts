@@ -1192,8 +1192,8 @@ describe("AwsBedrockHandler", () => {
 
 			const model = handler.getModel()
 			expect(model.info.contextWindow).toBe(1_000_000)
-			expect(model.info.inputPrice).toBe(6.0)
-			expect(model.info.outputPrice).toBe(22.5)
+			expect(model.info.inputPrice).toBe(3.0)
+			expect(model.info.outputPrice).toBe(15.0)
 		})
 
 		it("should use default context window when awsBedrock1MContext is false for Claude Sonnet 4", () => {
@@ -2025,6 +2025,9 @@ describe("AwsBedrockHandler", () => {
 			"anthropic.claude-fable-5-1",
 			"anthropic.claude-opus-5-5",
 			"global.anthropic.claude-opus-5-5",
+			"global.anthropic.claude-opus-5-6",
+			"us.anthropic.claude-sonnet-5-6",
+			"global.anthropic.claude-fable-5-2",
 		])("omits thinking for adaptive-only %s when reasoning is disabled", async (apiModelId) => {
 			// These models reject thinking.type "disabled" with a 400.
 			const provider = new AwsBedrockHandler({

@@ -7,13 +7,19 @@ import { toRequestyServiceUrl } from "../../../shared/utils/requesty"
 
 import { throwIfAborted } from "../utils/abort-signal"
 
+// Requesty uses dots for Fable versions and hyphens for the other Claude versions.
 const REQUESTY_ADAPTIVE_REASONING_MODELS = new Set([
+	"anthropic/claude-fable-5.2",
 	"anthropic/claude-fable-5.1",
 	"anthropic/claude-fable-5",
 	"anthropic/claude-sonnet-5",
 	"anthropic/claude-sonnet-5-5",
+	"anthropic/claude-sonnet-5-6",
 	"anthropic/claude-opus-5",
 	"anthropic/claude-opus-5-5",
+	"anthropic/claude-opus-5-6",
+	"anthropic/claude-opus-4-7",
+	"anthropic/claude-opus-4-8",
 	"anthropic/claude-haiku-5-5",
 ])
 

@@ -1,6 +1,7 @@
 // npx vitest run src/api/providers/__tests__/anthropic.spec.ts
 
 import { AnthropicHandler } from "../anthropic"
+import { ModelRefusalError } from "../utils/model-refusal-error"
 import { MAX_TIMEOUT_MS } from "../utils/abort-signal"
 import { ApiHandlerOptions } from "../../../shared/api"
 import { asyncStreamFrom, collectStream } from "../../../test-utils/stream"
@@ -285,6 +286,54 @@ describe("AnthropicHandler", () => {
 			const { info } = handler.getModel()
 			expect(usageChunks[0]?.totalCost).toBe(calculateApiCostAnthropic(info, 100, 500).totalCost)
 			expect(usageChunks[0]?.totalCost).not.toBe(calculateApiCostAnthropic(info, 100, 1).totalCost)
+		})
+
+		describe("refusals", () => {
+			const refusalStream = () =>
+				asyncStreamFrom([
+					{ type: "message_start", message: { usage: { input_tokens: 100, output_tokens: 1 } } },
+					{
+						type: "message_delta",
+						delta: {
+							stop_reason: "refusal",
+							stop_details: { category: "cyber", explanation: "Not allowed." },
+						},
+						usage: { output_tokens: 5 },
+					},
+					{ type: "message_stop" },
+				])
+
+			it("throws a refusal error after the cost chunk", async () => {
+				mockCreate.mockImplementationOnce(async () => refusalStream())
+				const chunks: unknown[] = []
+
+				const error = await (async () => {
+					for await (const chunk of handler.createMessage(systemPrompt, [
+						{ role: "user", content: "Hello" },
+					])) {
+						chunks.push(chunk)
+					}
+				})().catch((caught: unknown) => caught)
+
+				expect(error).toBeInstanceOf(ModelRefusalError)
+				expect(error).toHaveProperty(
+					"message",
+					"The model declined this request (category: cyber). Not allowed. Change the request or select a different model.",
+				)
+				expect(chunks.at(-1)).toMatchObject({ type: "usage", totalCost: expect.any(Number) })
+			})
+
+			it("throws a refusal error from completePrompt", async () => {
+				mockCreate.mockImplementationOnce(async () => ({
+					content: [],
+					stop_reason: "refusal",
+					stop_details: null,
+				}))
+
+				await expect(handler.completePrompt("Hello")).rejects.toThrow(
+					"The model declined this request. Change the request or select a different model.",
+				)
+			})
 		})
 
 		describe("prompt cache TTL", () => {
@@ -1732,6 +1781,26 @@ describe("AnthropicHandler", () => {
 			expect(model.reasoningBudget).toBeUndefined()
 		})
 
+		it.each([
+			["claude-opus-5-6", 4, 20, 5, 8, 0.2],
+			["claude-sonnet-5-6", 2, 10, 2.5, 4, 0.1],
+		])("returns limits and pricing for %s", (apiModelId, input, output, write5m, write1h, read) => {
+			const model = new AnthropicHandler({ apiKey: "test-api-key", apiModelId }).getModel()
+			expect(model.id).toBe(apiModelId)
+			expect(model.maxTokens).toBe(128_000)
+			expect(model.info).toMatchObject({
+				contextWindow: 1_000_000,
+				inputPrice: input,
+				outputPrice: output,
+				cacheWritesPrice: write5m,
+				cacheWritesPrice1h: write1h,
+				cacheReadsPrice: read,
+				supportsReasoningBinary: true,
+				supportsTemperature: false,
+			})
+			expect(model.reasoningBudget).toBeUndefined()
+		})
+
 		it("should handle Claude Haiku 5.5 model correctly", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
@@ -1776,8 +1845,8 @@ describe("AnthropicHandler", () => {
 			})
 			const model = handler.getModel()
 			expect(model.info.contextWindow).toBe(1000000)
-			expect(model.info.inputPrice).toBe(6.0)
-			expect(model.info.outputPrice).toBe(22.5)
+			expect(model.info.inputPrice).toBe(3.0)
+			expect(model.info.outputPrice).toBe(15.0)
 		})
 
 		it("carries the tier's own cacheWritesPrice1h when the 1M context tier applies", () => {
@@ -1786,7 +1855,8 @@ describe("AnthropicHandler", () => {
 			// 1M-context 1h write billed 6.0 instead of the tier's 12.0 (50% under).
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
-				apiModelId: "claude-sonnet-4-6",
+				apiModelId: "claude-sonnet-4-5",
+				anthropicBaseUrl: "https://proxy.example.com",
 				anthropicBeta1MContext: true,
 			})
 			const model = handler.getModel()
@@ -1799,7 +1869,8 @@ describe("AnthropicHandler", () => {
 		it("bills a 1M-context 1h cache write at the tier rate, not the 200K rate", () => {
 			const handler = new AnthropicHandler({
 				apiKey: "test-api-key",
-				apiModelId: "claude-sonnet-4-6",
+				apiModelId: "claude-sonnet-4-5",
+				anthropicBaseUrl: "https://proxy.example.com",
 				anthropicBeta1MContext: true,
 			})
 			const model = handler.getModel()
@@ -1846,7 +1917,7 @@ describe("AnthropicHandler", () => {
 	})
 
 	it.each([undefined, "claude-sonnet-4-5", "claude-sonnet-4-5-20250929"])(
-		"uses a Sonnet 5.5 request for direct model %s",
+		"uses a Sonnet 5.6 request for direct model %s",
 		async (apiModelId) => {
 			const handler = new AnthropicHandler({ apiKey: "test-api-key", apiModelId, modelTemperature: 0.2 })
 			const messages = [{ role: "user" as const, content: "Test Sonnet migration" }]
@@ -1860,9 +1931,9 @@ describe("AnthropicHandler", () => {
 
 			expect(mockCreate).toHaveBeenLastCalledWith(
 				expect.objectContaining({
-					model: "claude-sonnet-5-5",
+					model: "claude-sonnet-5-6",
 					temperature: undefined,
-					thinking: { type: "between_tools" },
+					thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
 					tool_choice: { type: "auto", disable_parallel_tool_use: false },
 				}),
 				expect.any(Object),
@@ -2145,7 +2216,13 @@ describe("AnthropicHandler", () => {
 			)
 		})
 
-		describe.each(["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2"])("%s tool choice", (apiModelId) => {
+		describe.each([
+			"claude-fable-5-1",
+			"claude-fable-5-2",
+			"claude-mythos-5-2",
+			"claude-opus-5-6",
+			"claude-sonnet-5-6",
+		])("%s tool choice", (apiModelId) => {
 			it.each([
 				["required with default parallel calls", "required" as const, undefined, false],
 				[
@@ -2504,7 +2581,7 @@ describe("AnthropicHandler", () => {
 		const lastRequestOptions = () => mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[1]
 
 		it.each(
-			["claude-fable-5-2", "claude-mythos-5-2"].flatMap((apiModelId) =>
+			["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6", "claude-sonnet-5-6"].flatMap((apiModelId) =>
 				[true, false, undefined].map((enableReasoningEffort) => ({ apiModelId, enableReasoningEffort })),
 			),
 		)(
@@ -2544,7 +2621,7 @@ describe("AnthropicHandler", () => {
 			},
 		)
 
-		it.each(["claude-fable-5-1", "claude-opus-5", "claude-sonnet-4-5"])(
+		it.each(["claude-fable-5-1", "claude-opus-5", "claude-sonnet-5-5"])(
 			"omits the thinking binding beta header for %s",
 			async (apiModelId) => {
 				const modelHandler = new AnthropicHandler({ apiKey: "test-api-key", apiModelId })

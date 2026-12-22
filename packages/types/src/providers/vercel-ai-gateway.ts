@@ -5,7 +5,7 @@ import { providerIdentifiers } from "../provider-identifiers.js"
 import { baseProviderSettingsShape, createModelIdAccessor, createProviderDefinition } from "./common.js"
 
 // https://ai-gateway.vercel.sh/v1/
-export const vercelAiGatewayDefaultModelId = "anthropic/claude-sonnet-4"
+export const vercelAiGatewayDefaultModelId = "anthropic/claude-sonnet-5.5"
 
 export const VERCEL_AI_GATEWAY_PROMPT_CACHING_MODELS = new Set([
 	"anthropic/claude-3-haiku",
@@ -18,14 +18,19 @@ export const VERCEL_AI_GATEWAY_PROMPT_CACHING_MODELS = new Set([
 	"anthropic/claude-opus-4.1",
 	"anthropic/claude-opus-4.5",
 	"anthropic/claude-opus-4.6",
+	"anthropic/claude-opus-4.7",
+	"anthropic/claude-opus-4.8",
 	"anthropic/claude-opus-5",
-	"anthropic/claude-opus-5-5",
+	"anthropic/claude-opus-5.5",
+	"anthropic/claude-opus-5.6",
+	"anthropic/claude-fable-5.2",
 	"anthropic/claude-fable-5.1",
 	"anthropic/claude-fable-5",
 	"anthropic/claude-sonnet-4",
 	"anthropic/claude-sonnet-4.6",
 	"anthropic/claude-sonnet-5",
 	"anthropic/claude-sonnet-5.5",
+	"anthropic/claude-sonnet-5.6",
 	"openai/gpt-4.1",
 	"openai/gpt-4.1-mini",
 	"openai/gpt-4.1-nano",
@@ -68,8 +73,12 @@ export const VERCEL_AI_GATEWAY_VISION_AND_TOOLS_MODELS = new Set([
 	"anthropic/claude-opus-4.1",
 	"anthropic/claude-opus-4.5",
 	"anthropic/claude-opus-4.6",
+	"anthropic/claude-opus-4.7",
+	"anthropic/claude-opus-4.8",
 	"anthropic/claude-opus-5",
-	"anthropic/claude-opus-5-5",
+	"anthropic/claude-opus-5.5",
+	"anthropic/claude-opus-5.6",
+	"anthropic/claude-fable-5.2",
 	"anthropic/claude-fable-5.1",
 	"anthropic/claude-fable-5",
 	"anthropic/claude-sonnet-4",
@@ -77,6 +86,7 @@ export const VERCEL_AI_GATEWAY_VISION_AND_TOOLS_MODELS = new Set([
 	"anthropic/claude-sonnet-4.6",
 	"anthropic/claude-sonnet-5",
 	"anthropic/claude-sonnet-5.5",
+	"anthropic/claude-sonnet-5.6",
 	"google/gemini-1.5-flash",
 	"google/gemini-1.5-pro",
 	"google/gemini-2.0-flash",
@@ -90,6 +100,7 @@ export const VERCEL_AI_GATEWAY_VISION_AND_TOOLS_MODELS = new Set([
 	"google/gemini-4-hydrogen",
 	"google/gemini-4-neon",
 	"google/gemini-exp",
+	"google/gemini-helium",
 	"meta/llama-3.2-11b",
 	"meta/llama-3.2-90b",
 	"meta/llama-3.3",
@@ -119,16 +130,16 @@ export const VERCEL_AI_GATEWAY_VISION_AND_TOOLS_MODELS = new Set([
 ])
 
 export const vercelAiGatewayDefaultModelInfo: ModelInfo = {
-	maxTokens: 64000,
-	contextWindow: 200000,
+	maxTokens: 128_000,
+	contextWindow: 1_000_000,
 	supportsImages: true,
 	supportsPromptCache: true,
-	inputPrice: 3,
-	outputPrice: 15,
-	cacheWritesPrice: 3.75,
-	cacheReadsPrice: 0.3,
-	description:
-		"Claude Sonnet 4 significantly improves on Sonnet 3.7's industry-leading capabilities, excelling in coding with a state-of-the-art 72.7% on SWE-bench. The model balances performance and efficiency for internal and external use cases, with enhanced steerability for greater control over implementations. While not matching Opus 4 in most domains, it delivers an optimal mix of capability and practicality.",
+	supportsTemperature: false,
+	inputPrice: 2,
+	outputPrice: 10,
+	cacheWritesPrice: 2.5,
+	cacheReadsPrice: 0.1,
+	description: "Claude Sonnet 5.5 is the best combination of speed and intelligence for everyday tasks.",
 }
 
 export const VERCEL_AI_GATEWAY_DEFAULT_TEMPERATURE = 0.7

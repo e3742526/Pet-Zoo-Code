@@ -68,6 +68,7 @@ import { ApiStream, type ApiStreamAssistantContentChunk, GroundingSource } from 
 import { maybeRemoveImageBlocks } from "../../api/transform/image-cleaning"
 import { ProviderQuotaExhaustedError } from "../../api/providers/cli-subscription/errors"
 import { settleOnAbort } from "../../api/providers/utils/abort-signal"
+import { ModelRefusalError } from "../../api/providers/utils/model-refusal-error"
 import { OutputTokenLimitError } from "../../api/providers/utils/output-token-limit-error"
 
 // shared
@@ -4999,6 +5000,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 								!currentItem.quotaFallback &&
 								assistantOutput !== "tool" &&
 								!(error instanceof OutputTokenLimitError) &&
+								!(error instanceof ModelRefusalError) &&
 								retryAttempt < MAX_MID_STREAM_AUTO_RETRIES &&
 								(await this.providerRef.deref()?.getState())?.autoApprovalEnabled === true
 

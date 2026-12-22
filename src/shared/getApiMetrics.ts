@@ -35,8 +35,8 @@ export function getTaskMessageMetrics(messages: readonly ClineMessage[], startIn
 		}
 	}
 
-	// Older transcripts can share timestamps across rows. Tool consolidation can
-	// replace an accounting row with a tool row in that case.
+	// Older transcripts can share timestamps across rows. Use the full consolidation
+	// in that case, so that this result always matches the displayed messages.
 	if (toolTimestamps.size && accountingMessages.some((message) => toolTimestamps.has(message.ts))) {
 		return getApiMetrics(combineApiRequests(combineCommandSequences(messages.slice(startIndex))))
 	}

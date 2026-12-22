@@ -17,7 +17,12 @@ const MOCK_TIMEOUT_MS = 300_000
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI from "openai"
 
-import { OPENROUTER_DEFAULT_PROVIDER_NAME, openRouterDefaultModelInfo, providerIdentifiers } from "@roo-code/types"
+import {
+	OPENROUTER_DEFAULT_PROVIDER_NAME,
+	openRouterDefaultModelId,
+	openRouterDefaultModelInfo,
+	providerIdentifiers,
+} from "@roo-code/types"
 import type { ModelInfo, ModelRecord } from "@roo-code/types"
 import { ApiProviderError, extractApiProviderErrorProperties } from "@roo-code/types"
 
@@ -1612,33 +1617,38 @@ describe("OpenRouterHandler", () => {
 	})
 
 	describe("model catalog", () => {
-		it("passes the configured URL to both discovery caches", async () => {
-			const { getCatalogModel } = await import("../fetchers/modelCache")
-			const baseUrl = "https://router.example.test/api/v1"
-			const handler = new OpenRouterHandler({
-				...mockOptions,
-				openRouterBaseUrl: baseUrl,
-				openRouterSpecificProvider: "pinned-provider",
-			})
+		it.each([mockOptions.openRouterModelId, undefined])(
+			"passes the configured URL and resolved model to both discovery caches for model %s",
+			async (openRouterModelId) => {
+				const expectedId = openRouterModelId ?? openRouterDefaultModelId
+				const { getCatalogModel } = await import("../fetchers/modelCache")
+				const baseUrl = "https://router.example.test/api/v1"
+				const handler = new OpenRouterHandler({
+					...mockOptions,
+					openRouterModelId,
+					openRouterBaseUrl: baseUrl,
+					openRouterSpecificProvider: "pinned-provider",
+				})
 
-			await handler.fetchModel()
+				await handler.fetchModel()
 
-			expect(getCatalogModel).toHaveBeenCalledWith(
-				{ provider: providerIdentifiers.openrouter, baseUrl },
-				handler,
-				mockOptions.openRouterModelId,
-			)
-			expect(mockGetModelEndpoints).toHaveBeenCalledWith(
-				{
-					router: providerIdentifiers.openrouter,
-					modelId: mockOptions.openRouterModelId,
-					endpoint: "pinned-provider",
-					baseUrl,
-				},
-				handler,
-				vitest.mocked(getCatalogModel).mock.results[0].value,
-			)
-		})
+				expect(getCatalogModel).toHaveBeenCalledWith(
+					{ provider: providerIdentifiers.openrouter, baseUrl },
+					handler,
+					expectedId,
+				)
+				expect(mockGetModelEndpoints).toHaveBeenCalledWith(
+					{
+						router: providerIdentifiers.openrouter,
+						modelId: expectedId,
+						endpoint: "pinned-provider",
+						baseUrl,
+					},
+					handler,
+					vitest.mocked(getCatalogModel).mock.results[0].value,
+				)
+			},
+		)
 
 		it("fetches the catalog from the given URL", async () => {
 			const axios = (await import("axios")).default

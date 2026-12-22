@@ -59,6 +59,7 @@ export const MODEL_CATALOG_FETCH_TIMEOUT_MS = 15_000
  *   flight identity so a late-settling stale flight can never evict a newer one.
  */
 type FlightRecord = {
+	write?: Promise<void>
 	promise: Promise<ModelRecord>
 	controller: AbortController
 	timeoutSignal: AbortSignal
@@ -177,9 +178,12 @@ async function writeModels(cacheKey: string, data: ModelRecord) {
 	await safeWriteJson(path.join(cacheDir, filename), data)
 }
 
-function cacheFetchedModels(cacheKey: string, models: ModelRecord): void {
+async function cacheFetchedModels(cacheKey: string, models: ModelRecord): Promise<void> {
 	missingDiskCache.delete(cacheKey)
 	memoryCache.set(cacheKey, structuredClone(models))
+	await writeModels(cacheKey, models).catch((err) =>
+		console.error(`[MODEL_CACHE] Error writing ${cacheKeyToFilename(cacheKey)} models to file cache:`, err),
+	)
 }
 
 /**
@@ -219,7 +223,7 @@ export const getModels = (
 	handler: ApiHandler,
 	selectedModelId?: string,
 ): Promise<ModelRecord> =>
-	loadCatalog(options, handler, (models, fromCache) => selectModels(models, selectedModelId, fromCache))
+	loadCatalog(options, handler, (models, shared) => selectModels(models, selectedModelId, shared))
 
 /** Return one model and indicate whether the catalog had any entries. */
 export const getCatalogModel = (options: GetModelsOptions, handler: ApiHandler, id: string) =>
@@ -231,7 +235,7 @@ export const getCatalogModel = (options: GetModelsOptions, handler: ApiHandler, 
 async function loadCatalog<T>(
 	options: GetModelsOptions,
 	handler: ApiHandler,
-	select: (models: ModelRecord, fromCache: boolean) => T,
+	select: (models: ModelRecord, shared: boolean) => T,
 ): Promise<T> {
 	const { provider } = options
 	const cacheKey = getCacheKey(options, handler)
@@ -277,17 +281,6 @@ async function loadCatalog<T>(
 			// Clear the empty-response throttle for any non-empty response, including from
 			// auth-scoped providers that skip caching, so a later empty response is reported again.
 			reportedEmptyModelResponse.delete(cacheKey)
-
-			if (!shouldSkipCache) {
-				cacheFetchedModels(cacheKey, fetched)
-
-				await writeModels(cacheKey, fetched).catch((err) =>
-					console.error(
-						`[MODEL_CACHE] Error writing ${cacheKeyToFilename(cacheKey)} models to file cache:`,
-						err,
-					),
-				)
-			}
 		} else {
 			captureModelCacheEmptyResponseOnce(provider, cacheKey, {
 				context: "getModels",
@@ -295,7 +288,7 @@ async function loadCatalog<T>(
 			})
 		}
 
-		return select(fetched, false)
+		return select(fetched, !shouldSkipCache)
 	} catch (error) {
 		// Log the error and re-throw it so the caller can handle it (e.g., show a UI message).
 		console.error(`[getModels] Failed to fetch models in modelCache for ${provider}:`, error)
@@ -305,10 +298,8 @@ async function loadCatalog<T>(
 }
 
 /**
- * Single-flight the raw provider fetch for a cache key across getModels() and refreshModels().
- * Callers apply their own caching/degradation/telemetry behavior on top of the resolved value
- * or rejection -- this only ensures at most one fetchModelsFromProvider() call is in flight per
- * cache key at a time.
+ * Share the provider fetch and cache write across lookups and refreshes.
+ * Each caller handles failures and empty responses independently.
  */
 function dedupedFetch(cacheKey: string, options: GetModelsOptions, handler: ApiHandler): Promise<ModelRecord> {
 	// A pre-aborted caller fails fast before any flight is created or joined: an aborted call
@@ -436,7 +427,17 @@ function joinFlight(cacheKey: string, record: FlightRecord, callerSignal?: Abort
 	// settlement is inert and no listener survives the flight.
 	void record.promise.then(detach, detach)
 
-	return Promise.race([record.promise, cancelled]).finally(detach)
+	return Promise.race([record.promise, cancelled])
+		.finally(detach)
+		.then(async (models) => {
+			// Only a successful waiter can start the write. A late response after all
+			// callers have cancelled must never overwrite a newer catalog.
+			if (Object.keys(models).length > 0) {
+				record.write ??= cacheFetchedModels(cacheKey, models)
+				await record.write
+			}
+			return models
+		})
 }
 
 /**
@@ -500,15 +501,7 @@ export const refreshModelsWithStatus = async (
 
 		reportedEmptyModelResponse.delete(cacheKey)
 
-		if (!shouldSkipCache) {
-			cacheFetchedModels(cacheKey, models)
-
-			await writeModels(cacheKey, models).catch((err) =>
-				console.error(`[refreshModels] Error writing ${cacheKeyToFilename(cacheKey)} models to disk:`, err),
-			)
-		}
-
-		return { refreshed: true, models: selectModels(models, selectedModelId, false) }
+		return { refreshed: true, models: selectModels(models, selectedModelId, !shouldSkipCache) }
 	} catch (error) {
 		// Log the error for debugging, then return existing cache if available (graceful degradation).
 		// For auth-scoped providers we MUST NOT return cached models from a prior
@@ -593,8 +586,8 @@ function copyModel(models: ModelRecord | undefined, id: string): ModelInfo | und
 	return models && Object.hasOwn(models, id) ? structuredClone(models[id]) : undefined
 }
 
-function selectModels(models: ModelRecord, selectedModelId: string | undefined, fromCache: boolean): ModelRecord {
-	if (selectedModelId === undefined) return fromCache ? structuredClone(models) : models
+function selectModels(models: ModelRecord, selectedModelId: string | undefined, shared: boolean): ModelRecord {
+	if (selectedModelId === undefined) return shared ? structuredClone(models) : models
 
 	const selected = copyModel(models, selectedModelId)
 	return selected ? { [selectedModelId]: selected } : {}
@@ -609,6 +602,9 @@ function validateAndCacheModels(cacheKey: string, data: string): ModelRecord | u
 		)
 		return undefined
 	}
+
+	// An empty disk catalog must allow the provider fetch, just like a missing file.
+	if (Object.keys(validation.data).length === 0) return undefined
 
 	// Older Go catalogs may have replaced registry context windows with live limits.
 	if (cacheKey === providerIdentifiers.opencodeGo) {

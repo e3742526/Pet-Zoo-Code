@@ -626,7 +626,7 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 			? getModelEndpoints(
 					{
 						router: providerIdentifiers.openrouter,
-						modelId: this.options.openRouterModelId,
+						modelId: id,
 						endpoint: this.options.openRouterSpecificProvider,
 						baseUrl,
 					},

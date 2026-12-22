@@ -4,6 +4,7 @@ import { readFile } from "fs/promises"
 import { providerIdentifiers, type ModelRecord } from "@roo-code/types"
 
 import type { ApiHandler } from "../../../index"
+import { safeWriteJson } from "../../../../utils/safeWriteJson"
 import { getCustomStoragePath } from "../../../../utils/storage"
 import { flushModels, getModelFromCache, getModels, refreshModels } from "../modelCache"
 
@@ -56,11 +57,29 @@ function holdDiskRead() {
 
 beforeEach(async () => {
 	await flushModels(options, handler)
+	vi.mocked(safeWriteJson).mockClear()
 	fetchModels.mockReset().mockResolvedValue(freshModels)
 	readFromDisk.mockReset().mockResolvedValue(JSON.stringify(diskModels))
 	vi.mocked(existsSync).mockReset().mockReturnValue(false)
 	vi.mocked(readFileSync).mockReset()
 	vi.mocked(getCustomStoragePath).mockReset().mockReturnValue("")
+})
+
+it("fetches a new catalog when the disk file contains no models", async () => {
+	readFromDisk.mockResolvedValueOnce("{}")
+	expect(await getModels(options, handler)).toEqual(freshModels)
+	expect(fetchModels).toHaveBeenCalledTimes(1)
+})
+
+it("writes a shared provider response once and isolates each caller's models", async () => {
+	// Record a disk miss so both calls join the same pending provider request.
+	getModelFromCache(options, handler, "fresh-model")
+	const [lookup, refresh] = await Promise.all([getModels(options, handler), refreshModels(options, handler)])
+	expect(fetchModels).toHaveBeenCalledTimes(1)
+	expect(lookup).toEqual(freshModels)
+	expect(refresh).toEqual(freshModels)
+	expect.soft(lookup["fresh-model"]).not.toBe(refresh["fresh-model"])
+	expect(safeWriteJson).toHaveBeenCalledTimes(1)
 })
 
 it("shares an asynchronous cold read and returns a separate catalog to each caller", async () => {

@@ -9,6 +9,9 @@ import type { CliTurnEvent } from "./base-handler"
  *   `agent_response` steps stream the answer in `text_delta`. `tool` steps are built-in tool runs.
  * - `{"event":"result","result":{status,response,usage}}` once at the end of the turn.
  *
+ * Steps of a subagent carry the subagent's own `conversation_id`. Only built-in tool use is taken
+ * from them; their text and reasoning are not part of the reply.
+ *
  * Usage is reported per step and again as a total in `result`. Only the `result` total is used,
  * so tokens are not counted twice. Antigravity's `input_tokens` excludes `cache_read_tokens`.
  */
@@ -95,6 +98,10 @@ export class AntigravityEventReducer {
 		) {
 			this.builtInToolsUsed.push(step.tool_name)
 		}
+
+		// A subagent streams its own reasoning and answer. They are not the reply of this turn, and
+		// its text could otherwise end the turn early or add tool call blocks to the reply.
+		if (typeof step.conversation_id === "string" && step.conversation_id !== this.conversationId) return []
 
 		const events: CliTurnEvent[] = []
 		if (typeof step.thinking_delta === "string" && step.thinking_delta) {

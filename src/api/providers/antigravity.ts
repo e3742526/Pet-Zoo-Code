@@ -18,7 +18,6 @@ import { CliSubscriptionHandler, type CliTurnEvent, type CliTurnRequest } from "
 import { createStructuredCliError, formatCliFailure, type CliFailureCommands } from "./cli-subscription/errors"
 import { resolveCliExecutable } from "./cli-subscription/executable"
 import { buildCliEnvironment, runJsonlProcess } from "./cli-subscription/process"
-import { BUILT_IN_TOOL_CORRECTION } from "./cli-subscription/prompt"
 
 const LABEL = "Antigravity"
 
@@ -177,7 +176,7 @@ export class AntigravityHandler extends CliSubscriptionHandler {
 		)
 
 		for (let attempt = 0; attempt <= MAX_BUILT_IN_TOOL_RETRIES; attempt++) {
-			const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${BUILT_IN_TOOL_CORRECTION}`
+			const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${request.builtInToolCorrection}`
 			const retry = yield* this.runOnce(executable, prompt, request, attempt < MAX_BUILT_IN_TOOL_RETRIES)
 			if (!retry) return
 		}

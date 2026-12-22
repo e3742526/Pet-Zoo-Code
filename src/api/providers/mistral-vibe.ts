@@ -24,7 +24,6 @@ import {
 } from "./cli-subscription/errors"
 import { expandHomeDirectory, resolveCliExecutable } from "./cli-subscription/executable"
 import { buildCliEnvironment, runJsonlProcess, type CliProcessExit } from "./cli-subscription/process"
-import { BUILT_IN_TOOL_CORRECTION } from "./cli-subscription/prompt"
 import { TOOL_CALL_OPEN_TAG } from "./cli-subscription/tool-call-protocol"
 import { parseVibeRunExport, VibeEventReducer, type VibeRunExport } from "./cli-subscription/vibe-events"
 import { OutputTokenLimitError } from "./utils/output-token-limit-error"
@@ -359,7 +358,7 @@ export class MistralVibeHandler extends CliSubscriptionHandler {
 		// A model can still try a native tool call. Vibe refuses it, and the turn limit ends the run.
 		// One retry with a direct correction follows; a second miss is left to the task.
 		for (let attempt = 0; attempt <= MAX_BUILT_IN_TOOL_RETRIES; attempt++) {
-			const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${BUILT_IN_TOOL_CORRECTION}`
+			const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${request.builtInToolCorrection}`
 			let reducer = new VibeEventReducer()
 			let producedText = false
 			const useLegacyHarness = !MistralVibeHandler.legacyHarnessUnsupported.has(executable)

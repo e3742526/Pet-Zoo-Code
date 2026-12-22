@@ -265,6 +265,16 @@ describe.skipIf(process.platform === "win32")("MuseCodeHandler", () => {
 		await expect(handler().completePrompt("improve")).resolves.toBe("improved prompt")
 		expect((await cli.record()).promptFile?.content).toContain("Do not call any tools")
 	})
+
+	it("retries a completion with a text-only correction", async () => {
+		await cli.script([stepCap, { lines: [started, delta("improved"), terminal("completed")] }])
+
+		await expect(handler().completePrompt("improve")).resolves.toBe("improved")
+		const retry = (await cli.records())[1].promptFile?.content
+		expect(retry).toContain("<zoo_host_correction>")
+		expect(retry).toContain("Reply only with the requested text.")
+		expect(retry).not.toContain("<zoo_tool_call> block")
+	})
 })
 
 describe("MuseCodeHandler.getModel", () => {

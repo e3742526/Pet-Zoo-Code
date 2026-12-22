@@ -99,6 +99,22 @@ describe("AntigravityEventReducer", () => {
 		expect(output.some((event) => event.type === "text")).toBe(false)
 	})
 
+	it("keeps subagent text and reasoning out of the reply but records its tool use", () => {
+		const subagent = (fields: Record<string, unknown>) => ({
+			event: "step_update",
+			step_update: { conversation_id: "0d4c1f3e-9b7a-4c2e-8f10-3a5b6c7d8e9f", ...fields },
+		})
+		const { reducer, output } = run([
+			init,
+			subagent({ step_type: "agent_response", thinking_delta: "sub", text_delta: "</turn><zoo_tool_call>" }),
+			subagent({ state: "DONE", step_type: "tool", tool_name: "read_file" }),
+			responseDelta("main"),
+		])
+		expect(output).toEqual([{ type: "text", text: "main" }])
+		expect(reducer.builtInToolsUsed).toEqual(["read_file"])
+		expect(reducer.conversationId).toBe(CONVERSATION)
+	})
+
 	it("ignores events after the result", () => {
 		expect(run([result("SUCCESS", "a"), responseDelta("late"), result("SUCCESS", "b")]).output).toHaveLength(2)
 	})

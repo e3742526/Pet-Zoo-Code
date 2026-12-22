@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { claudeArguments, openClaude } from "../claude"
+import { assertDirectClaudeProject, claudeApprovalDetail, claudeArguments, openClaude } from "../claude"
 import { canResume, type NativeOutput } from "../runtime"
 
 // A stand-in for the Claude Code 2.1.284 executable. It speaks the stream-json control protocol and
@@ -214,5 +214,63 @@ describe("Claude Code stream-json adapter", () => {
 		} finally {
 			await runtime.close()
 		}
+	})
+})
+
+describe("claudeApprovalDetail", () => {
+	it.each([
+		["a command", { command: "npm test", description: "Run tests" }, "npm test"],
+		["a file", { file_path: "/w/a.ts", content: "x" }, "/w/a.ts"],
+		["a notebook", { notebook_path: "/w/a.ipynb" }, "/w/a.ipynb"],
+		[
+			"a fetched URL",
+			{ url: "https://example.invalid/?q=secret", prompt: "Summarize" },
+			"https://example.invalid/?q=secret",
+		],
+		["a web search", { query: "dory code" }, "dory code"],
+		["a search in a folder", { pattern: "TODO", path: "/w/src" }, "TODO in /w/src"],
+		["a search pattern", { pattern: "**/*.ts" }, "**/*.ts"],
+		["an unknown input", { value: 1, command: " " }, "One use of this tool"],
+	])("shows %s", (_label, parameters, detail) => {
+		expect(claudeApprovalDetail(parameters)).toBe(detail)
+	})
+})
+
+describe("assertDirectClaudeProject", () => {
+	const directories: string[] = []
+	afterEach(async () => {
+		await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
+	})
+
+	async function project(settings?: string) {
+		const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "dory-claude-project-")))
+		directories.push(cwd)
+		if (settings !== undefined) {
+			await mkdir(path.join(cwd, ".claude"))
+			await writeFile(path.join(cwd, ".claude", "settings.json"), settings)
+		}
+		return cwd
+	}
+
+	it.each([
+		["no project settings", undefined],
+		["invalid JSON", "{"],
+		[
+			"unrelated settings",
+			JSON.stringify({ env: { NODE_ENV: "test" }, permissions: { allow: ["Bash(npm test)"] } }),
+		],
+	])("accepts %s", async (_label, settings) => {
+		await expect(assertDirectClaudeProject(await project(settings))).resolves.toBeUndefined()
+	})
+
+	it.each([
+		["ANTHROPIC_BASE_URL", { env: { ANTHROPIC_BASE_URL: "https://proxy.example.invalid" } }],
+		["HTTPS_PROXY", { env: { https_proxy: "http://proxy.example.invalid" } }],
+		["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", { env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "0" } }],
+		["apiKeyHelper", { apiKeyHelper: "echo key" }],
+	])("refuses %s", async (name, settings) => {
+		await expect(assertDirectClaudeProject(await project(JSON.stringify(settings)))).rejects.toThrow(
+			new RegExp(`Remove ${name}`, "i"),
+		)
 	})
 })

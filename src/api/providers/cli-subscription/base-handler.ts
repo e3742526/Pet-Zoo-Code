@@ -17,7 +17,12 @@ import type {
 import { BaseProvider } from "../base-provider"
 import { mergeAbortSignalAndTimeout, settleOnAbort } from "../utils/abort-signal"
 
-import { buildAgentPrompt, buildCompletionPrompt } from "./prompt"
+import {
+	BUILT_IN_TOOL_CORRECTION,
+	BUILT_IN_TOOL_TEXT_CORRECTION,
+	buildAgentPrompt,
+	buildCompletionPrompt,
+} from "./prompt"
 import { ToolCallStreamParser, type ToolCallProtocolEvent } from "./tool-call-protocol"
 
 /** Normalized output of one CLI turn. */
@@ -31,6 +36,8 @@ export interface CliTurnRequest {
 	workingDirectory: string
 	/** Private folder for this turn only (for example for a prompt file). Removed after the turn. */
 	scratchDirectory: string
+	/** Appended to the prompt for a retry after the model called a built-in tool. */
+	builtInToolCorrection: string
 }
 
 /**
@@ -97,11 +104,15 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 
 	abstract override getModel(): { id: string; info: ModelInfo }
 
-	private async *runTurnWithDirectories(prompt: string, signal?: AbortSignal): AsyncGenerator<CliTurnEvent> {
+	private async *runTurnWithDirectories(
+		prompt: string,
+		builtInToolCorrection: string,
+		signal?: AbortSignal,
+	): AsyncGenerator<CliTurnEvent> {
 		const workingDirectory = await getNeutralWorkingDirectory(this.providerId)
 		const scratchDirectory = await fs.mkdtemp(path.join(os.tmpdir(), `zoo-code-${this.providerId}-`))
 		try {
-			yield* this.runTurn({ prompt, signal, workingDirectory, scratchDirectory })
+			yield* this.runTurn({ prompt, signal, workingDirectory, scratchDirectory, builtInToolCorrection })
 		} finally {
 			await fs.rm(scratchDirectory, { recursive: true, force: true }).catch(() => {})
 		}
@@ -153,7 +164,11 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 			}
 		}
 
-		for await (const event of this.runTurnWithDirectories(prompt, metadata?.abortSignal)) {
+		for await (const event of this.runTurnWithDirectories(
+			prompt,
+			BUILT_IN_TOOL_CORRECTION,
+			metadata?.abortSignal,
+		)) {
 			if (this.turnEndTags.length && event.type !== "usage") streamedOutput.push(event.text)
 			if (event.type === "text") {
 				yield* convert(parser.push(event.text))
@@ -191,7 +206,11 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 
 	async completePrompt(prompt: string, options?: CompletePromptOptions): Promise<string> {
 		let text = ""
-		for await (const event of this.runTurnWithDirectories(buildCompletionPrompt(prompt), options?.abortSignal)) {
+		for await (const event of this.runTurnWithDirectories(
+			buildCompletionPrompt(prompt),
+			BUILT_IN_TOOL_TEXT_CORRECTION,
+			options?.abortSignal,
+		)) {
 			if (event.type === "text") text += event.text
 		}
 		return text.trim()

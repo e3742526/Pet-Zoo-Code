@@ -35,6 +35,7 @@ interface RouteLimit {
 }
 
 interface CatalogRecord {
+	aliases?: string[]
 	id: string
 	family: string
 	status: string
@@ -135,7 +136,13 @@ describe("shared catalog comparison", () => {
 		const scenarios = JSON.parse(readFileSync(cases!, "utf8"))
 		expect(scenarios.length).toBeGreaterThan(0)
 		for (const c of scenarios) {
-			const model = models.find((m) => m.id === c.id)!
+			if (c.retired) {
+				expect(models.some((m) => m.status === "maintained" && m.id === c.id)).toBe(false)
+				continue
+			}
+			const model = models.find((m) => m.status === "maintained" && m.id === c.id)!
+			expect(model.roster?.wire_id ?? model.id).toBe(c.wire ?? c.id)
+			if (c.alias) expect(model.aliases).toContain(c.alias)
 			const route = model.route_limits?.[c.route]
 			const initial = route?.context_window ?? null
 			const maximum = route?.max_context_window ?? initial
@@ -145,6 +152,7 @@ describe("shared catalog comparison", () => {
 				c.provider, c.default, c.maximum, c.usable, c.effective,
 			])
 		}
+		process.stdout.write(`CONTROL_HOOKS_CASES_PASSED=${scenarios.length}\n`)
 	})
 
 	it.skipIf(!path)("records no limit above the control-hooks contract", () => {

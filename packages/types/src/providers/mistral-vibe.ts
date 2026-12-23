@@ -16,6 +16,7 @@ import {
 // Each model ID is the name that the Vibe CLI sends to Mistral. All of these answered through
 // Vibe 2.26.1. The context windows come from the Vibe model catalog; the output limit is a
 // conservative estimate. Users can enter any other model name that Mistral accepts from Vibe.
+// The Mistral 5 IDs come from the Vibe 3.2.7 model catalog. They were not tested with a prompt.
 
 export const MISTRAL_VIBE_DEFAULT_EXECUTABLE = "vibe"
 
@@ -47,6 +48,8 @@ export const mistralVibeModels = {
 		supportsReasoningEffort: [...mistralVibeReasoningEfforts],
 	},
 	"mistral-large-4": vibe("Mistral Large 4 (recommended flagship) via your Mistral subscription."),
+	"mistral-5-0-flash": vibe("Mistral 5 Flash (preview) via your Mistral subscription."),
+	"mistral-5-0-nano": vibe("Mistral 5 Nano (preview) via your Mistral subscription."),
 	"zai-glm-5-3": vibe("GLM 5.3 (Mistral hosted) via your Mistral subscription."),
 	"zai-glm-5-3-flash": vibe("GLM 5.3 Flash (Mistral hosted) via your Mistral subscription."),
 	"zai-glm-5-3-flash-vibe-free": vibe(

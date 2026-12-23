@@ -28,6 +28,7 @@ import {
 } from "../providers/index.js"
 
 interface RouteLimit {
+	usable_percent?: number
 	context_window: number
 	max_context_window?: number
 	max_output?: number
@@ -128,6 +129,24 @@ describe("shared catalog comparison", () => {
 	})
 
 	const path = process.env.CONTROL_HOOKS_CATALOG
+	const cases = process.env.CONTROL_HOOKS_CASES
+	it.skipIf(!cases)("matches shared route windows and budgets", () => {
+		const { models }: { models: CatalogRecord[] } = JSON.parse(readFileSync(path!, "utf8"))
+		const scenarios = JSON.parse(readFileSync(cases!, "utf8"))
+		expect(scenarios.length).toBeGreaterThan(0)
+		for (const c of scenarios) {
+			const model = models.find((m) => m.id === c.id)!
+			const route = model.route_limits?.[c.route]
+			const initial = route?.context_window ?? null
+			const maximum = route?.max_context_window ?? initial
+			const usable = maximum === null ? null : Math.floor(maximum * (route?.usable_percent ?? 100) / 100)
+			const effective = usable === null ? null : Math.min(usable, c.budget)
+			expect([model.context_window, initial, maximum, usable, effective]).toEqual([
+				c.provider, c.default, c.maximum, c.usable, c.effective,
+			])
+		}
+	})
+
 	it.skipIf(!path)("records no limit above the control-hooks contract", () => {
 		const source = JSON.parse(readFileSync(path!, "utf-8")) as { models: CatalogRecord[] }
 		expect(source.models.some((r) => r.status === "maintained")).toBe(true)

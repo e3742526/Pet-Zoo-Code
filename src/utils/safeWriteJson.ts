@@ -43,6 +43,9 @@ export interface SafeWriteJsonOptions {
 	 */
 	merge?: (existing: unknown, incoming: unknown) => unknown
 
+	/** The permissions of a file that does not exist yet. An existing file keeps its own. */
+	newFileMode?: number
+
 	/** Runs after merge validation, with the target lock held, before replacing the file. */
 	beforeReplace?: () => Promise<void>
 
@@ -61,11 +64,29 @@ function createTempFilePath(absoluteFilePath: string, kind: "new" | "bak"): stri
 	)
 }
 
+/** The file behind a symlink. A rename to the link path would replace the link and not the file. */
+async function resolveLinkedFile(filePath: string): Promise<string> {
+	try {
+		return (await fs.lstat(filePath)).isSymbolicLink() ? await fs.realpath(filePath) : filePath
+	} catch {
+		return filePath
+	}
+}
+
+async function getPermissions(filePath: string): Promise<number | undefined> {
+	try {
+		return (await fs.stat(filePath)).mode & 0o777
+	} catch {
+		return undefined
+	}
+}
+
 /**
  * Safely writes JSON data to a file.
  * - Creates parent directories if they don't exist
  * - Uses 'proper-lockfile' for inter-process advisory locking to prevent concurrent writes to the same path.
  * - Recovers an interrupted previous write before touching the file: restores an orphaned backup when the canonical path is absent, and removes leftover temp files.
+ * - Keeps the permissions of an existing file, and writes through a symlink to its target.
  * - Writes to a temporary file first, then commits it with a single atomic rename, so the committed target stays readable through an interrupted write.
  * - When a single rename over the target fails with EPERM (a reader holds the file open on Windows), falls back to backing the target up before replacing it.
  * - Attempts to roll back and clean up in case of errors.
@@ -109,11 +130,13 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 	let actualTempNewFilePath: string | null = null
 	let actualTempBackupFilePath: string | null = null
 
+	const targetFilePath = await resolveLinkedFile(absoluteFilePath)
+
 	try {
 		// Heal any state an interrupted previous write left behind: an absent
 		// canonical path with an orphaned backup, or leftover replacement
 		// files. Runs first so a merge callback reads the restored content.
-		const recovery = await recoverInterruptedReplacement(absoluteFilePath).catch((error: unknown) => {
+		const recovery = await recoverInterruptedReplacement(targetFilePath).catch((error: unknown) => {
 			const code = getErrorCode(error) ?? "unknown"
 			options?.trace?.({ stage: "recover", detail: `failed:${code}` })
 			throw error
@@ -128,7 +151,7 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 		if (options?.merge) {
 			let existing: unknown = null
 			try {
-				existing = JSON.parse(await fs.readFile(absoluteFilePath, "utf8"))
+				existing = JSON.parse(await fs.readFile(targetFilePath, "utf8"))
 			} catch (error: unknown) {
 				const code = getErrorCode(error)
 				if (!(error instanceof SyntaxError) && code !== "ENOENT") {
@@ -147,10 +170,15 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 		// Step 1: Write data to a new temporary file and flush it to storage,
 		// making a best-effort flush before committing the replacement.
 		options?.trace?.({ stage: "write-start" })
-		actualTempNewFilePath = createTempFilePath(absoluteFilePath, "new")
+		actualTempNewFilePath = createTempFilePath(targetFilePath, "new")
 
-		await _streamDataToFile(actualTempNewFilePath, data, options?.prettyPrint)
+		// The rename replaces the file, so a private settings file must get its permissions again.
+		const permissions = (await getPermissions(targetFilePath)) ?? options?.newFileMode
+		await _streamDataToFile(actualTempNewFilePath, data, options?.prettyPrint, permissions)
 		await _flushFileToDisk(actualTempNewFilePath)
+		if (permissions !== undefined) {
+			await fs.chmod(actualTempNewFilePath, permissions)
+		}
 
 		// Step 2: Commit the replacement with a single atomic rename. The
 		// committed target stays in place until this rename lands, so a
@@ -158,7 +186,7 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 		// canonical path absent.
 		try {
 			options?.trace?.({ stage: "replacement-rename" })
-			await fs.rename(actualTempNewFilePath, absoluteFilePath)
+			await fs.rename(actualTempNewFilePath, targetFilePath)
 		} catch (renameError: unknown) {
 			if (getErrorCode(renameError) !== "EPERM") {
 				throw renameError
@@ -171,10 +199,10 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 			// second rename fails, and the recovery pass at the start of the
 			// next write repairs a crash between the two renames.
 			options?.trace?.({ stage: "backup-rename", detail: "eperm-fallback" })
-			actualTempBackupFilePath = createTempFilePath(absoluteFilePath, "bak")
-			await fs.rename(absoluteFilePath, actualTempBackupFilePath)
+			actualTempBackupFilePath = createTempFilePath(targetFilePath, "bak")
+			await fs.rename(targetFilePath, actualTempBackupFilePath)
 			options?.trace?.({ stage: "replacement-rename", detail: "eperm-fallback" })
-			await fs.rename(actualTempNewFilePath, absoluteFilePath)
+			await fs.rename(actualTempNewFilePath, targetFilePath)
 		}
 
 		// If we reach here, the new file is successfully in place.
@@ -193,13 +221,13 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 				// Log this error, but do not re-throw. The main operation was successful.
 				// actualTempBackupFilePath remains set, indicating an orphaned backup.
 				console.error(
-					`Successfully wrote ${absoluteFilePath}, but failed to clean up backup ${actualTempBackupFilePath}:`,
+					`Successfully wrote ${targetFilePath}, but failed to clean up backup ${actualTempBackupFilePath}:`,
 					unlinkBackupError,
 				)
 			}
 		}
 	} catch (originalError) {
-		console.error(`Operation failed for ${absoluteFilePath}: [Original Error Caught]`, originalError)
+		console.error(`Operation failed for ${targetFilePath}: [Original Error Caught]`, originalError)
 
 		const newFileToCleanupWithinCatch = actualTempNewFilePath
 		const backupFileToRollbackOrCleanupWithinCatch = actualTempBackupFilePath
@@ -207,13 +235,13 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 		// Attempt rollback if a backup was made
 		if (backupFileToRollbackOrCleanupWithinCatch) {
 			try {
-				await fs.rename(backupFileToRollbackOrCleanupWithinCatch, absoluteFilePath)
+				await fs.rename(backupFileToRollbackOrCleanupWithinCatch, targetFilePath)
 				// Mark as handled, prevent later unlink of this path
 				actualTempBackupFilePath = null
 			} catch (rollbackError) {
 				// actualTempBackupFilePath (outer scope) remains pointing to backupFileToRollbackOrCleanupWithinCatch
 				console.error(
-					`[Catch] Failed to restore backup ${backupFileToRollbackOrCleanupWithinCatch} to ${absoluteFilePath}:`,
+					`[Catch] Failed to restore backup ${backupFileToRollbackOrCleanupWithinCatch} to ${targetFilePath}:`,
 					rollbackError,
 				)
 			}
@@ -252,11 +280,21 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
  * @param targetPath The path to write the stream to.
  * @param data The data to stream.
  * @param prettyPrint Whether to format the JSON with indentation.
+ * @param permissions The permissions of the file that the new file replaces.
  * @returns Promise<void>
  */
-async function _streamDataToFile(targetPath: string, data: unknown, prettyPrint = false): Promise<void> {
+async function _streamDataToFile(
+	targetPath: string,
+	data: unknown,
+	prettyPrint = false,
+	permissions?: number,
+): Promise<void> {
 	// Stream data to avoid high memory usage for large JSON objects.
-	const fileWriteStream = fsSync.createWriteStream(targetPath, { encoding: "utf8" })
+	const fileWriteStream = fsSync.createWriteStream(targetPath, {
+		encoding: "utf8",
+		// The owner needs access until the write is complete.
+		...(permissions !== undefined && { mode: permissions | 0o600 }),
+	})
 
 	// JsonStreamStringify traverses the object and streams tokens directly
 	// The 'spaces' parameter adds indentation during streaming, not via a separate pass

@@ -115,6 +115,11 @@ describe("command approval display", () => {
 		],
 		[
 			"use_mcp_server",
+			JSON.stringify({ type: "use_mcp_tool", server_name: evil, tool_name: evil, arguments: evil }),
+			`\n[mcp request]\n  Server: ${shown}\n  Tool: ${shown}\n  Arguments: ${shown}\n`,
+		],
+		[
+			"use_mcp_server",
 			JSON.stringify({ type: "access_mcp_resource", server_name: evil, uri: evil }),
 			`\n[mcp request]\n  Server: ${shown}\n  Resource: ${shown}\n`,
 		],

@@ -6,6 +6,7 @@
  */
 
 import { exec, execFile } from "child_process"
+import * as fs from "fs/promises"
 import * as path from "path"
 import { promisify } from "util"
 
@@ -118,11 +119,10 @@ export class WorktreeService {
 
 			await execFileAsync("git", args, { cwd })
 
-			// Get the created worktree info
+			// Get the created worktree info. Git accepts a path relative to cwd and lists real paths.
 			const worktrees = await this.listWorktrees(cwd)
-			const createdWorktree = worktrees.find(
-				(wt) => this.normalizePath(wt.path) === this.normalizePath(worktreePath),
-			)
+			const createdPath = await this.resolveRealPath(path.resolve(cwd, worktreePath))
+			const createdWorktree = worktrees.find((wt) => this.normalizePath(wt.path) === createdPath)
 
 			return {
 				success: true,
@@ -188,8 +188,9 @@ export class WorktreeService {
 			// Run all git commands in parallel for better performance
 			const [worktrees, localResult, remoteResult, currentBranch] = await Promise.all([
 				this.listWorktrees(cwd),
-				execAsync('git branch --format="%(refname:short)"', { cwd }),
-				execAsync('git branch -r --format="%(refname:short)"', { cwd }),
+				// "git branch" also lists a detached HEAD, which is not a branch.
+				execAsync('git for-each-ref --format="%(refname:lstrip=2)" refs/heads', { cwd }),
+				execAsync('git for-each-ref --format="%(refname:lstrip=2)" refs/remotes', { cwd }),
 				this.getCurrentBranch(cwd),
 			])
 
@@ -208,7 +209,7 @@ export class WorktreeService {
 				.filter(
 					(b) =>
 						b &&
-						!b.includes("HEAD") &&
+						!b.endsWith("/HEAD") &&
 						(includeWorktreeBranches || !branchesInWorktrees.has(b.replace(/^origin\//, ""))),
 				)
 
@@ -294,6 +295,10 @@ export class WorktreeService {
 		}
 
 		return worktrees
+	}
+
+	private async resolveRealPath(p: string): Promise<string> {
+		return this.normalizePath(await fs.realpath(p).catch(() => p))
 	}
 
 	/**

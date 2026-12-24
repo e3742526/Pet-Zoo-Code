@@ -347,7 +347,9 @@ export class OpenAiCodexOAuthManager {
 	private credentials: OpenAiCodexCredentials | null = null
 	private credentialsLoaded = false
 	private logFn: ((message: string) => void) | null = null
-	private refreshPromise: Promise<OpenAiCodexCredentials> | null = null
+	private refreshPromise: Promise<OpenAiCodexCredentials | null> | null = null
+	/** Changes at each sign-in and sign-out. A refresh from before the change gives and stores no token. */
+	private generation = 0
 	private pendingAuth: {
 		codeVerifier: string
 		state: string
@@ -392,36 +394,90 @@ export class OpenAiCodexOAuthManager {
 			return null
 		}
 
-		try {
-			// De-dupe concurrent refreshes
-			if (!this.refreshPromise) {
-				const prevRefreshToken = this.credentials.refresh_token
-				this.log(`[openai-codex-oauth] Forcing token refresh (expires=${this.credentials.expires})...`)
-				this.refreshPromise = refreshAccessToken(this.credentials).then((newCreds) => {
-					const rotated = newCreds.refresh_token !== prevRefreshToken
-					this.log(
-						`[openai-codex-oauth] Forced refresh response received (expires_in≈${Math.round(
-							(newCreds.expires - Date.now()) / 1000,
-						)}s, refresh_token_rotated=${rotated})`,
-					)
-					return newCreds
-				})
-			}
+		return (await this.refresh(this.credentials))?.access_token ?? null
+	}
 
-			const newCredentials = await this.refreshPromise
+	/** Concurrent callers share one refresh. */
+	private refresh(credentials: OpenAiCodexCredentials): Promise<OpenAiCodexCredentials | null> {
+		this.refreshPromise ??= this.refreshAndStore(credentials).finally(() => {
 			this.refreshPromise = null
-			await this.saveCredentials(newCredentials)
-			this.log(`[openai-codex-oauth] Forced token persisted (expires=${newCredentials.expires})`)
-			return newCredentials.access_token
-		} catch (error) {
-			this.refreshPromise = null
-			this.logError("[openai-codex-oauth] Failed to force refresh token:", error)
-			if (error instanceof OpenAiCodexOAuthTokenError && error.isLikelyInvalidGrant()) {
-				this.log("[openai-codex-oauth] Refresh token appears invalid; clearing stored credentials")
-				await this.clearCredentials()
+		})
+		return this.refreshPromise
+	}
+
+	/**
+	 * Refresh and store the credentials. All VS Code windows share the stored credentials, and the
+	 * server accepts a rotated refresh token only once. Thus the credentials of this window can be
+	 * out of date, and the stored ones have priority.
+	 */
+	private async refreshAndStore(credentials: OpenAiCodexCredentials): Promise<OpenAiCodexCredentials | null> {
+		const generation = this.generation
+		let current = credentials
+		try {
+			for (;;) {
+				const stored = await this.readStoredCredentials()
+				if (generation !== this.generation) {
+					return null
+				}
+				if (!stored) {
+					this.log("[openai-codex-oauth] Another window signed out")
+					this.credentials = null
+					return null
+				}
+				if (stored.access_token !== current.access_token) {
+					this.log("[openai-codex-oauth] Using the credentials that another window stored")
+					this.credentials = stored
+					current = stored
+					if (!isTokenExpired(stored)) {
+						return stored
+					}
+				}
+
+				this.log(`[openai-codex-oauth] Refreshing access token (expires=${current.expires})...`)
+				let refreshed: OpenAiCodexCredentials
+				try {
+					refreshed = await refreshAccessToken(current)
+				} catch (error) {
+					if (generation !== this.generation) {
+						return null
+					}
+					// Only clear secrets when the refresh token is clearly invalid/revoked.
+					if (!(error instanceof OpenAiCodexOAuthTokenError && error.isLikelyInvalidGrant())) {
+						throw error
+					}
+					const latest = await this.readStoredCredentials()
+					if (generation !== this.generation) {
+						return null
+					}
+					if (latest && latest.access_token !== current.access_token) {
+						// Another window used this refresh token first.
+						continue
+					}
+					this.log("[openai-codex-oauth] Refresh token appears invalid; clearing stored credentials")
+					await this.context?.secrets.delete(OPENAI_CODEX_CREDENTIALS_KEY)
+					this.credentials = null
+					return null
+				}
+
+				if (generation !== this.generation) {
+					return null
+				}
+				await this.storeCredentials(refreshed)
+				const rotated = refreshed.refresh_token !== current.refresh_token
+				this.log(
+					`[openai-codex-oauth] Token persisted (expires=${refreshed.expires}, refresh_token_rotated=${rotated})`,
+				)
+				return refreshed
 			}
+		} catch (error) {
+			this.logError("[openai-codex-oauth] Failed to refresh token:", error)
 			return null
 		}
+	}
+
+	private async readStoredCredentials(): Promise<OpenAiCodexCredentials | null> {
+		const stored = await this.context?.secrets.get(OPENAI_CODEX_CREDENTIALS_KEY)
+		return stored ? openAiCodexCredentialsSchema.parse(JSON.parse(stored)) : null
 	}
 
 	/**
@@ -437,15 +493,7 @@ export class OpenAiCodexOAuthManager {
 		}
 
 		try {
-			const credentialsJson = await this.context.secrets.get(OPENAI_CODEX_CREDENTIALS_KEY)
-			if (!credentialsJson) {
-				this.credentials = null
-				this.credentialsLoaded = true
-				return null
-			}
-
-			const parsed = JSON.parse(credentialsJson)
-			this.credentials = openAiCodexCredentialsSchema.parse(parsed)
+			this.credentials = await this.readStoredCredentials()
 			this.credentialsLoaded = true
 			return this.credentials
 		} catch (error) {
@@ -455,9 +503,16 @@ export class OpenAiCodexOAuthManager {
 	}
 
 	/**
-	 * Save credentials to storage
+	 * Save the credentials of a new sign-in to storage
 	 */
 	async saveCredentials(credentials: OpenAiCodexCredentials): Promise<void> {
+		this.generation++
+		// A refresh can be at its store operation. Wait, so that the new credentials stay.
+		await this.refreshPromise
+		await this.storeCredentials(credentials)
+	}
+
+	private async storeCredentials(credentials: OpenAiCodexCredentials): Promise<void> {
 		if (!this.context) {
 			throw new Error("OAuth manager not initialized")
 		}
@@ -475,6 +530,8 @@ export class OpenAiCodexOAuthManager {
 			return
 		}
 
+		this.generation++
+		await this.refreshPromise
 		await this.context.secrets.delete(OPENAI_CODEX_CREDENTIALS_KEY)
 		this.credentials = null
 		this.credentialsLoaded = true
@@ -494,43 +551,8 @@ export class OpenAiCodexOAuthManager {
 		}
 
 		// Check if token is expired and refresh if needed
-		if (isTokenExpired(this.credentials)) {
-			try {
-				// De-dupe concurrent refreshes
-				if (!this.refreshPromise) {
-					this.log(
-						`[openai-codex-oauth] Access token expired (expires=${this.credentials.expires}). Refreshing...`,
-					)
-					const prevRefreshToken = this.credentials.refresh_token
-					this.refreshPromise = refreshAccessToken(this.credentials).then((newCreds) => {
-						const rotated = newCreds.refresh_token !== prevRefreshToken
-						this.log(
-							`[openai-codex-oauth] Refresh response received (expires_in≈${Math.round(
-								(newCreds.expires - Date.now()) / 1000,
-							)}s, refresh_token_rotated=${rotated})`,
-						)
-						return newCreds
-					})
-				}
-
-				const newCredentials = await this.refreshPromise
-				this.refreshPromise = null
-				await this.saveCredentials(newCredentials)
-				this.log(`[openai-codex-oauth] Token persisted (expires=${newCredentials.expires})`)
-			} catch (error) {
-				this.refreshPromise = null
-				this.logError("[openai-codex-oauth] Failed to refresh token:", error)
-
-				// Only clear secrets when the refresh token is clearly invalid/revoked.
-				if (error instanceof OpenAiCodexOAuthTokenError && error.isLikelyInvalidGrant()) {
-					this.log("[openai-codex-oauth] Refresh token appears invalid; clearing stored credentials")
-					await this.clearCredentials()
-				}
-				return null
-			}
-		}
-
-		return this.credentials.access_token
+		const credentials = isTokenExpired(this.credentials) ? await this.refresh(this.credentials) : this.credentials
+		return credentials?.access_token ?? null
 	}
 
 	/**

@@ -12,6 +12,7 @@ import fs from "fs"
 import path from "path"
 import { createHash } from "crypto"
 import os from "os"
+import { createRequire } from "module"
 import { pathToFileURL } from "url"
 
 import type { CustomToolDefinition, SerializedCustomToolDefinition, CustomToolParametersSchema } from "@roo-code/types"
@@ -91,7 +92,8 @@ export class CustomToolRegistry {
 	private readonly cacheDir: string
 	private nodePaths: string[]
 	private extensionPath?: string
-	private lastLoaded: Map<string, number> = new Map()
+	/** The file state of each tools directory at its last load. */
+	private lastLoaded: Map<string, string> = new Map()
 
 	constructor(options?: RegistryOptions) {
 		this.cacheDir = path.resolve(options?.cacheDir ?? path.join(os.homedir(), ".pet-zoo-code-tool-cache"))
@@ -101,7 +103,7 @@ export class CustomToolRegistry {
 	}
 
 	/**
-	 * Load all tools from a directory.
+	 * Load all tools from a directory, and remove the tools that it no longer defines.
 	 * Supports both .ts and .js files.
 	 *
 	 * @param toolDir - Absolute path to the tools directory
@@ -109,6 +111,11 @@ export class CustomToolRegistry {
 	 */
 	async loadFromDirectory(toolDir: string): Promise<LoadResult> {
 		const result: LoadResult = { loaded: [], failed: [] }
+
+		this.lastLoaded.set(toolDir, this.getDirectoryState(toolDir))
+		for (const [name, { source }] of this.tools) {
+			if (source !== undefined && path.dirname(source) === path.normalize(toolDir)) this.tools.delete(name)
+		}
 
 		try {
 			if (!fs.existsSync(toolDir)) {
@@ -149,21 +156,24 @@ export class CustomToolRegistry {
 		return result
 	}
 
+	/**
+	 * Describes the files of a tools directory. The modification time of the directory itself does
+	 * not change when a file in it is edited.
+	 */
+	private getDirectoryState(toolDir: string): string {
+		if (!fs.existsSync(toolDir)) return ""
+		return fs
+			.readdirSync(toolDir)
+			.sort()
+			.map((name) => {
+				const stat = fs.statSync(path.join(toolDir, name), { throwIfNoEntry: false })
+				return stat?.isFile() ? `${name}:${stat.mtimeMs}:${stat.size}` : name
+			})
+			.join("\n")
+	}
+
 	async loadFromDirectoryIfStale(toolDir: string): Promise<LoadResult> {
-		if (!fs.existsSync(toolDir)) {
-			return { loaded: [], failed: [] }
-		}
-
-		const lastLoaded = this.lastLoaded.get(toolDir)
-		const stat = fs.statSync(toolDir)
-		const isStale = lastLoaded ? stat.mtimeMs > lastLoaded : true
-
-		if (isStale) {
-			this.lastLoaded.set(toolDir, stat.mtimeMs)
-			return this.loadFromDirectory(toolDir)
-		}
-
-		return { loaded: this.list(), failed: [] }
+		return this.loadFromDirectoriesIfStale([toolDir])
 	}
 
 	/**
@@ -187,22 +197,18 @@ export class CustomToolRegistry {
 	}
 
 	/**
-	 * Load all tools from multiple directories if any has become stale.
-	 * Directories are processed in order, so later directories can override tools from earlier ones.
+	 * Load all tools from multiple directories if any has become stale. All directories load again,
+	 * so that tools from later directories continue to override tools from earlier ones.
 	 *
 	 * @param toolDirs - Array of absolute paths to tools directories
 	 * @returns LoadResult with lists of loaded and failed tools
 	 */
 	async loadFromDirectoriesIfStale(toolDirs: string[]): Promise<LoadResult> {
-		const result: LoadResult = { loaded: [], failed: [] }
-
-		for (const toolDir of toolDirs) {
-			const dirResult = await this.loadFromDirectoryIfStale(toolDir)
-			result.loaded.push(...dirResult.loaded)
-			result.failed.push(...dirResult.failed)
+		if (toolDirs.every((toolDir) => this.lastLoaded.get(toolDir) === this.getDirectoryState(toolDir))) {
+			return { loaded: this.list(), failed: [] }
 		}
 
-		return result
+		return this.loadFromDirectories(toolDirs)
 	}
 
 	/**
@@ -324,12 +330,18 @@ export class CustomToolRegistry {
 		const absolutePath = path.resolve(filePath)
 		const ext = path.extname(absolutePath)
 
+		// The directory state is a part of the key, because a tool can import a file next to it.
+		const cacheKey = `${absolutePath}:${this.getDirectoryState(path.dirname(absolutePath))}`
+
 		if (ext === ".js" || ext === ".mjs") {
-			return import(pathToFileURL(absolutePath).href)
+			// Node caches a module by its URL. A new query loads the edited file.
+			const url = pathToFileURL(absolutePath)
+			url.searchParams.set("version", createHash("sha256").update(cacheKey).digest("hex").slice(0, 16))
+			// Node also keeps a CommonJS module by its real path.
+			delete createRequire(url).cache[fs.realpathSync(absolutePath)]
+			return import(url.href)
 		}
 
-		const stat = fs.statSync(absolutePath)
-		const cacheKey = `${absolutePath}:${stat.mtimeMs}`
 		const cacheDir = resolveCacheDirectory(this.cacheDir, true)
 		if (!cacheDir) {
 			throw new Error(`Custom tool cache is unavailable: ${this.cacheDir}`)

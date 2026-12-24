@@ -74,7 +74,8 @@ export async function saveHistory(entries: string[]): Promise<void> {
 
 	try {
 		await ensureConfigDir()
-		await fs.writeFile(filePath, JSON.stringify(data, null, "\t"), "utf-8")
+		// Prompts can hold private text, so only the owner may read the file.
+		await fs.writeFile(filePath, JSON.stringify(data, null, "\t"), { encoding: "utf-8", mode: 0o600 })
 	} catch (err) {
 		const error = err as NodeJS.ErrnoException
 		// Log but don't throw - history persistence is not critical

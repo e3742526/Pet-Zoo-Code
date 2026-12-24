@@ -5,39 +5,25 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import { convertToMistralMessages, normalizeMistralToolCallId } from "../mistral-format"
 
 describe("normalizeMistralToolCallId", () => {
-	it("should strip non-alphanumeric characters and truncate to 9 characters", () => {
-		// OpenAI-style tool call ID: "call_5019f900..." -> "call5019f900..." -> first 9 chars = "call5019f"
-		expect(normalizeMistralToolCallId("call_5019f900a247472bacde0b82")).toBe("call5019f")
-	})
-
-	it("should handle Anthropic-style tool call IDs", () => {
-		// Anthropic-style tool call ID
-		expect(normalizeMistralToolCallId("toolu_01234567890abcdef")).toBe("toolu0123")
-	})
-
-	it("should pad short IDs to 9 characters", () => {
-		expect(normalizeMistralToolCallId("abc")).toBe("abc000000")
-		expect(normalizeMistralToolCallId("tool-1")).toBe("tool10000")
-	})
-
-	it("should handle IDs that are exactly 9 alphanumeric characters", () => {
+	it("keeps an ID that already has the Mistral format", () => {
 		expect(normalizeMistralToolCallId("abcd12345")).toBe("abcd12345")
 	})
 
-	it("should return consistent results for the same input", () => {
-		const id = "call_5019f900a247472bacde0b82"
-		expect(normalizeMistralToolCallId(id)).toBe(normalizeMistralToolCallId(id))
-	})
+	it.each(["call_5019f900a247472bacde0b82", "toolu_01234567890abcdef", "abc", "tool-1", "---___---", ""])(
+		"gives %j a stable ID with 9 alphanumeric characters",
+		(id) => {
+			expect(normalizeMistralToolCallId(id)).toMatch(/^[a-zA-Z0-9]{9}$/)
+			expect(normalizeMistralToolCallId(id)).toBe(normalizeMistralToolCallId(id))
+		},
+	)
 
-	it("should handle edge cases", () => {
-		// Empty string
-		expect(normalizeMistralToolCallId("")).toBe("000000000")
-
-		// Only non-alphanumeric characters
-		expect(normalizeMistralToolCallId("---___---")).toBe("000000000")
-
-		// Mixed special characters
-		expect(normalizeMistralToolCallId("a-b_c.d@e")).toBe("abcde0000")
+	it.each([
+		["toolu_vrtx_01AbC", "toolu_vrtx_01XyZ"],
+		["toolu_bdrk_01AbC", "toolu_bdrk_01XyZ"],
+		["read_file-6f1c-0", "read_file-6f1c-1"],
+		["chatcmpl-tool-1a", "chatcmpl-tool-2b"],
+	])("gives %s and %s different IDs", (first, second) => {
+		expect(normalizeMistralToolCallId(first)).not.toBe(normalizeMistralToolCallId(second))
 	})
 })
 
@@ -196,16 +182,33 @@ describe("convertToMistralMessages", () => {
 		]
 
 		const mistralMessages = convertToMistralMessages(anthropicMessages)
-		// Mistral doesn't allow user messages after tool messages, so only tool results are converted
-		// User content (text/images) is intentionally skipped when there are tool results
+		// Mistral does not allow a user message after a tool message
 		expect(mistralMessages).toHaveLength(1)
-
-		// Only the tool result should be present
 		expect(mistralMessages[0].role).toBe("tool")
 		expect((mistralMessages[0] as { toolCallId?: string }).toolCallId).toBe(
 			normalizeMistralToolCallId("weather-123"),
 		)
-		expect(mistralMessages[0].content).toBe("Current temperature in London: 20°C")
+		expect(mistralMessages[0].content).toBe(
+			"Current temperature in London: 20°C\n\nHere's the weather data and an image:\n[Image not included]",
+		)
+	})
+
+	it("keeps a new user message that follows interrupted tool calls", () => {
+		const mistralMessages = convertToMistralMessages([
+			{
+				role: "user",
+				content: [
+					{ type: "tool_result", tool_use_id: "call00001", content: "Interrupted." },
+					{ type: "tool_result", tool_use_id: "call00002", content: "" },
+					{ type: "text", text: "<user_message>\nUse tabs.\n</user_message>" },
+				],
+			},
+		])
+
+		expect(mistralMessages).toEqual([
+			{ role: "tool", toolCallId: "call00001", content: "Interrupted." },
+			{ role: "tool", toolCallId: "call00002", content: "<user_message>\nUse tabs.\n</user_message>" },
+		])
 	})
 
 	it("should handle assistant messages with text content", () => {

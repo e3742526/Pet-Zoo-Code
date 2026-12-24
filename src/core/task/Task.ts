@@ -3917,8 +3917,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 
 		try {
-			// If we're not streaming then `abortStream` won't be called.
-			if (this.isStreaming && this.diffViewProvider.isEditing) {
+			// After the stream ends, `abortStream` is not called and an edit can still wait for approval.
+			// Discard that edit, but keep an edit that the user approved.
+			if (this.diffViewProvider.isEditing && (this.isStreaming || !this.diffViewProvider.saveStarted)) {
 				this.diffReversionPromise = this.diffViewProvider.revertChanges().catch(console.error)
 			}
 		} catch (error) {
@@ -6403,9 +6404,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				const retryInfo = error?.errorDetails?.find(
 					(d: any) => d["@type"] === "type.googleapis.com/google.rpc.RetryInfo",
 				)
-				const match = retryInfo?.retryDelay?.match?.(/^(\d+)s$/)
+				const match = retryInfo?.retryDelay?.match?.(/^(\d+(?:\.\d+)?)s$/)
 				if (match) {
-					exponentialDelay = Number(match[1]) + 1
+					exponentialDelay = Math.ceil(Number(match[1])) + 1
 				}
 			}
 

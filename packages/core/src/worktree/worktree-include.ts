@@ -444,11 +444,14 @@ export class WorktreeIncludeService {
 				// Skip .git directory
 				if (relativePath === ".git") continue
 
+				// A pattern such as "node_modules/" matches only a path that ends with a slash.
+				const matchPath = entry.isDirectory() ? `${relativePath}/` : relativePath
+
 				// Check if this path matches both patterns
 				// For .worktreeinclude, we want items that are "ignored" (matched)
 				// For .gitignore, we want items that are "ignored" (matched)
-				const matchesWorktreeInclude = includeMatcher.ignores(relativePath)
-				const matchesGitignore = gitignoreMatcher.ignores(relativePath)
+				const matchesWorktreeInclude = includeMatcher.ignores(matchPath)
+				const matchesGitignore = gitignoreMatcher.ignores(matchPath)
 
 				if (matchesWorktreeInclude && matchesGitignore) {
 					matchingItems.push(relativePath)

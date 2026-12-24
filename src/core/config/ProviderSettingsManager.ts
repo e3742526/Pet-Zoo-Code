@@ -711,7 +711,20 @@ export class ProviderSettingsManager {
 						typeof providerValue === "string" && isRetiredProvider(providerValue)
 							? providerSettingsWithIdSchema.passthrough()
 							: providerSettingsWithIdSchema
-					const result = schema.safeParse(sanitizedConfig)
+					let result = schema.safeParse(sanitizedConfig)
+					if (!result.success && typeof sanitizedConfig === "object" && sanitizedConfig !== null) {
+						// Another extension version can store a value that this one does not know. Drop
+						// only that setting: the next save would delete a skipped profile and its API key.
+						const invalidKeys = new Set(result.error.issues.map(({ path }) => path[0]))
+						console.warn(
+							`[ProviderSettingsManager] Ignoring invalid settings in profile "${key}": ${[...invalidKeys].join(", ")}`,
+						)
+						result = schema.safeParse(
+							Object.fromEntries(
+								Object.entries(sanitizedConfig).filter(([setting]) => !invalidKeys.has(setting)),
+							),
+						)
+					}
 					return result.success ? { ...acc, [key]: result.data } : acc
 				},
 				{} as Record<string, ProviderSettingsWithId>,

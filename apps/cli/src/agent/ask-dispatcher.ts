@@ -450,6 +450,7 @@ export class AskDispatcher {
 	private async handleMcpApproval(ts: number, text: string): Promise<AskHandleResult> {
 		let serverName = "unknown"
 		let toolName = ""
+		let toolArguments = ""
 		let resourceUri = ""
 
 		try {
@@ -458,6 +459,7 @@ export class AskDispatcher {
 
 			if (mcpInfo.type === "use_mcp_tool") {
 				toolName = mcpInfo.tool_name || ""
+				toolArguments = typeof mcpInfo.arguments === "string" ? mcpInfo.arguments : ""
 			} else if (mcpInfo.type === "access_mcp_resource") {
 				resourceUri = mcpInfo.uri || ""
 			}
@@ -469,6 +471,10 @@ export class AskDispatcher {
 		this.outputManager.output(`  Server: ${toDisplayText(serverName)}`)
 		if (toolName) {
 			this.outputManager.output(`  Tool: ${toDisplayText(toolName)}`)
+		}
+		if (toolArguments) {
+			// Show all of it: the user approves this exact call.
+			this.outputManager.output(`  Arguments: ${toDisplayText(toolArguments)}`)
 		}
 		if (resourceUri) {
 			this.outputManager.output(`  Resource: ${toDisplayText(resourceUri)}`)

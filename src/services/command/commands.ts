@@ -148,6 +148,11 @@ export async function getCommands(cwd: string): Promise<Command[]> {
  * Priority order: project > global > built-in
  */
 export async function getCommand(cwd: string, name: string): Promise<Command | undefined> {
+	// The model can supply the name. A name with a path could read a file outside the command folders.
+	if (/[/\\\0]/.test(name)) {
+		return undefined
+	}
+
 	// Try to find the command directly without scanning all commands
 	const projectDir = path.join(getProjectRooDirectoryForCwd(cwd), "commands")
 	const globalDir = path.join(getGlobalRooDirectory(), "commands")

@@ -33,14 +33,17 @@ vi.mock("../../../utils/fs", () => ({
 vi.mock("fs/promises", () => {
 	const mockReadFile = vi.fn()
 	const mockWriteFile = vi.fn().mockResolvedValue(undefined)
+	const mkdtemp = async (prefix: string) => `${prefix}private`
 
 	return {
 		default: {
 			readFile: mockReadFile,
 			writeFile: mockWriteFile,
+			mkdtemp,
 		},
 		readFile: mockReadFile,
 		writeFile: mockWriteFile,
+		mkdtemp,
 	}
 })
 

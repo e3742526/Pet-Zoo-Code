@@ -1,3 +1,5 @@
+import * as fs from "fs"
+import * as os from "os"
 import * as path from "path"
 
 import * as vscode from "vscode"
@@ -6,35 +8,14 @@ export class ShellIntegrationManager {
 	public static terminalTmpDirs: Map<number, string> = new Map()
 
 	/**
-	 * Initialize a temporary directory for ZDOTDIR
+	 * Creates the temporary ZDOTDIR and its `.zshrc`. Both exist when this method returns: zsh reads
+	 * `.zshrc` as soon as the terminal starts, and without the file it also skips the user's own one.
 	 * @param env The environment variables object to modify
-	 * @returns The path to the temporary directory
+	 * @returns The path to the temporary directory, or undefined if it could not be created
 	 */
-	public static zshInitTmpDir(env: Record<string, string>): string {
-		// Create a temporary directory with the sticky bit set for security
-		const os = require("os")
-		const path = require("path")
-		const tmpDir = path.join(os.tmpdir(), `roo-zdotdir-${Math.random().toString(36).substring(2, 15)}`)
-		console.info(`[TerminalRegistry] Creating temporary directory for ZDOTDIR: ${tmpDir}`)
-
-		// Save original ZDOTDIR as ROO_ZDOTDIR
-		if (process.env.ZDOTDIR) {
-			env.ROO_ZDOTDIR = process.env.ZDOTDIR
-		}
-
-		// Create the temporary directory
-		vscode.workspace.fs
-			.createDirectory(vscode.Uri.file(tmpDir))
-			.then(() => {
-				console.info(`[TerminalRegistry] Created temporary directory for ZDOTDIR at ${tmpDir}`)
-
-				// Create .zshrc in the temporary directory
-				const zshrcPath = `${tmpDir}/.zshrc`
-
-				// Get the path to the shell integration script
-				const shellIntegrationPath = this.getShellIntegrationPath("zsh")
-
-				const zshrcContent = `
+	public static zshInitTmpDir(env: Record<string, string>): string | undefined {
+		const shellIntegrationPath = this.getShellIntegrationPath("zsh")
+		const zshrcContent = `
 	source "${shellIntegrationPath}"
 	ZDOTDIR=\${ROO_ZDOTDIR:-$HOME}
 	unset ROO_ZDOTDIR
@@ -44,21 +25,21 @@ export class ShellIntegrationManager {
 	[ -f "$ZDOTDIR/.zlogin" ] && source "$ZDOTDIR/.zlogin"
 	[ "$ZDOTDIR" = "$HOME" ] && unset ZDOTDIR
 	`
-				console.info(`[TerminalRegistry] Creating .zshrc file at ${zshrcPath} with content:\n${zshrcContent}`)
-				vscode.workspace.fs.writeFile(vscode.Uri.file(zshrcPath), Buffer.from(zshrcContent)).then(
-					// Success handler
-					() => {
-						console.info(`[TerminalRegistry] Successfully created .zshrc file at ${zshrcPath}`)
-					},
-					// Error handler
-					(error: Error) => {
-						console.error(`[TerminalRegistry] Error creating .zshrc file at ${zshrcPath}: ${error}`)
-					},
-				)
-			})
-			.then(undefined, (error: Error) => {
-				console.error(`[TerminalRegistry] Error creating temporary directory at ${tmpDir}: ${error}`)
-			})
+		let tmpDir: string | undefined
+
+		try {
+			tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "roo-zdotdir-"))
+			fs.writeFileSync(path.join(tmpDir, ".zshrc"), zshrcContent)
+		} catch (error) {
+			console.error("[ShellIntegrationManager] Failed to create the temporary ZDOTDIR:", error)
+			if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true })
+			return undefined
+		}
+
+		// Save original ZDOTDIR as ROO_ZDOTDIR
+		if (process.env.ZDOTDIR) {
+			env.ROO_ZDOTDIR = process.env.ZDOTDIR
+		}
 
 		return tmpDir
 	}
@@ -77,10 +58,6 @@ export class ShellIntegrationManager {
 		console.info(`${logPrefix}: ${tmpDir}`)
 
 		try {
-			// Use fs to remove the directory and its contents
-			const fs = require("fs")
-			const path = require("path")
-
 			// Remove .zshrc file
 			const zshrcPath = path.join(tmpDir, ".zshrc")
 			if (fs.existsSync(zshrcPath)) {

@@ -33,10 +33,14 @@ function isMissingEntryError(error: unknown): boolean {
 /**
  * Compares a move destination with its source. "same" means that both names reach one file:
  * the same path, a name that differs only in letter case on a case-insensitive file system,
- * or a link to the source. Any other entry at the destination, including a broken link, is
- * "other".
+ * or a link to the source. "target" means that the source is a link and the destination is the
+ * file that it reaches: a rename would replace that file with a link to itself. Any other entry
+ * at the destination, including a broken link, is "other".
  */
-async function moveDestinationState(source: string, destination: string): Promise<"absent" | "same" | "other"> {
+async function moveDestinationState(
+	source: string,
+	destination: string,
+): Promise<"absent" | "same" | "target" | "other"> {
 	const ignoreMissing = (error: unknown) => {
 		if (isMissingEntryError(error)) return undefined
 		throw error
@@ -52,7 +56,9 @@ async function moveDestinationState(source: string, destination: string): Promis
 		destinationStat !== undefined &&
 		sourceStat.dev === destinationStat.dev &&
 		sourceStat.ino === destinationStat.ino
-	return sameFile ? "same" : "other"
+	if (!sameFile) return "other"
+	const sourceEntry = await fs.lstat(source)
+	return sourceEntry.isSymbolicLink() && !entry.isSymbolicLink() ? "target" : "same"
 }
 
 export class ApplyPatchTool extends BaseTool<"apply_patch"> {

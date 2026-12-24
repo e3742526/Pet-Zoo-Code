@@ -358,6 +358,51 @@ describe("KimiCodeOAuthManager", () => {
 		expect(values.has("kimi-code-oauth-credentials")).toBe(false)
 	})
 
+	describe("credentials that another window stored", () => {
+		const key = "kimi-code-oauth-credentials"
+		const credentials = (accessToken: string, expiresAt: number) =>
+			JSON.stringify({ type: "kimi-code", accessToken, refreshToken: `${accessToken}-refresh`, expiresAt })
+		const loadExpired = async () => {
+			const storage = createContext()
+			storage.values.set(key, credentials("old", 0))
+			const manager = new KimiCodeOAuthManager()
+			manager.initialize(storage.context)
+			await manager["loadCredentials"]()
+			return { ...storage, manager }
+		}
+
+		it("uses them without a refresh request", async () => {
+			const { manager, values } = await loadExpired()
+			values.set(key, credentials("other", Date.now() + 3_600_000))
+			const fetchSpy = vi.spyOn(globalThis, "fetch")
+
+			expect(await manager.getAccessToken()).toBe("other")
+			expect(fetchSpy).not.toHaveBeenCalled()
+		})
+
+		it("keeps them when the refresh token of this window is rejected", async () => {
+			const { manager, values } = await loadExpired()
+			const other = credentials("other", Date.now() + 3_600_000)
+			vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () => {
+				values.set(key, other)
+				return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })
+			})
+
+			expect(await manager.getAccessToken()).toBe("other")
+			expect(values.get(key)).toBe(other)
+		})
+
+		it("does not store new credentials after a sign-out in another window", async () => {
+			const { manager, values } = await loadExpired()
+			values.delete(key)
+			const fetchSpy = vi.spyOn(globalThis, "fetch")
+
+			expect(await manager.getAccessToken()).toBeNull()
+			expect(fetchSpy).not.toHaveBeenCalled()
+			expect(values.has(key)).toBe(false)
+		})
+	})
+
 	it("handles refresh errors that preserve state", async () => {
 		const { context, values } = createContext()
 		values.set(

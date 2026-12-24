@@ -15,6 +15,7 @@
  */
 
 import readline from "readline"
+import { StringDecoder } from "string_decoder"
 
 import { toDisplayText } from "@/lib/utils/display-text.js"
 
@@ -201,6 +202,7 @@ export class PromptManager {
 			const cleanup = () => {
 				clearTimeout(timeout)
 				this.stdin.removeListener("data", onData)
+				this.stdin.removeListener("end", onEnd)
 
 				if (this.stdin.isTTY && wasRaw !== undefined) {
 					this.stdin.setRawMode(wasRaw)
@@ -211,10 +213,32 @@ export class PromptManager {
 				this.afterPrompt()
 			}
 
-			// Handle incoming data
+			// Pasted and piped input arrives as one chunk that holds many characters.
+			const decoder = new StringDecoder("utf8")
 			const onData = (data: Buffer) => {
-				const char = data.toString()
+				const characters = Array.from(decoder.write(data))
+				for (const [index, character] of characters.entries()) {
+					onCharacter(character)
+					if (resolved) {
+						// Keep the text after the answer for the next prompt.
+						const isCrLf = character === "\r" && characters[index + 1] === "\n"
+						const rest = characters.slice(index + (isCrLf ? 2 : 1)).join("")
+						if (rest) this.stdin.unshift(rest)
+						return
+					}
+				}
+			}
 
+			// No more input can arrive, so waiting for Enter would never end.
+			const onEnd = () => {
+				if (resolved) return
+				resolved = true
+				cleanup()
+				this.stdout.write("\n")
+				resolve({ value: inputBuffer || defaultValue, timedOut: false, cancelled: !inputBuffer })
+			}
+
+			const onCharacter = (char: string) => {
 				// Handle Ctrl+C
 				if (char === "\x03") {
 					cleanup()
@@ -256,6 +280,7 @@ export class PromptManager {
 			}
 
 			this.stdin.on("data", onData)
+			this.stdin.on("end", onEnd)
 		})
 	}
 

@@ -104,6 +104,54 @@ describe.each([[RepoPerTaskCheckpointService, "RepoPerTaskCheckpointService"]])(
 			await fs.rm(tmpDir, { recursive: true, force: true })
 		}, 60_000) // 60 second timeout for Windows cleanup
 
+		describe.skipIf(process.platform === "win32")(`${klass.name} with global git hooks`, () => {
+			let home: string
+			let marker: string
+
+			beforeEach(async () => {
+				home = await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-home-"))
+				marker = path.join(home, "hook-ran")
+				const hooks = path.join(home, "hooks")
+				await fs.mkdir(hooks)
+				await fs.writeFile(path.join(hooks, "pre-commit"), `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, {
+					mode: 0o755,
+				})
+				await fs.writeFile(path.join(home, ".gitconfig"), `[core]\n\thooksPath = ${hooks}\n`)
+				vitest.stubEnv("HOME", home)
+				vitest.stubEnv("XDG_CONFIG_HOME", home)
+			})
+
+			afterEach(async () => {
+				vitest.unstubAllEnvs()
+				await fs.rm(home, { recursive: true, force: true })
+			})
+
+			it("saves checkpoints in a new and in an existing shadow repo without hooks", async () => {
+				const options = {
+					taskId: "hooks-task",
+					shadowDir: path.join(home, "shadow"),
+					workspaceDir: service.workspaceDir,
+					log: () => {},
+				}
+				const created = await klass.create(options)
+				await created.initShadowGit()
+				await fs.writeFile(testFile, "First")
+				expect((await created.saveCheckpoint("First"))?.commit).toBeTruthy()
+
+				// Shadow repos from earlier versions do not have the setting.
+				await fs.rm(path.join(created.checkpointsDir, ".git", "no-hooks"), { recursive: true })
+				const config = path.join(created.checkpointsDir, ".git", "config")
+				await fs.writeFile(config, (await fs.readFile(config, "utf8")).replace(/^\s*hooksPath.*$/m, ""))
+
+				const reopened = await klass.create(options)
+				await reopened.initShadowGit()
+				await fs.writeFile(testFile, "Second")
+				expect((await reopened.saveCheckpoint("Second"))?.commit).toBeTruthy()
+
+				expect(await fileExistsAtPath(marker)).toBe(false)
+			})
+		})
+
 		describe(`${klass.name}#getDiff`, () => {
 			it("returns the correct diff between commits", async () => {
 				await fs.writeFile(testFile, "Ahoy, world!")

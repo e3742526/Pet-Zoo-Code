@@ -1,6 +1,7 @@
 import type { NativeAgentAuth, NativeAgentQuestion, NativeAgentRow, NativeEngineId } from "@roo-code/types"
 
 import type { CommandObservation } from "../commandObservation"
+import { redactSecrets } from "../../utils/redactSecrets"
 
 export type AgentRoute = {
 	engine: NativeEngineId
@@ -47,4 +48,15 @@ export type NativeRuntime = {
 /** Whether a runtime with this identity can resume a session saved under the `saved` runtime version. */
 export function canResume(saved: string, identity: RuntimeIdentity): boolean {
 	return saved === identity.version || (identity.compatibleVersions?.includes(saved) ?? false)
+}
+
+const MAX_APPROVAL_TEXT = 32_000
+
+/** The text of an approval prompt. It always tells the user when a part of the operation is not visible. */
+export function approvalText(detail: string): string {
+	const hidden = detail.length - MAX_APPROVAL_TEXT
+	const shown = redactSecrets(detail.slice(0, MAX_APPROVAL_TEXT))
+	return hidden > 0
+		? `[This prompt does not show the last ${hidden} characters. Deny it if you must read all of it.]\n${shown}`
+		: shown
 }

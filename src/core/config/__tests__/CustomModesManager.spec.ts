@@ -76,7 +76,7 @@ describe("CustomModesManager", () => {
 				return yaml.stringify({ customModes: [] })
 			}
 
-			throw new Error("File not found")
+			throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 		})
 
 		manager = new CustomModesManager(mockContext, mockOnUpdate)
@@ -99,7 +99,7 @@ describe("CustomModesManager", () => {
 				if (path === mockRoomodes) {
 					return yaml.stringify({ customModes: roomodesModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			const modes = await manager.getCustomModes()
@@ -125,7 +125,7 @@ describe("CustomModesManager", () => {
 				if (path === mockRoomodes) {
 					return yaml.stringify({ customModes: roomodesModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			const modes = await manager.getCustomModes()
@@ -150,7 +150,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: settingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			const modes = await manager.getCustomModes()
@@ -169,7 +169,7 @@ describe("CustomModesManager", () => {
 				if (path === mockRoomodes) {
 					return "invalid yaml content"
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			const modes = await manager.getCustomModes()
@@ -186,7 +186,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: settingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			// Mock fileExistsAtPath to only return true for settings path
@@ -208,7 +208,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: settingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			// Second call should use cached result
@@ -228,7 +228,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: settingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.writeFile as Mock).mockResolvedValue(undefined)
 
@@ -253,7 +253,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: updatedSettingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			// Update the mode
@@ -274,7 +274,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: settingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.writeFile as Mock).mockResolvedValue(undefined)
 
@@ -292,7 +292,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			// Reset mocks again
@@ -310,7 +310,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: settingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fileExistsAtPath as Mock).mockImplementation(async (path: string) => {
 				return path === mockSettingsPath
@@ -338,7 +338,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: updatedSettingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			// Simulate a file change by updating a mode
@@ -356,7 +356,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: updatedSettingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			// Next call should read from file again (cache was invalidated by the update)
@@ -371,7 +371,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: settingsModes })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fileExistsAtPath as Mock).mockImplementation(async (path: string) => {
 				return path === mockSettingsPath
@@ -397,7 +397,7 @@ describe("CustomModesManager", () => {
 					if (path === mockSettingsPath) {
 						return yaml.stringify({ customModes: settingsModes })
 					}
-					throw new Error("File not found")
+					throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 				})
 
 				// Second call within TTL should use cache
@@ -418,7 +418,7 @@ describe("CustomModesManager", () => {
 					if (path === mockSettingsPath) {
 						return yaml.stringify({ customModes: settingsModes })
 					}
-					throw new Error("File not found")
+					throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 				})
 
 				// Call after TTL should read from file again
@@ -465,7 +465,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify(settingsContent)
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string, _encoding?: string) => {
 				if (path === mockSettingsPath) {
@@ -530,11 +530,11 @@ describe("CustomModesManager", () => {
 				}
 				if (path === mockRoomodes) {
 					if (!roomodesContent) {
-						throw new Error("File not found")
+						throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 					}
 					return yaml.stringify(roomodesContent)
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 				if (path === mockRoomodes) {
@@ -590,7 +590,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify(settingsContent)
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string, _encoding?: string) => {
 				if (path === mockSettingsPath) {
@@ -652,7 +652,9 @@ describe("CustomModesManager", () => {
 
 			await manager.getCustomModesFilePath()
 
-			expect(fs.writeFile).toHaveBeenCalledWith(settingsPath, expect.stringMatching(/^customModes: \[\]/))
+			expect(fs.writeFile).toHaveBeenCalledWith(settingsPath, expect.stringMatching(/^customModes: \[\]/), {
+				flag: "wx",
+			})
 		})
 
 		it("watches file for changes", async () => {
@@ -724,7 +726,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify(settingsContent)
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string, encoding?: string) => {
 				if (path === mockSettingsPath && encoding === "utf-8") {
@@ -741,7 +743,7 @@ describe("CustomModesManager", () => {
 				return Promise.resolve()
 			})
 
-			await manager.deleteCustomMode("mode-to-delete")
+			await expect(manager.deleteCustomMode("mode-to-delete")).resolves.toBe(true)
 
 			// Verify mode was removed from settings file
 			expect(settingsContent.customModes).toHaveLength(0)
@@ -758,39 +760,62 @@ describe("CustomModesManager", () => {
 			;(vscode.window.showErrorMessage as Mock) = mockShowError
 			;(fs.writeFile as Mock).mockRejectedValue(new Error("Write error"))
 
-			await manager.deleteCustomMode("non-existent-mode")
+			await expect(manager.deleteCustomMode("non-existent-mode")).resolves.toBe(false)
 
 			expect(mockShowError).toHaveBeenCalledWith("customModes.errors.deleteFailed")
 		})
 	})
 
 	describe("updateModesInFile", () => {
-		it("handles corrupted YAML content gracefully", async () => {
-			const corruptedYaml = "customModes: [invalid yaml content"
-			;(fs.readFile as Mock).mockResolvedValue(corruptedYaml)
+		const newMode: ModeConfig = {
+			slug: "test-mode",
+			name: "Test Mode",
+			roleDefinition: "Test Role",
+			groups: ["read"],
+			source: "global",
+		}
 
-			const newMode: ModeConfig = {
-				slug: "test-mode",
-				name: "Test Mode",
-				roleDefinition: "Test Role",
-				groups: ["read"],
-				source: "global",
-			}
+		it.each([
+			["has a syntax error", async () => "customModes: [invalid yaml content"],
+			[
+				"is not readable",
+				async () => {
+					throw Object.assign(new Error("Permission denied"), { code: "EACCES" })
+				},
+			],
+		])("does not replace a modes file that %s", async (_name, readFile) => {
+			;(fs.readFile as Mock).mockImplementation(readFile)
+
+			await expect(manager.updateCustomMode("test-mode", newMode)).rejects.toThrow()
+
+			expect(fs.writeFile).not.toHaveBeenCalled()
+		})
+
+		it("adds a mode to an empty modes file", async () => {
+			;(fs.readFile as Mock).mockResolvedValue("")
 
 			await manager.updateCustomMode("test-mode", newMode)
 
-			// Verify that a valid YAML structure was written
-			const writeCall = (fs.writeFile as Mock).mock.calls[0]
-			const writtenContent = yaml.parse(writeCall[1])
-			expect(writtenContent).toEqual({
-				customModes: [
-					expect.objectContaining({
-						slug: "test-mode",
-						name: "Test Mode",
-						roleDefinition: "Test Role",
-					}),
-				],
+			expect(yaml.parse((fs.writeFile as Mock).mock.calls[0][1])).toEqual({
+				customModes: [expect.objectContaining({ slug: "test-mode", name: "Test Mode" })],
 			})
+		})
+
+		it("gives each queued write its own result", async () => {
+			;(fs.writeFile as Mock).mockRejectedValueOnce(new Error("disk full"))
+
+			const [first, second] = await Promise.allSettled([
+				manager.updateCustomMode("test-mode", newMode),
+				manager.updateCustomMode("second-mode", { ...newMode, slug: "second-mode" }),
+			])
+
+			expect(first).toMatchObject({ status: "rejected", reason: { message: "disk full" } })
+			expect(second.status).toBe("fulfilled")
+			expect(fs.writeFile).toHaveBeenLastCalledWith(
+				mockSettingsPath,
+				expect.stringContaining("second-mode"),
+				"utf-8",
+			)
 		})
 
 		describe("importModeWithRules", () => {
@@ -851,7 +876,7 @@ describe("CustomModesManager", () => {
 					if (path === mockRoomodes && roomodesContent) {
 						return yaml.stringify(roomodesContent)
 					}
-					throw new Error("File not found")
+					throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 				})
 				;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 					if (path === mockRoomodes) {
@@ -901,7 +926,7 @@ describe("CustomModesManager", () => {
 					if (path === mockRoomodes && roomodesContent) {
 						return yaml.stringify(roomodesContent)
 					}
-					throw new Error("File not found")
+					throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 				})
 				;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 					if (path === mockRoomodes) {
@@ -972,7 +997,7 @@ describe("CustomModesManager", () => {
 					if (path === mockRoomodes && roomodesContent) {
 						return yaml.stringify(roomodesContent)
 					}
-					throw new Error("File not found")
+					throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 				})
 				;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 					if (path === mockRoomodes) {
@@ -1013,9 +1038,9 @@ describe("CustomModesManager", () => {
 						return yaml.stringify({ customModes: [] })
 					}
 					if (path === mockRoomodes) {
-						throw new Error("File not found")
+						throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 					}
-					throw new Error("File not found")
+					throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 				})
 
 				// Mock fs.mkdir to fail when creating rules directory
@@ -1061,7 +1086,7 @@ describe("CustomModesManager", () => {
 					if (path === mockSettingsPath) {
 						return yaml.stringify({ customModes: [] })
 					}
-					throw new Error("File not found")
+					throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 				})
 				;(fs.writeFile as Mock).mockImplementation(async (path: string) => {
 					writtenFiles.push(path)
@@ -1143,7 +1168,7 @@ describe("CustomModesManager", () => {
 					if (path === mockRoomodes && roomodesContent) {
 						return yaml.stringify(roomodesContent)
 					}
-					throw new Error("File not found")
+					throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 				})
 				;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 					if (path === mockRoomodes) {
@@ -1198,7 +1223,7 @@ describe("CustomModesManager", () => {
 					if (path === mockRoomodes && roomodesContent) {
 						return yaml.stringify(roomodesContent)
 					}
-					throw new Error("File not found")
+					throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 				})
 				;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 					if (path === mockRoomodes) {
@@ -1249,7 +1274,7 @@ describe("CustomModesManager", () => {
 				if (path === mockRoomodes) {
 					return yaml.stringify(roomodesContent)
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			const result = await manager.checkRulesDirectoryHasContent("test-mode")
@@ -1265,7 +1290,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			const result = await manager.checkRulesDirectoryHasContent("test-mode")
@@ -1282,7 +1307,7 @@ describe("CustomModesManager", () => {
 				if (path === mockRoomodes) {
 					return yaml.stringify(roomodesContent)
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockRejectedValue(new Error("Directory not found"))
 
@@ -1300,7 +1325,7 @@ describe("CustomModesManager", () => {
 				if (path === mockRoomodes) {
 					return yaml.stringify(roomodesContent)
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([])
@@ -1322,7 +1347,7 @@ describe("CustomModesManager", () => {
 				if (path.includes("rules-test-mode")) {
 					return "Some rule content"
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([
@@ -1352,7 +1377,7 @@ describe("CustomModesManager", () => {
 				if (path.includes("rules-test-mode")) {
 					return "Some rule content"
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([
@@ -1378,7 +1403,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 
 			const result = await freshManager.exportModeWithRules("test-mode")
@@ -1392,7 +1417,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fileExistsAtPath as Mock).mockImplementation(async (path: string) => {
 				return path === mockSettingsPath
@@ -1415,7 +1440,7 @@ describe("CustomModesManager", () => {
 				if (path === mockRoomodes) {
 					return yaml.stringify(roomodesContent)
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockRejectedValue(new Error("Directory not found"))
 
@@ -1437,7 +1462,7 @@ describe("CustomModesManager", () => {
 				if (path === mockRoomodes) {
 					return yaml.stringify(roomodesContent)
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([])
@@ -1471,7 +1496,7 @@ describe("CustomModesManager", () => {
 				if (path.includes("rules-test-mode")) {
 					return "New rule content from files"
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([
@@ -1513,7 +1538,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([
@@ -1551,7 +1576,7 @@ describe("CustomModesManager", () => {
 				if (path.includes("rules-test-mode")) {
 					throw new Error("Permission denied")
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([
@@ -1585,7 +1610,7 @@ describe("CustomModesManager", () => {
 				if (path.includes("rules-global-test-mode") && path.includes("rule1.md")) {
 					return "Global rule content"
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fileExistsAtPath as Mock).mockImplementation(async (path: string) => {
 				return path === mockSettingsPath
@@ -1628,7 +1653,7 @@ describe("CustomModesManager", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [globalMode] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fileExistsAtPath as Mock).mockImplementation(async (path: string) => {
 				return path === mockSettingsPath
@@ -1667,7 +1692,7 @@ describe("CustomModesManager", () => {
 				if (path.includes("rules-global-test-mode") && path.includes("rule1.md")) {
 					return "Global rule content"
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fileExistsAtPath as Mock).mockImplementation(async (path: string) => {
 				return path === mockSettingsPath
@@ -1715,7 +1740,7 @@ describe("CustomModesManager", () => {
 				if (path.includes("rules-test-mode")) {
 					return "Rule content"
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 

@@ -38,6 +38,9 @@ export class DiffViewProvider {
 	// Closing the tab to open the diff drops VS Code's pin state, so we restore
 	// it when re-showing the edited file afterward.
 	private documentWasPinned = false
+	/** True from the start of saveChanges() until reset(). The user approved the edit. */
+	saveStarted = false
+	private revertPromise?: Promise<void>
 	private relPath?: string
 	private newContent?: string
 	private activeDiffEditor?: vscode.TextEditor
@@ -92,6 +95,7 @@ export class DiffViewProvider {
 
 	async open(relPath: string): Promise<void> {
 		this.relPath = relPath
+		this.saveStarted = false
 		const fileExists = this.editType === "modify"
 		const absolutePath = path.resolve(this.cwd, relPath)
 		this.isEditing = true
@@ -331,7 +335,8 @@ export class DiffViewProvider {
 		userEdits: string | undefined
 		finalContent: string | undefined
 	}> {
-		if (!this.relPath || !this.newContent || !this.activeDiffEditor) {
+		// Empty content is a valid result: the edit can remove all the text.
+		if (!this.relPath || this.newContent === undefined || !this.activeDiffEditor) {
 			return { newProblemsMessage: undefined, userEdits: undefined, finalContent: undefined }
 		}
 
@@ -339,8 +344,12 @@ export class DiffViewProvider {
 		const updatedDocument = this.activeDiffEditor.document
 		const editedContent = updatedDocument.getText()
 
-		if (updatedDocument.isDirty) {
-			await updatedDocument.save()
+		this.saveStarted = true
+
+		// VS Code reports a failed save with false, for example for a read-only file.
+		if (updatedDocument.isDirty && (await updatedDocument.save()) === false && updatedDocument.isDirty) {
+			this.saveStarted = false
+			throw new Error(`VS Code could not save ${this.relPath}. The changes are not on disk.`)
 		}
 
 		// Stop tracking touches and cancel any pending scroll-to-diff before any
@@ -513,12 +522,22 @@ export class DiffViewProvider {
 		return JSON.stringify(result)
 	}
 
-	async revertChanges(): Promise<void> {
+	/** Discard the edit. Calls that overlap share one operation: a second one would delete a new file twice. */
+	revertChanges(): Promise<void> {
+		this.revertPromise ??= this.revertChangesOnce().finally(() => {
+			this.revertPromise = undefined
+		})
+		return this.revertPromise
+	}
+
+	private async revertChangesOnce(): Promise<void> {
 		if (!this.relPath || !this.activeDiffEditor) {
 			return
 		}
 
 		const fileExists = this.editType === "modify"
+		// A concurrent reset() clears this list.
+		const createdDirs = this.createdDirs
 		const updatedDocument = this.activeDiffEditor.document
 		const absolutePath = path.resolve(this.cwd, this.relPath)
 
@@ -539,8 +558,13 @@ export class DiffViewProvider {
 			await fs.unlink(absolutePath)
 
 			// Remove only the directories we created, in reverse order.
-			for (let i = this.createdDirs.length - 1; i >= 0; i--) {
-				await fs.rmdir(this.createdDirs[i])
+			try {
+				for (let i = createdDirs.length - 1; i >= 0; i--) {
+					await fs.rmdir(createdDirs[i])
+				}
+			} catch (error) {
+				// Something else now uses the folder. Keep it, and finish the cleanup below.
+				console.warn(`Kept a folder that is in use after the edit was denied: ${error}`)
 			}
 		} else {
 			// Revert document.
@@ -1112,6 +1136,7 @@ export class DiffViewProvider {
 		await this.closeAllDiffViews()
 		this.editType = undefined
 		this.isEditing = false
+		this.saveStarted = false
 		this.originalContent = undefined
 		this.createdDirs = []
 		this.documentWasOpen = false

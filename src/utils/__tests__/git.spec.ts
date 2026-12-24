@@ -217,6 +217,13 @@ describe("Git commands", () => {
 		])
 	})
 
+	it("keeps every line of a commit description", async () => {
+		const description = "First line.\n\nSecond paragraph.\nCo-Authored-By: A <a@example.com>"
+		returnGitOutput("git version 2.39.2", ".git", [...Object.values(commit), description].join("\n"), "", "")
+
+		await expect(getCommitInfo("abc123", cwd)).resolves.toContain(`Description:\n${description}\n`)
+	})
+
 	it("returns early when the working tree is clean", async () => {
 		returnGitOutput("git version 2.39.2", ".git", "")
 

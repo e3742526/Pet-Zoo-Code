@@ -10,6 +10,22 @@ import { truncateOutput } from "../integrations/misc/extract-text"
 
 const execFileAsync = promisify(execFile)
 
+/**
+ * Runs git for output that is shortened later. Output above the buffer limit is cut instead of
+ * lost: a large diff still shows its first part.
+ */
+async function readLargeGitOutput(executable: string, args: string[], cwd: string): Promise<string> {
+	try {
+		return (await execFileAsync(executable, args, { cwd })).stdout
+	} catch (error) {
+		const failure = error as { code?: unknown; stdout?: unknown }
+		if (failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && typeof failure.stdout === "string") {
+			return `${failure.stdout}\n[The git output was too large. The remaining part is not shown.]`
+		}
+		throw error
+	}
+}
+
 const GIT_OUTPUT_LINE_LIMIT = 500
 const GIT_LOG_FORMAT = "--format=%H%n%h%n%s%n%an%n%ad"
 
@@ -310,11 +326,12 @@ export async function getCommitInfo(hash: string, cwd: string): Promise<string> 
 			["show", `${GIT_LOG_FORMAT}%n%b`, "--no-patch", hash],
 			{ cwd },
 		)
-		const [fullHash, shortHash, subject, author, date, body] = info.trim().split("\n")
+		const [fullHash, shortHash, subject, author, date, ...bodyLines] = info.trim().split("\n")
+		const body = bodyLines.join("\n").trim()
 
-		const { stdout: stats } = await execFileAsync(executable, ["show", "--stat", "--format=", hash], { cwd })
+		const stats = await readLargeGitOutput(executable, ["show", "--stat", "--format=", hash], cwd)
 
-		const { stdout: diff } = await execFileAsync(executable, ["show", "--format=", hash], { cwd })
+		const diff = await readLargeGitOutput(executable, ["show", "--format=", hash], cwd)
 
 		const summary = [
 			`Commit: ${shortHash} (${fullHash})`,
@@ -348,13 +365,13 @@ export async function getWorkingState(cwd: string): Promise<string> {
 		}
 
 		// Get status of working directory
-		const { stdout: status } = await execFileAsync(executable, ["status", "--short"], { cwd })
+		const status = await readLargeGitOutput(executable, ["status", "--short"], cwd)
 		if (!status.trim()) {
 			return "No changes in working directory"
 		}
 
 		// Get all changes (both staged and unstaged) compared to HEAD
-		const { stdout: diff } = await execFileAsync(executable, ["diff", "HEAD"], { cwd })
+		const diff = await readLargeGitOutput(executable, ["diff", "HEAD"], cwd)
 		const lineLimit = GIT_OUTPUT_LINE_LIMIT
 		const output = `Working directory changes:\n\n${status}\n\n${diff}`.trim()
 		return truncateOutput(output, lineLimit)

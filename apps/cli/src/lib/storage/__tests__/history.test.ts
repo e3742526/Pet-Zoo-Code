@@ -97,7 +97,10 @@ describe("historyStorage", () => {
 			await saveHistory(["command1", "command2"])
 
 			expect(fs.mkdir).toHaveBeenCalledWith(path.join("/home/testuser", ".roo"), { recursive: true })
-			expect(fs.writeFile).toHaveBeenCalled()
+			expect(fs.writeFile).toHaveBeenCalledWith(getHistoryFilePath(), expect.any(String), {
+				encoding: "utf-8",
+				mode: 0o600,
+			})
 
 			// Verify the content written
 			const writeCall = vi.mocked(fs.writeFile).mock.calls[0]

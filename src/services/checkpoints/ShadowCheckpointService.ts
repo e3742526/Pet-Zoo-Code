@@ -98,7 +98,8 @@ function createSanitizedGit(baseDir: string): SimpleGit {
 		// GIT_TEMPLATE_DIR is stripped from the env above to block the env-var path (axis 2).
 		// allowUnsafeTemplateDir opts out of simple-git ≥3.36's blockUnsafeOperationsPlugin
 		// so the --template arg is not rejected before reaching git.
-		unsafe: { allowUnsafeTemplateDir: true },
+		// allowUnsafeHooksPath permits only our own core.hooksPath, which turns hooks off.
+		unsafe: { allowUnsafeTemplateDir: true, allowUnsafeHooksPath: true },
 	}
 
 	// Create git instance and set the sanitized environment
@@ -206,6 +207,7 @@ export abstract class ShadowCheckpointService extends EventEmitter {
 				)
 			}
 
+			await this.disableHooks(git)
 			await this.writeExcludeFile()
 			this.baseHash = await git.revparse(["HEAD"])
 		} else {
@@ -215,6 +217,7 @@ export abstract class ShadowCheckpointService extends EventEmitter {
 			await git.addConfig("commit.gpgSign", "false") // Disable commit signing for shadow repo.
 			await git.addConfig("user.name", "Roo Code")
 			await git.addConfig("user.email", "noreply@example.com")
+			await this.disableHooks(git)
 			await this.writeExcludeFile()
 			await this.stageAll(git)
 			const message = await withCheckpointIgnoreSnapshot(git, this.dotGitDir, "initial commit")
@@ -242,6 +245,16 @@ export abstract class ShadowCheckpointService extends EventEmitter {
 		})
 
 		return { created, duration }
+	}
+
+	/**
+	 * Point the shadow repo at an empty hooks directory. A global core.hooksPath applies to every
+	 * repository of the user, so its hooks would run for each checkpoint and could reject it.
+	 */
+	private async disableHooks(git: SimpleGit) {
+		const hooksDir = path.join(this.dotGitDir, "no-hooks")
+		await fs.mkdir(hooksDir, { recursive: true })
+		await git.addConfig("core.hooksPath", hooksDir)
 	}
 
 	// Add basic excludes directly in git config, while respecting any

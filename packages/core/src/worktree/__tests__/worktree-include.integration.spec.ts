@@ -68,6 +68,17 @@ describe.sequential("WorktreeIncludeService integration", () => {
 			await fs.mkdir(targetDir, { recursive: true })
 		})
 
+		it("should apply a pattern with a trailing slash to a directory only", async () => {
+			await fs.writeFile(path.join(sourceDir, ".worktreeinclude"), "node_modules/\nlogs/")
+			await fs.writeFile(path.join(sourceDir, ".gitignore"), "node_modules/\nlogs/")
+			await fs.mkdir(path.join(sourceDir, "node_modules"))
+			await fs.writeFile(path.join(sourceDir, "node_modules", "a.txt"), "a")
+			await fs.writeFile(path.join(sourceDir, "logs"), "a file")
+
+			expect(await service.copyWorktreeIncludeFiles(sourceDir, targetDir)).toEqual(["node_modules"])
+			expect(await fs.readFile(path.join(targetDir, "node_modules", "a.txt"), "utf-8")).toBe("a")
+		})
+
 		it("should copy files that match both patterns", async () => {
 			await fs.writeFile(path.join(sourceDir, ".worktreeinclude"), "node_modules")
 			await fs.writeFile(path.join(sourceDir, ".gitignore"), "node_modules")

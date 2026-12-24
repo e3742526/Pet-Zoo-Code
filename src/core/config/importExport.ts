@@ -346,10 +346,12 @@ export const exportSettings = async ({ providerSettingsManager, contextProxy }: 
 
 		const dirname = path.dirname(uri.fsPath)
 		await fs.mkdir(dirname, { recursive: true })
-		await safeWriteJson(uri.fsPath, { providerProfiles, globalSettings })
+		// The profiles contain API keys, so other users of the computer must not read the file.
+		await safeWriteJson(uri.fsPath, { providerProfiles, globalSettings }, { newFileMode: 0o600 })
 	} catch (e) {
 		console.error("Failed to export settings:", e)
-		// Don't re-throw - the UI will handle showing error messages
+		const reason = e instanceof Error ? e.message : String(e)
+		void vscode.window.showErrorMessage(`Failed to export settings: ${reason}`)
 	}
 }
 

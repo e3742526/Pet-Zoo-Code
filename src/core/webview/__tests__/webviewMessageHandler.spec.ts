@@ -1808,7 +1808,7 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 			} as ModeConfig,
 		])
 		vi.mocked(fsUtils.fileExistsAtPath).mockResolvedValue(true)
-		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(undefined)
+		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(true)
 
 		await webviewMessageHandler(mockClineProvider, { type: "deleteCustomMode", slug })
 
@@ -1833,7 +1833,7 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 			} as ModeConfig,
 		])
 		vi.mocked(fsUtils.fileExistsAtPath).mockResolvedValue(true)
-		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(undefined)
+		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(true)
 
 		await webviewMessageHandler(mockClineProvider, { type: "deleteCustomMode", slug })
 
@@ -1855,7 +1855,7 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 			} as ModeConfig,
 		])
 		vi.mocked(fsUtils.fileExistsAtPath).mockResolvedValue(false)
-		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(undefined)
+		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(true)
 
 		await webviewMessageHandler(mockClineProvider, { type: "deleteCustomMode", slug })
 
@@ -1863,6 +1863,25 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 		expect(vscode.window.showInformationMessage).not.toHaveBeenCalled()
 		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug)
 		expect(fs.rm).not.toHaveBeenCalled()
+	})
+
+	it("should keep the rules folder when the mode deletion fails", async () => {
+		const slug = "test-mode-kept"
+		const mode: ModeConfig = {
+			name: "Test Mode Kept",
+			slug,
+			roleDefinition: "Test Role",
+			groups: [],
+			source: "project",
+		}
+		vi.mocked(mockClineProvider.customModesManager.getCustomModes).mockResolvedValue([mode])
+		vi.mocked(fsUtils.fileExistsAtPath).mockResolvedValue(true)
+		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(false)
+
+		await webviewMessageHandler(mockClineProvider, { type: "deleteCustomMode", slug })
+
+		expect(fs.rm).not.toHaveBeenCalled()
+		expect(mockClineProvider.contextProxy.setValue).not.toHaveBeenCalledWith("mode", expect.anything())
 	})
 
 	it("should handle errors when deleting rules folder", async () => {
@@ -1880,7 +1899,7 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 			} as ModeConfig,
 		])
 		vi.mocked(fsUtils.fileExistsAtPath).mockResolvedValue(true)
-		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(undefined)
+		vi.mocked(mockClineProvider.customModesManager.deleteCustomMode).mockResolvedValue(true)
 		vi.mocked(fs.rm).mockRejectedValue(error)
 
 		await webviewMessageHandler(mockClineProvider, { type: "deleteCustomMode", slug })

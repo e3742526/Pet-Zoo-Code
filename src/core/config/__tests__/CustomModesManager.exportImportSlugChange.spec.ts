@@ -74,7 +74,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				return yaml.stringify({ customModes: [] })
 			}
 
-			throw new Error("File not found")
+			throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 		})
 
 		manager = new CustomModesManager(mockContext, mockOnUpdate)
@@ -110,7 +110,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				if (path.includes("rules-test-mode") && path.includes("subfolder") && path.includes("rule2.md")) {
 					return "Rule 2 content"
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([
@@ -163,7 +163,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				if (path.includes("rules-root-mode") && path.includes("file2.md")) {
 					return "File 2 content"
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([
@@ -224,7 +224,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 				writtenFiles[path] = content
@@ -283,7 +283,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 				writtenFiles[path] = content
@@ -343,7 +343,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.writeFile as Mock).mockImplementation(async (path: string, content: string) => {
 				writtenFiles[path] = content
@@ -388,7 +388,7 @@ describe("CustomModesManager - Export/Import with Slug Changes", () => {
 				if (path === mockSettingsPath) {
 					return yaml.stringify({ customModes: [] })
 				}
-				throw new Error("File not found")
+				throw Object.assign(new Error("File not found"), { code: "ENOENT" })
 			})
 			;(fs.stat as Mock).mockResolvedValue({ isDirectory: () => true })
 			;(fs.readdir as Mock).mockResolvedValue([{ name: "rule.md", isFile: () => true }])

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import { Anthropic } from "@anthropic-ai/sdk"
 import { AssistantMessage } from "@mistralai/mistralai/models/components/assistantmessage"
 import { SystemMessage } from "@mistralai/mistralai/models/components/systemmessage"
@@ -5,28 +7,17 @@ import { ToolMessage } from "@mistralai/mistralai/models/components/toolmessage"
 import { UserMessage } from "@mistralai/mistralai/models/components/usermessage"
 
 /**
- * Normalizes a tool call ID to be compatible with Mistral's strict ID requirements.
- * Mistral requires tool call IDs to be:
- * - Only alphanumeric characters (a-z, A-Z, 0-9)
- * - Exactly 9 characters in length
+ * Converts a tool call ID to the format that Mistral requires: exactly 9 characters from a-z, A-Z, 0-9.
  *
- * This function extracts alphanumeric characters from the original ID and
- * pads/truncates to exactly 9 characters, ensuring deterministic output.
+ * An ID that already has this format is kept. All other IDs are hashed. The start of an ID is not
+ * sufficient, because IDs from other providers share a prefix (`toolu_vrtx_01...`), and Mistral
+ * rejects a request with duplicate IDs.
  *
  * @param id - The original tool call ID (e.g., "call_5019f900a247472bacde0b82" or "toolu_123")
- * @returns A normalized 9-character alphanumeric ID compatible with Mistral
+ * @returns A 9-character alphanumeric ID. The same input always gives the same result.
  */
 export function normalizeMistralToolCallId(id: string): string {
-	// Extract only alphanumeric characters
-	const alphanumeric = id.replace(/[^a-zA-Z0-9]/g, "")
-
-	// Take first 9 characters, or pad with zeros if shorter
-	if (alphanumeric.length >= 9) {
-		return alphanumeric.slice(0, 9)
-	}
-
-	// Pad with zeros to reach 9 characters
-	return alphanumeric.padEnd(9, "0")
+	return /^[a-zA-Z0-9]{9}$/.test(id) ? id : createHash("sha256").update(id).digest("hex").slice(0, 9)
 }
 
 export type MistralMessage =
@@ -71,12 +62,16 @@ export function convertToMistralMessages(anthropicMessages: Anthropic.Messages.M
 					{ nonToolMessages: [], toolMessages: [] },
 				)
 
-				// If there are tool results, handle them
-				// Mistral's message order is strict: user → assistant → tool → assistant
-				// We CANNOT put user messages after tool messages
+				// Mistral's message order is strict: user → assistant → tool → assistant.
+				// A user message cannot follow a tool message, so the last tool message also carries
+				// the other user content, such as a new message from the user or the environment details.
 				if (toolMessages.length > 0) {
+					const userText = nonToolMessages
+						.map((part) => (part.type === "text" ? part.text : "[Image not included]"))
+						.join("\n")
+
 					// Convert tool_result blocks to Mistral tool messages
-					for (const toolResult of toolMessages) {
+					for (const [index, toolResult] of toolMessages.entries()) {
 						let resultContent: string
 						if (typeof toolResult.content === "string") {
 							resultContent = toolResult.content
@@ -90,16 +85,17 @@ export function convertToMistralMessages(anthropicMessages: Anthropic.Messages.M
 							resultContent = ""
 						}
 
+						if (userText && index === toolMessages.length - 1) {
+							resultContent = resultContent ? `${resultContent}\n\n${userText}` : userText
+						}
+
 						mistralMessages.push({
 							role: "tool",
 							toolCallId: normalizeMistralToolCallId(toolResult.tool_use_id),
 							content: resultContent,
 						} as ToolMessage & { role: "tool" })
 					}
-					// Note: We intentionally skip any non-tool user content when there are tool results
-					// because Mistral doesn't allow user messages after tool messages
 				} else if (nonToolMessages.length > 0) {
-					// Only add user content if there are NO tool results
 					mistralMessages.push({
 						role: "user",
 						content: nonToolMessages.map((part) => {

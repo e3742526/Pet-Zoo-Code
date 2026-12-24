@@ -259,27 +259,59 @@ export class KimiCodeOAuthManager {
 			return credentials.accessToken
 		}
 		if (!this.refreshPromise) {
-			const generation = this.credentialsGeneration
-			this.refreshPromise = refreshKimiCodeAccessToken(credentials)
-				.then(async (next) => {
-					if (!(await this.saveCredentials(next, () => generation === this.credentialsGeneration)))
-						return null
-					return next
-				})
-				.catch(async (error) => {
-					if (error instanceof KimiCodeOAuthError && error.code === "invalid_grant") {
-						this.credentialsGeneration++
-						await this.context?.secrets.delete(KIMI_CODE_CREDENTIALS_KEY)
-						this.credentials = null
-						this.state = { status: "idle" }
-					}
-					return null
-				})
+			this.refreshPromise = this.refreshAndStore(credentials)
+				.catch(() => null)
 				.finally(() => {
 					this.refreshPromise = null
 				})
 		}
 		return (await this.refreshPromise)?.accessToken ?? null
+	}
+
+	/**
+	 * All VS Code windows share the stored credentials, and the server accepts a rotated refresh
+	 * token only once. Thus the credentials of this window can be out of date, and the stored ones
+	 * have priority.
+	 */
+	private async refreshAndStore(credentials: KimiCodeCredentials): Promise<KimiCodeCredentials | null> {
+		const generation = this.credentialsGeneration
+		const isCurrent = () => generation === this.credentialsGeneration
+		let current = credentials
+		for (;;) {
+			const stored = await this.readStoredCredentials()
+			if (!isCurrent()) return null
+			if (!stored) {
+				this.credentials = null
+				this.state = { status: "idle" }
+				return null
+			}
+			if (stored.accessToken !== current.accessToken) {
+				this.credentials = stored
+				current = stored
+				if (Date.now() < stored.expiresAt - TOKEN_EXPIRY_BUFFER_MS) return stored
+			}
+			try {
+				const next = await refreshKimiCodeAccessToken(current)
+				return (await this.saveCredentials(next, isCurrent)) ? next : null
+			} catch (error) {
+				if (!isCurrent()) return null
+				if (!(error instanceof KimiCodeOAuthError && error.code === "invalid_grant")) throw error
+				const latest = await this.readStoredCredentials()
+				if (!isCurrent()) return null
+				// Another window used this refresh token first.
+				if (latest && latest.accessToken !== current.accessToken) continue
+				this.credentialsGeneration++
+				await this.context?.secrets.delete(KIMI_CODE_CREDENTIALS_KEY)
+				this.credentials = null
+				this.state = { status: "idle" }
+				return null
+			}
+		}
+	}
+
+	private async readStoredCredentials(): Promise<KimiCodeCredentials | null> {
+		const stored = await this.context?.secrets.get(KIMI_CODE_CREDENTIALS_KEY)
+		return stored ? credentialsSchema.parse(JSON.parse(stored)) : null
 	}
 
 	async forceRefreshAccessToken(): Promise<string | null> {
@@ -356,6 +388,9 @@ export class KimiCodeOAuthManager {
 					if (generation !== this.authorizationGeneration || this.pollingController !== controller) {
 						throw new Error("Kimi Code authorization was cancelled")
 					}
+					// A refresh of the previous credentials must not replace this sign-in.
+					this.credentialsGeneration++
+					await this.refreshPromise
 					const saved = await this.saveCredentials(
 						credentials,
 						() => generation === this.authorizationGeneration && this.pollingController === controller,

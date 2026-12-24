@@ -36,6 +36,24 @@ describe("Command loading with frontmatter", () => {
 		vi.clearAllMocks()
 	})
 
+	it.each(["../secret", "../../docs/notes", "nested/command", "..\\secret", "/etc/notes", "a\0b"])(
+		"does not read a file for the name %j",
+		async (name) => {
+			mockFs.stat = vi.fn().mockResolvedValue({ isDirectory: () => true })
+			mockFs.readFile = vi.fn().mockResolvedValue("private text")
+
+			expect(await getCommand("/test/cwd", name)).toBeUndefined()
+			expect(mockFs.readFile).not.toHaveBeenCalled()
+		},
+	)
+
+	it.each(["review", "my.command-2_x", "revisión"])("loads a command with the name %j", async (name) => {
+		mockFs.stat = vi.fn().mockResolvedValue({ isDirectory: () => true })
+		mockFs.readFile = vi.fn().mockResolvedValue("Do the work")
+
+		expect(await getCommand("/test/cwd", name)).toMatchObject({ name, content: "Do the work" })
+	})
+
 	describe.each(["lookup", "discovery"] as const)("%s engine restrictions", (entryPoint) => {
 		async function load(content: string) {
 			mockFs.stat = vi.fn().mockResolvedValue({ isDirectory: () => true })

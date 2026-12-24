@@ -318,9 +318,10 @@ export class ExecuteCommandTool extends BaseTool<"execute_command"> {
 				.get<string[]>("commandTimeoutAllowlist", [])
 
 			// Check if command matches any prefix in the allowlist
-			const isCommandAllowlisted = commandTimeoutAllowlist.some((prefix) =>
-				canonicalCommand.startsWith(prefix.trim()),
-			)
+			// Every command starts with an empty prefix, so a blank entry must not match.
+			const isCommandAllowlisted = commandTimeoutAllowlist
+				.map((prefix) => prefix.trim())
+				.some((prefix) => prefix !== "" && canonicalCommand.startsWith(prefix))
 
 			// Convert seconds to milliseconds for internal use, but skip timeout if command is allowlisted
 			const commandExecutionTimeout = isCommandAllowlisted ? 0 : commandExecutionTimeoutSeconds * 1000

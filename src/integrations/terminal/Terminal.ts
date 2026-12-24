@@ -54,9 +54,8 @@ export class Terminal extends BaseTerminal {
 			this.terminal = vscode.window.createTerminal(options)
 		}
 
-		// Only register ZDOTDIR cleanup when we actually set it (i.e. no profile
-		// override is active — see getEnv() for the same guard).
-		if (Terminal.getTerminalZdotdir() && !Terminal.getTerminalProfile()) {
+		// Only register ZDOTDIR cleanup when getEnv() set it.
+		if (env.ZDOTDIR) {
 			ShellIntegrationManager.terminalTmpDirs.set(id, env.ZDOTDIR)
 		}
 	}
@@ -311,7 +310,8 @@ export class Terminal extends BaseTerminal {
 		// zsh, and the two would fight each other (VS Code's ambient env wins per
 		// issue #96295). Let VS Code handle injection for the selected profile.
 		if (Terminal.getTerminalZdotdir() && !Terminal.getTerminalProfile()) {
-			env.ZDOTDIR = ShellIntegrationManager.zshInitTmpDir(env)
+			const zdotdir = ShellIntegrationManager.zshInitTmpDir(env)
+			if (zdotdir) env.ZDOTDIR = zdotdir
 		}
 
 		return env

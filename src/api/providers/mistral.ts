@@ -16,6 +16,7 @@ import { ApiHandlerOptions } from "../../shared/api"
 import { convertToMistralMessages } from "../transform/mistral-format"
 import { ApiStream } from "../transform/stream"
 import { createAbortError, isRequestAborted, mergeAbortSignalAndTimeout, throwIfAborted } from "./utils/abort-signal"
+import { handleProviderError } from "./utils/error-handler"
 import { createTimeoutError } from "./utils/request-timeout"
 import { RequestConfigBuilder } from "./config-builder/request-config-builder"
 
@@ -33,6 +34,7 @@ type ContentChunkWithThinking = {
 // Type for Mistral tool calls in stream delta
 type MistralToolCall = {
 	id?: string
+	index?: number
 	type?: string
 	function?: {
 		name?: string
@@ -174,6 +176,8 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 				fetchOptions: { signal: requestSignal },
 			})
 
+			const toolCallIndexes = new Map<string, number>()
+
 			for await (const event of response) {
 				// Stop consuming buffered events once the request is aborted (the
 				// SDK iterator may keep delivering buffered content after abort).
@@ -215,13 +219,18 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 				// Mistral SDK provides tool_calls in delta similar to OpenAI format
 				const toolCalls = (delta as { toolCalls?: MistralToolCall[] })?.toolCalls
 				if (toolCalls) {
-					for (let i = 0; i < toolCalls.length; i++) {
-						const toolCall = toolCalls[i]
+					for (const [position, toolCall] of toolCalls.entries()) {
+						// The SDK sets the ID to "null" when the API does not send one.
+						const id = toolCall.id === "null" ? undefined : toolCall.id
+						// Number the calls by ID: parallel calls can arrive in separate events, and then
+						// each one is at position 0.
+						if (id && !toolCallIndexes.has(id)) toolCallIndexes.set(id, toolCallIndexes.size)
+						const index = (id ? toolCallIndexes.get(id) : toolCall.index) ?? position
 						throwIfAborted(requestSignal)
 						yield {
 							type: "tool_call_partial",
-							index: i,
-							id: toolCall.id,
+							index,
+							id,
 							name: toolCall.function?.name,
 							arguments: toolCall.function?.arguments,
 						}
@@ -255,7 +264,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			const apiError = new ApiProviderError(errorMessage, this.providerName, model, "createMessage")
 			TelemetryService.instance.captureException(apiError)
-			throw new Error(`Mistral completion error: ${errorMessage}`, { cause: error })
+			throw handleProviderError(error, "Mistral")
 		}
 	}
 
@@ -345,7 +354,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			const apiError = new ApiProviderError(errorMessage, this.providerName, model, "completePrompt")
 			TelemetryService.instance.captureException(apiError)
-			throw new Error(`Mistral completion error: ${errorMessage}`)
+			throw handleProviderError(error, "Mistral")
 		}
 	}
 }

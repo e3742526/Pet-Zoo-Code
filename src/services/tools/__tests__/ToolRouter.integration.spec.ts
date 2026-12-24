@@ -139,13 +139,20 @@ describe("ToolRouter with McpHub", () => {
 		},
 	)
 
-	it("fires the event before the settings read can fail", async () => {
+	it("fires the event and updates the webview when the settings file is not readable", async () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {})
 		await fs.writeFile(path.join(directory, GlobalFileNames.mcpSettings), "{ not json")
 		const changed = vi.fn()
 		hub.onServerListChanged(changed)
 		addServer()
-		await expect(hub["notifyWebviewOfServerChanges"]()).rejects.toThrow()
+		post.mockClear()
+		await expect(hub["notifyWebviewOfServerChanges"]()).resolves.toBeUndefined()
 		expect(changed).toHaveBeenCalledTimes(1)
+		expect(post).toHaveBeenCalledTimes(1)
+		expect(log).toHaveBeenCalledWith(
+			"[McpHub] Could not read the global MCP server order:",
+			expect.any(SyntaxError),
+		)
 	})
 
 	it("fires the event and keeps going when the webview post rejects", async () => {

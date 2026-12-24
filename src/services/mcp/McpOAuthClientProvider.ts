@@ -17,7 +17,7 @@ import {
 	selectMcpOAuthGrantTypes,
 	type McpOAuthGrantType,
 } from "./oauthMetadata"
-import { SecretStorageService } from "./SecretStorageService"
+import { SecretStorageService, type StoredMcpOAuthData } from "./SecretStorageService"
 import { startCallbackServer, stopCallbackServer } from "./utils/callbackServer"
 import { fetchOAuthAuthServerMetadata } from "./utils/oauth"
 
@@ -33,6 +33,9 @@ export interface McpOAuthClientOptions {
 interface McpOAuthProviderOptions extends Partial<McpOAuthClientOptions> {
 	skipDiscovery?: boolean
 }
+
+/** The authorization server refused the refresh token, so only a new sign-in can help. */
+class RefreshTokenRejectedError extends Error {}
 
 /**
  * Implements the MCP SDK's OAuthClientProvider interface for VS Code.
@@ -385,6 +388,10 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
 
 		// Access token is expired or near expiry. Try to refresh if we have a refresh token.
 		if (data.tokens.refresh_token) {
+			// Discovery failed, for example because the computer is offline. That says nothing
+			// about the stored credentials, so keep them for the next attempt.
+			if (!this._authServerMeta) return this.unexpiredTokens(data)
+
 			// Never send the refresh token to an authorization server other than the one
 			// that issued it. Data without an issuer (saved by older versions) is cleared.
 			if (data.issuer !== this._authServerMeta?.issuer) {
@@ -417,13 +424,27 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
 				return await this._refreshPromise
 			} catch (error) {
 				console.error(`Failed to refresh MCP OAuth token for ${this._serverUrl}:`, error)
-				// Clear stale tokens on refresh failure so we don't keep retrying a dead refresh token
+				// Another window can use a rotating refresh token first and store its successor.
+				const current = await this._secretStorage.getOAuthData(this._serverUrl, this._configuredClientId)
+				if (current && current.tokens.refresh_token !== data.tokens.refresh_token) {
+					return this.unexpiredTokens(current)
+				}
+				if (!(error instanceof RefreshTokenRejectedError)) {
+					// A network or server failure is temporary, so the refresh token can still be good.
+					return this.unexpiredTokens(data)
+				}
+				// Clear a refused refresh token so we don't keep retrying it.
 				await this._secretStorage.deleteOAuthData(this._serverUrl, this._configuredClientId)
 				// Fall through to return undefined, which triggers full re-auth
 			}
 		}
 
 		return undefined
+	}
+
+	/** Returns stored tokens until they really expire, without the early-refresh buffer. */
+	private unexpiredTokens(data: StoredMcpOAuthData): OAuthTokens | undefined {
+		return Date.now() < data.expires_at ? data.tokens : undefined
 	}
 
 	async saveTokens(tokens: OAuthTokens, clientIdOverride?: string): Promise<void> {
@@ -627,6 +648,9 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
 		}
 
 		const tokens = (await response.json()) as OAuthTokens
+		if (!tokens.access_token) {
+			throw new Error("Token exchange failed: the response has no access token")
+		}
 		await this.saveTokens(tokens)
 	}
 
@@ -675,10 +699,18 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
 
 		if (!response.ok) {
 			const errorBody = await response.text().catch(() => "")
-			throw new Error(`Token refresh failed: HTTP ${response.status} ${errorBody}`)
+			const message = `Token refresh failed: HTTP ${response.status} ${errorBody}`
+			// RFC 6749 §5.2: 400 and 401 report a refused grant or client.
+			throw response.status === 400 || response.status === 401
+				? new RefreshTokenRejectedError(message)
+				: new Error(message)
 		}
 
 		const tokens = (await response.json()) as OAuthTokens
+		// Some servers report a refused token with status 200 and an error body.
+		if (!tokens.access_token) {
+			throw new RefreshTokenRejectedError("Token refresh failed: the response has no access token")
+		}
 		const mergedTokens: OAuthTokens = {
 			...tokens,
 			refresh_token: tokens.refresh_token ?? refreshToken,

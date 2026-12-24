@@ -96,6 +96,39 @@ describe("RooProtectedController", () => {
 			expect(controller.isWriteProtected("/tmp/comment-2-pr63.json")).toBe(false)
 			expect(controller.isWriteProtected("/etc/passwd")).toBe(false)
 		})
+
+		it.each([
+			["AGENTS.local.md", "personal agent rules"],
+			[".agents/skills/deploy/SKILL.md", "agent skills"],
+			[".claude/settings.json", "Claude engine settings"],
+			[".codex/config.toml", "Codex engine settings"],
+			["packages/api/.roo/rules/style.md", "subfolder rules"],
+			["packages/api/.vscode/settings.json", "subfolder editor settings"],
+			["../other-root/.roo/mcp.json", "MCP servers of another workspace folder"],
+			["../other-root/AGENTS.md", "agent rules of another workspace folder"],
+			["/elsewhere/project/.vscode/tasks.json", "tasks of an absolute path outside the cwd"],
+		])("should protect %s (%s)", (filePath) => {
+			expect(controller.isWriteProtected(filePath)).toBe(true)
+		})
+
+		it.each(["", ".", "..", "../..", "..config/app.ts", "../other-root/src/index.ts", "src/agents/index.ts"])(
+			"should not protect %j",
+			(filePath) => {
+				expect(controller.isWriteProtected(filePath)).toBe(false)
+			},
+		)
+
+		it("should protect a path that it cannot check", () => {
+			const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+			try {
+				vi.spyOn(controller["ignoreInstance"], "ignores").mockImplementation(() => {
+					throw new RangeError("invalid path")
+				})
+				expect(controller.isWriteProtected("src/index.ts")).toBe(true)
+			} finally {
+				consoleSpy.mockRestore()
+			}
+		})
 	})
 
 	describe("getProtectedFiles", () => {
@@ -159,12 +192,16 @@ describe("RooProtectedController", () => {
 				".roomodes",
 				".roorules*",
 				".clinerules*",
-				".roo/**",
-				".vscode/**",
+				"**/.roo/**",
+				"**/.agents/**",
+				"**/.vscode/**",
+				"**/.claude/**",
+				"**/.codex/**",
 				"*.code-workspace",
 				".rooprotected",
 				"AGENTS.md",
 				"AGENT.md",
+				"AGENTS.local.md",
 			])
 		})
 	})

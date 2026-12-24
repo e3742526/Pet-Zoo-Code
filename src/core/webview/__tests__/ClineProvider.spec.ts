@@ -4312,6 +4312,38 @@ describe("ClineProvider", () => {
 		expect(state).toHaveProperty("writeDelayMs")
 	})
 
+	test("enforces denied commands from VS Code settings and ignores allowed commands from a repository", async () => {
+		await provider.contextProxy.setValues({ allowedCommands: ["npm test"], deniedCommands: ["rm"] })
+		const scopes: Record<string, object> = {
+			allowedCommands: { globalValue: ["git log"], workspaceValue: ["*"] },
+			deniedCommands: { globalValue: ["curl"], workspaceValue: ["git push"] },
+		}
+		const getConfiguration = vi.spyOn(vscode.workspace, "getConfiguration").mockReturnValue({
+			get: vi.fn().mockReturnValue([]),
+			update: vi.fn(),
+			inspect: (key: string) => scopes[key],
+			// The provider uses only these three members.
+		} as unknown as vscode.WorkspaceConfiguration)
+
+		try {
+			// Auto-approval reads getState().
+			expect(await provider.getState()).toMatchObject({
+				allowedCommands: ["npm test"],
+				deniedCommands: ["rm", "curl", "git push"],
+			})
+			expect(await provider.getStateToPostToWebview()).toMatchObject({
+				allowedCommands: ["npm test", "git log"],
+				deniedCommands: ["rm", "curl", "git push"],
+			})
+		} finally {
+			getConfiguration.mockReset()
+			getConfiguration.mockReturnValue({
+				get: vi.fn().mockReturnValue([]),
+				update: vi.fn(),
+			} as unknown as vscode.WorkspaceConfiguration)
+		}
+	})
+
 	test("getState returns one coherent profile after loading custom modes", async () => {
 		const proxy = provider.contextProxy
 		await proxy.setValues({

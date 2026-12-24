@@ -41,7 +41,7 @@ describe("SimpleInstaller", () => {
 	beforeEach(() => {
 		mockContext = {} as vscode.ExtensionContext
 		mockCustomModesManager = {
-			deleteCustomMode: vi.fn().mockResolvedValue(undefined),
+			deleteCustomMode: vi.fn().mockResolvedValue(true),
 			importModeWithRules: vi.fn().mockResolvedValue({ success: true }),
 			getCustomModes: vi.fn().mockResolvedValue([]),
 		} as any
@@ -266,6 +266,42 @@ describe("SimpleInstaller", () => {
 		})
 	})
 
+	describe("removeMcp", () => {
+		const item: MarketplaceItem = {
+			id: "test-mcp",
+			name: "Test MCP",
+			description: "A test MCP server for testing",
+			type: "mcp",
+			url: "https://example.com/mcp",
+			content: "{}",
+		}
+
+		it("removes only the selected server", async () => {
+			mockFs.readFile.mockResolvedValueOnce('{"other":1,"mcpServers":{"test-mcp":{},"kept":{}}}')
+
+			await installer.removeItem(item, { target: "project" })
+
+			expect(JSON.parse(String(mockFs.writeFile.mock.calls[0][1]))).toEqual({
+				other: 1,
+				mcpServers: { kept: {} },
+			})
+		})
+
+		it("accepts a missing settings file", async () => {
+			mockFs.readFile.mockRejectedValueOnce(Object.assign(new Error("missing"), { code: "ENOENT" }))
+
+			await expect(installer.removeItem(item, { target: "project" })).resolves.toBeUndefined()
+			expect(mockFs.writeFile).not.toHaveBeenCalled()
+		})
+
+		it("reports a settings file that it cannot parse", async () => {
+			mockFs.readFile.mockResolvedValueOnce("{ not json")
+
+			await expect(installer.removeItem(item, { target: "project" })).rejects.toThrow(SyntaxError)
+			expect(mockFs.writeFile).not.toHaveBeenCalled()
+		})
+	})
+
 	describe("removeMode", () => {
 		const mockModeItem: MarketplaceItem = {
 			id: "test-mode",
@@ -337,6 +373,14 @@ describe("SimpleInstaller", () => {
 			await expect(installer.removeItem(mockModeItem, { target: "project" })).rejects.toThrow("Permission denied")
 
 			expect(mockCustomModesManager.deleteCustomMode).toHaveBeenCalledWith("test", true)
+		})
+
+		it("should throw error if deleteCustomMode reports a failure", async () => {
+			mockCustomModesManager.deleteCustomMode = vi.fn().mockResolvedValueOnce(false)
+
+			await expect(installer.removeItem(mockModeItem, { target: "project" })).rejects.toThrow(
+				"Could not remove the mode test",
+			)
 		})
 
 		it("should handle mode not found in custom modes list", async () => {

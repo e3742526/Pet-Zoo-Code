@@ -100,4 +100,28 @@ describe.sequential("WorktreeService integration", () => {
 		const allBranches = await service.getAvailableBranches(repoDir, true)
 		expect(allBranches.localBranches).toContain("feature/excluded")
 	}, 30_000)
+
+	it("should return the created worktree for a relative path", async () => {
+		const result = await service.createWorktree(repoDir, {
+			path: "../relative-worktree",
+			branch: "feature/relative",
+			baseBranch,
+			createNewBranch: true,
+		})
+
+		expect(result.success).toBe(true)
+		expect(result.worktree?.branch).toBe("feature/relative")
+	}, 30_000)
+
+	it("should list only branches when HEAD is detached and a remote has a default branch", async () => {
+		const cloneDir = path.join(tempDir, "clone")
+		await execGit(repoDir, ["branch", "fix/HEAD-request"])
+		await execGit(tempDir, ["clone", repoDir, cloneDir])
+		await execGit(cloneDir, ["checkout", "--detach"])
+
+		const branches = await service.getAvailableBranches(cloneDir, true)
+
+		expect(branches.localBranches).toEqual([baseBranch])
+		expect([...branches.remoteBranches].sort()).toEqual([`origin/${baseBranch}`, "origin/fix/HEAD-request"].sort())
+	}, 30_000)
 })

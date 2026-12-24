@@ -99,6 +99,7 @@ import { resolveImageMentions } from "../mentions/resolveImageMentions"
 import { RooIgnoreController } from "../ignore/RooIgnoreController"
 import { getWorkspacePath } from "../../utils/path"
 import { isPathOutsideWorkspace, decodeUntrustedPathToStable, isRealPathOutsideWorkspace } from "../../utils/pathUtils"
+import { writePrivateTempFile } from "../../utils/privateTempFile"
 import { Mode, defaultModeSlug } from "../../shared/modes"
 import { buildApiHandler, type ApiHandler } from "../../api"
 import {
@@ -2777,7 +2778,10 @@ export const webviewMessageHandler = async (
 				}
 
 				// Delete the mode
-				await provider.customModesManager.deleteCustomMode(message.slug)
+				if (!(await provider.customModesManager.deleteCustomMode(message.slug))) {
+					// The manager showed the error. The mode still exists and needs its rules.
+					break
+				}
 
 				// Delete the rules folder if it exists
 				if (rulesFolderExists) {
@@ -3946,12 +3950,7 @@ export const webviewMessageHandler = async (
 		case "openMarkdownPreview": {
 			if (message.text) {
 				try {
-					const tmpDir = os.tmpdir()
-					const timestamp = Date.now()
-					const tempFileName = `roo-preview-${timestamp}.md`
-					const tempFilePath = path.join(tmpDir, tempFileName)
-
-					await fs.writeFile(tempFilePath, message.text, "utf8")
+					const tempFilePath = await writePrivateTempFile(`roo-preview-${Date.now()}.md`, message.text)
 
 					const doc = await vscode.workspace.openTextDocument(tempFilePath)
 					await vscode.commands.executeCommand("markdown.showPreview", doc.uri)
@@ -4076,12 +4075,8 @@ export const webviewMessageHandler = async (
 				const prettifiedContent = JSON.stringify(jsonContent, null, 2)
 
 				// Create a temporary file
-				const tmpDir = os.tmpdir()
-				const timestamp = Date.now()
-				const tempFileName = `roo-debug-${message.type === "openDebugApiHistory" ? "api" : "ui"}-${currentTask.taskId.slice(0, 8)}-${timestamp}.json`
-				const tempFilePath = path.join(tmpDir, tempFileName)
-
-				await fs.writeFile(tempFilePath, prettifiedContent, "utf8")
+				const tempFileName = `roo-debug-${message.type === "openDebugApiHistory" ? "api" : "ui"}-${currentTask.taskId.slice(0, 8)}-${Date.now()}.json`
+				const tempFilePath = await writePrivateTempFile(tempFileName, prettifiedContent)
 
 				// Open the temp file in VS Code
 				const doc = await vscode.workspace.openTextDocument(tempFilePath)

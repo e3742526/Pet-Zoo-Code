@@ -17,12 +17,17 @@ export class RooProtectedController {
 		".roomodes",
 		".roorules*",
 		".clinerules*",
-		".roo/**",
-		".vscode/**",
+		"**/.roo/**",
+		"**/.agents/**", // Skills load from this directory
+		"**/.vscode/**",
+		// The external agent engines load project settings, and those can allow tools
+		"**/.claude/**",
+		"**/.codex/**",
 		"*.code-workspace",
 		".rooprotected", // For future use
 		"AGENTS.md",
 		"AGENT.md",
+		"AGENTS.local.md",
 	]
 
 	constructor(cwd: string) {
@@ -43,18 +48,20 @@ export class RooProtectedController {
 			const absolutePath = path.resolve(this.cwd, filePath)
 			const relativePath = path.relative(this.cwd, absolutePath).toPosix()
 
-			// Paths outside the cwd start with ".." and can't match any protected pattern.
-			// The ignore library throws RangeError for such paths, so skip them early.
-			if (relativePath.startsWith("..")) {
+			// A path outside the cwd can be in another workspace folder, where the same
+			// files are configuration. Match the part after the common parent. The
+			// ignore library rejects a path that starts with ".." or with a root.
+			const matchPath = relativePath.replace(/^(?:\.\.\/)+|^(?:[a-z]:)?\/+/i, "")
+			if (!matchPath || matchPath === "..") {
 				return false
 			}
 
 			// Use ignore library to check if file matches any protected pattern
-			return this.ignoreInstance.ignores(relativePath)
+			return this.ignoreInstance.ignores(matchPath)
 		} catch (error) {
 			// If there's an error processing the path, err on the side of caution
 			console.error(`Error checking protection for ${filePath}:`, error)
-			return false
+			return true
 		}
 	}
 

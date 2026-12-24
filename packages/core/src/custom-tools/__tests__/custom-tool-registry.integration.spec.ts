@@ -234,5 +234,105 @@ describe.sequential("CustomToolRegistry integration", () => {
 			expect(result.loaded).toContain("simple")
 			expect(result.loaded).toContain("unique_override")
 		}, 60_000)
+
+		describe("after a file change", () => {
+			let root: string
+			let globalTools: string
+			let projectTools: string
+
+			const writeTool = (directory: string, file: string, name: string, description: string) =>
+				fs.writeFileSync(
+					path.join(directory, file),
+					`export default { name: "${name}", description: "${description}", execute: () => "ok" }`,
+				)
+			const load = () => registry.loadFromDirectoriesIfStale([globalTools, projectTools])
+
+			beforeEach(() => {
+				root = fs.mkdtempSync(path.join(os.tmpdir(), "pet-zoo-tool-changes-"))
+				globalTools = path.join(root, "global")
+				projectTools = path.join(root, "project")
+				fs.mkdirSync(globalTools)
+				fs.mkdirSync(projectTools)
+				fs.writeFileSync(path.join(root, "package.json"), '{"type":"module"}')
+			})
+
+			afterEach(() => {
+				fs.rmSync(root, { recursive: true, force: true })
+			})
+
+			it.each(["tool.ts", "tool.js"])(
+				"loads an edited %s again",
+				async (file) => {
+					writeTool(projectTools, file, "edited", "First")
+					await load()
+					expect(registry.get("edited")?.description).toBe("First")
+
+					writeTool(projectTools, file, "edited", "Second version")
+					await load()
+
+					expect(registry.get("edited")?.description).toBe("Second version")
+				},
+				30_000,
+			)
+
+			it("loads an edited CommonJS tool again", async () => {
+				fs.writeFileSync(path.join(root, "package.json"), "{}")
+				const file = path.join(projectTools, "tool.js")
+				const source = (description: string) =>
+					`module.exports = { tool: { name: "cjs", description: "${description}", execute: () => "ok" } }`
+				fs.writeFileSync(file, source("First"))
+				await load()
+				expect(registry.get("cjs")?.description).toBe("First")
+
+				fs.writeFileSync(file, source("Second version"))
+				await load()
+
+				expect(registry.get("cjs")?.description).toBe("Second version")
+			})
+
+			it("loads a tool again after an edit to a file that it imports", async () => {
+				const helper = path.join(projectTools, "helper.ts")
+				fs.writeFileSync(helper, 'export const text = "First"')
+				fs.writeFileSync(
+					path.join(projectTools, "tool.ts"),
+					'import { text } from "./helper"\nexport default { name: "a", description: text, execute: () => "ok" }',
+				)
+				await load()
+
+				fs.writeFileSync(helper, 'export const text = "Second version"')
+				await load()
+
+				expect(registry.get("a")?.description).toBe("Second version")
+			}, 30_000)
+
+			it("removes a tool whose file is gone and keeps registered tools", async () => {
+				registry.register({ name: "manual", description: "Registered", execute: async () => "ok" })
+				writeTool(projectTools, "one.js", "one", "One")
+				writeTool(projectTools, "two.js", "two", "Two")
+				await load()
+
+				fs.rmSync(path.join(projectTools, "one.js"))
+				await load()
+				expect(registry.list().sort()).toEqual(["manual", "two"])
+
+				fs.rmSync(projectTools, { recursive: true })
+				await load()
+				expect(registry.list()).toEqual(["manual"])
+			})
+
+			it("keeps the project override when only the global directory changes", async () => {
+				writeTool(globalTools, "tool.js", "shared", "Global")
+				writeTool(projectTools, "tool.js", "shared", "Project")
+				await load()
+
+				writeTool(globalTools, "tool.js", "shared", "Global, edited")
+				await load()
+				expect(registry.get("shared")?.description).toBe("Project")
+
+				fs.rmSync(path.join(projectTools, "tool.js"))
+				await load()
+				expect(registry.get("shared")?.description).toBe("Global, edited")
+			})
+		})
 	})
 })

@@ -33,7 +33,7 @@ import { executionHost, fingerprint, NativeDisconnectedError, NativeShutdownErro
 import { captureRecoveryPoint, exportRecoveryPoint, reviewWorkspace } from "./workspaceRecovery"
 import { captureHandoffState } from "./handoffState"
 import { commandObservationSchema, formatCommandHistory } from "../commandObservation"
-import { canResume, type AgentRoute, type NativeRow, type NativeRuntime } from "./runtime"
+import { approvalText, canResume, type AgentRoute, type NativeRow, type NativeRuntime } from "./runtime"
 import { deferred } from "./deferred"
 
 type NativeRun = {
@@ -232,7 +232,7 @@ export class NativeAgentController {
 			},
 		}
 		view.status = "approval"
-		view.approval = { id, operation: operation.slice(0, 100), detail: redactSecrets(detail.slice(0, 4000)) }
+		view.approval = { id, operation: operation.slice(0, 100), detail: approvalText(detail) }
 		await this.publish().catch(() => this.approval?.finish(false))
 		return answer.promise
 	}

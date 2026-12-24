@@ -1201,6 +1201,16 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		this._taskApiConfigName = apiConfigName
 	}
 
+	private supervisorReminder?: string
+
+	/**
+	 * Holds an automatic notice for the next request. It must not go through the message queue,
+	 * because a queued message approves a pending tool or command.
+	 */
+	public setSupervisorReminder(text: string): void {
+		this.supervisorReminder = text
+	}
+
 	public setPendingTaskAction(pendingAction: PendingTaskAction): void {
 		this.pendingAction = pendingAction
 	}
@@ -4229,9 +4239,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				return true
 			})
 
-			// Add environment details as its own text block, separate from tool
-			// results.
-			const finalUserContent = [...contentWithoutEnvDetails, { type: "text" as const, text: environmentDetails }]
 			// See shouldAddUserMessageToHistory for the full add/skip rules (retry/empty/removed).
 			const isEmptyUserContent = currentUserContent.length === 0
 			const shouldAddUserMessage =
@@ -4242,6 +4249,19 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					userMessageWasRemoved: currentItem.userMessageWasRemoved,
 				})
 			if (shouldAddUserMessage) {
+				if (this.supervisorReminder) {
+					const block = { type: "text" as const, text: this.supervisorReminder }
+					this.supervisorReminder = undefined
+					contentWithoutEnvDetails.push(block)
+					// Keep it for a retry that removes this message from the history and adds it again.
+					currentUserContent.push(block)
+				}
+				// Add environment details as its own text block, separate from tool
+				// results.
+				const finalUserContent = [
+					...contentWithoutEnvDetails,
+					{ type: "text" as const, text: environmentDetails },
+				]
 				await this.addToApiConversationHistory({ role: "user", content: finalUserContent })
 				this.messageCounts.user++
 			}

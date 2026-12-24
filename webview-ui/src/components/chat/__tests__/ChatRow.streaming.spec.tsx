@@ -176,3 +176,24 @@ it("only rerenders historical transcript details when their source changes", () 
 	expect(screen.getAllByText("Inspect files")).toHaveLength(1)
 	expect(screen.getByRole("button", { name: "chat:subtasks.goToSubtask" })).toBeInTheDocument()
 })
+
+it("shows elapsed time only for the current pending request", () => {
+	vi.useFakeTimers()
+	try {
+		const now = Date.now()
+		const clineMessages: ClineMessage[] = [
+			{ type: "say", say: "api_req_started", ts: now - 120000, text: "{}" },
+			{ type: "say", say: "api_req_started", ts: now - 59000, text: "{}" },
+		]
+		const view = renderWithExtensionState(<Rows />, { state: { clineMessages, currentTaskId: "fixture" } })
+		expect(screen.getByText("0:59")).toBeInTheDocument()
+		expect(screen.queryByText("2:00")).not.toBeInTheDocument()
+		act(() => {
+			vi.advanceTimersByTime(1000)
+		})
+		expect(screen.getByText("1:00")).toBeInTheDocument()
+		view.unmount()
+	} finally {
+		vi.useRealTimers()
+	}
+})

@@ -20,6 +20,7 @@ import {
 	RooCodeSettings,
 	ExperimentId,
 	checkoutDiffPayloadSchema,
+	agentSupervisorSchema,
 	promptShortcutsSchema,
 	promptShortcutScopeSchema,
 	editQueuedMessagePayloadSchema,
@@ -854,7 +855,9 @@ export const webviewMessageHandler = async (
 
 					let newValue = value
 
-					if (key === "promptShortcuts") {
+					if (key === "agentSupervisor") {
+						newValue = agentSupervisorSchema.parse(value)
+					} else if (key === "promptShortcuts") {
 						newValue = promptShortcutsSchema.optional().parse(value)
 					} else if (key === "language") {
 						newValue = value ?? "en"

@@ -606,6 +606,33 @@ describe("Cline", () => {
 			expect(retryUserMessageCount).toBe(1)
 		})
 
+		it("sends a supervisor reminder once, keeps it for a retry and never queues it as an answer", async () => {
+			const task = await createTaskWithManualRetries()
+			const reminder = "Check the last results."
+			const requests: string[] = []
+			vi.spyOn(task, "ask").mockResolvedValue({ response: "yesButtonClicked" } satisfies TaskAskResult)
+			vi.spyOn(task, "attemptApiRequest")
+				.mockImplementationOnce(() => {
+					requests.push(JSON.stringify(task.apiConversationHistory))
+					return stream([])
+				})
+				.mockImplementationOnce(() => {
+					requests.push(JSON.stringify(task.apiConversationHistory))
+					return stream([{ type: "text", text: "retry succeeded" }])
+				})
+				.mockImplementationOnce(() => {
+					requests.push(JSON.stringify(task.apiConversationHistory))
+					throw new Error("stop after the next request")
+				})
+
+			task.setSupervisorReminder(reminder)
+			// A queued message approves a pending tool or command. The reminder must not be one.
+			expect(task.messageQueueService.isEmpty()).toBe(true)
+			await task.recursivelyMakeClineRequests([{ type: "text", text: "original user request" }])
+
+			expect(requests.map((history) => history.split(reminder).length - 1)).toEqual([1, 1, 1])
+		})
+
 		it("restores the user message and records the failure when retry is declined", async () => {
 			const task = await createTaskWithManualRetries()
 

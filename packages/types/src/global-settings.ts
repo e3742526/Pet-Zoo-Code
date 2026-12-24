@@ -123,6 +123,20 @@ export const MAX_CHECKPOINT_TIMEOUT_SECONDS = 60
  */
 export const DEFAULT_CHECKPOINT_TIMEOUT_SECONDS = 15
 
+export const agentSupervisorSchema = z.object({
+	enabled: z.boolean().default(false),
+	profileId: z.string().max(256).default(""),
+	interval: z.enum(["adaptive", "2", "5", "10"]).default("adaptive"),
+	stalls: z.boolean().default(true),
+	repetition: z.boolean().default(true),
+	alignment: z.boolean().default(true),
+	completion: z.boolean().default(true),
+	intervention: z.enum(["notify", "suggest", "queue"]).default("notify"),
+})
+
+export type AgentSupervisorSettings = z.infer<typeof agentSupervisorSchema>
+export const DEFAULT_AGENT_SUPERVISOR = agentSupervisorSchema.parse({})
+
 /**
  * GlobalSettings
  */
@@ -195,6 +209,7 @@ export const globalSettingsSchema = z.object({
 	preventCompletionWithOpenTodos: z.boolean().optional(),
 	allowedMaxRequests: z.number().nullish(),
 	allowedMaxCost: z.number().nullish(),
+	agentSupervisor: agentSupervisorSchema.optional(),
 	autoCondenseContext: z.boolean().optional(),
 	autoCondenseContextPercent: z.number().optional(),
 

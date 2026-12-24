@@ -68,6 +68,7 @@ const settings = {
 		"checkpoints-timeout": ["settings:checkpoints.timeout.label", (state) => !!state.enableCheckpoints],
 	},
 	notifications: {
+		"notifications-supervisor": ["settings:supervisor.enabled"],
 		"notifications-tts": ["settings:notifications.tts.label"],
 		"notifications-tts-speed": ["settings:notifications.tts.speedLabel", (state) => !!state.ttsEnabled],
 		"notifications-sound": ["settings:notifications.sound.label"],

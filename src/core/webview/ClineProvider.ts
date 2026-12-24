@@ -67,6 +67,7 @@ import {
 	DEFAULT_AUTO_CLOSE_ZOO_OPENED_FILES,
 	DEFAULT_AUTO_CLOSE_ZOO_OPENED_FILES_AFTER_USER_EDITED,
 	DEFAULT_AUTO_CLOSE_ZOO_OPENED_NEW_FILES,
+	DEFAULT_AGENT_SUPERVISOR,
 	DEFAULT_TASK_TITLE_GENERATION_ENABLED,
 	DEFAULT_PROMPT_SHORTCUTS,
 	ORGANIZATION_ALLOW_ALL,
@@ -161,6 +162,7 @@ import {
 import { readTaskMessages } from "../task-persistence/taskMessages"
 import { readApiMessages } from "../task-persistence/apiMessages"
 import { readFileWithMissingRetry } from "../task-persistence/readFileWithMissingRetry"
+import { AgentSupervisor } from "../supervisor/AgentSupervisor"
 import { TaskTitleService } from "../task-title/TaskTitleService"
 import { getNonce } from "./getNonce"
 import { getUri } from "./getUri"
@@ -369,6 +371,7 @@ export class ClineProvider
 
 	private recentTasksCache?: string[]
 	public readonly taskHistoryStore: TaskHistoryStore
+	private readonly supervisor: AgentSupervisor
 	private readonly taskTitleService: TaskTitleService
 	private taskHistoryStoreInitialized = false
 	private taskHistoryInitialization?: Promise<void>
@@ -524,6 +527,22 @@ export class ClineProvider
 			}
 			return taskTitleStateInFlight
 		}
+
+		this.supervisor = new AgentSupervisor({
+			current: () => this.getCurrentTask(),
+			settings: () => this.contextProxy.getValue("agentSupervisor"),
+			profile: async (id) => {
+				const profile = await this.providerSettingsManager.getProfile({ id })
+				const { organizationAllowList } = await this.getState({ includeTaskHistory: false })
+				if (profile.id !== id || !ProfileValidator.isProfileAllowed(profile, organizationAllowList)) {
+					throw new Error("Review profile unavailable")
+				}
+				return profile
+			},
+			notify: (message) => {
+				void vscode.window.showWarningMessage(`Agent Supervisor: ${message}`)
+			},
+		})
 
 		this.taskTitleService = new TaskTitleService({
 			getHistoryItem: (taskId) => this.taskHistoryStore.get(taskId),
@@ -1084,9 +1103,11 @@ export class ClineProvider
 		}
 
 		this._disposed = true
+		// Stop the ticks first. The shutdown below can take time, and a tick could start a new review.
+		this.stopWebviewWatchdog()
+		this.supervisor.dispose()
 		await this.nativeAgentController?.clear().catch(() => this.log("Native agent shutdown could not be verified."))
 		this._postStateToWebviewThrottled.cancel()
-		this.stopWebviewWatchdog()
 		this.diagnosticsRecorder.record({ boundary: "provider", phase: "start", type: "dispose" })
 		this.log("Disposing ClineProvider...")
 
@@ -3208,6 +3229,7 @@ export class ClineProvider
 			alwaysAllowSubtasks,
 			allowedMaxRequests,
 			allowedMaxCost,
+			agentSupervisor,
 			autoCondenseContext,
 			autoCondenseContextPercent,
 			soundEnabled,
@@ -3320,6 +3342,7 @@ export class ClineProvider
 			alwaysAllowSubtasks: alwaysAllowSubtasks ?? false,
 			allowedMaxRequests,
 			allowedMaxCost,
+			agentSupervisor: agentSupervisor ?? DEFAULT_AGENT_SUPERVISOR,
 			autoCondenseContext: autoCondenseContext ?? true,
 			autoCondenseContextPercent: autoCondenseContextPercent ?? 100,
 			uriScheme: vscode.env.uriScheme,
@@ -3540,6 +3563,7 @@ export class ClineProvider
 			diagnosticsEnabled: stateValues.diagnosticsEnabled ?? true,
 			allowedMaxRequests: stateValues.allowedMaxRequests,
 			allowedMaxCost: stateValues.allowedMaxCost,
+			agentSupervisor: stateValues.agentSupervisor ?? DEFAULT_AGENT_SUPERVISOR,
 			autoCondenseContext: stateValues.autoCondenseContext ?? true,
 			autoCondenseContextPercent: stateValues.autoCondenseContextPercent ?? 100,
 			taskHistory: includeTaskHistory ? this.taskHistoryStore.getAll() : [],
@@ -3880,8 +3904,11 @@ export class ClineProvider
 			// Grant a fresh grace window instead of reloading a live renderer.
 			if (tickGap > ClineProvider.WEBVIEW_WATCHDOG_TICK_MS * 1.5) {
 				this.resetWebviewHeartbeatGrace()
+				this.supervisor.resume(now)
 				return
 			}
+			// Sample tasks even while VS Code throttles a hidden webview.
+			this.supervisor.tick(now)
 			if (this.view?.visible !== true) {
 				return
 			}

@@ -1,7 +1,7 @@
 // Build and memoize the header for the active chat message type.
 // Extracted from ChatRow.tsx.
 
-import { useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { MessageCircleQuestionMark, OctagonX, SquareTerminal } from "lucide-react"
 import type { ClineApiReqInfo, ClineAskUseMcpServer, ClineMessage } from "@roo-code/types"
 
@@ -19,6 +19,21 @@ type ChatRowHeaderProps = {
 	apiRequestFailedMessage?: string
 	t: ChatRowTranslation
 	isLast: boolean
+	isStreaming: boolean
+}
+
+function RequestElapsedTime({ started }: { started: number }) {
+	const [now, setNow] = useState(Date.now)
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 1000)
+		return () => clearInterval(timer)
+	}, [])
+	const seconds = Math.max(0, Math.floor((now - started) / 1000))
+	return (
+		<span className="tabular-nums">
+			{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+		</span>
+	)
 }
 
 export function useChatRowHeader({
@@ -30,6 +45,7 @@ export function useChatRowHeader({
 	apiRequestFailedMessage,
 	t,
 	isLast,
+	isStreaming,
 }: ChatRowHeaderProps) {
 	const type = message.type === "ask" ? message.ask : message.say
 
@@ -146,7 +162,10 @@ export function useChatRowHeader({
 						) : apiRequestFailedMessage ? (
 							<span style={{ color: errorColor }}>{t("chat:apiRequest.failed")}</span>
 						) : (
-							<span style={{ color: normalColor }}>{t("chat:apiRequest.streaming")}</span>
+							<>
+								<span style={{ color: normalColor }}>{t("chat:apiRequest.streaming")}</span>
+								{isLast && isStreaming && <RequestElapsedTime key={message.ts} started={message.ts} />}
+							</>
 						),
 				}
 			}
@@ -172,5 +191,6 @@ export function useChatRowHeader({
 		apiRequestFailedMessage,
 		t,
 		isLast,
+		isStreaming,
 	])
 }

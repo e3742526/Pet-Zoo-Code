@@ -3152,6 +3152,27 @@ describe("webviewMessageHandler - renameTaskWithId", () => {
 
 // The display settings are written like any other setting, but the webview is not trusted: a value that its own
 // controls cannot produce (a hand-written message) is ignored before anything is done for it.
+describe("agent supervisor settings", () => {
+	beforeEach(() => {
+		vi.clearAllMocks()
+	})
+	it.each([true, false])("validates and stores enabled=%s", async (enabled) => {
+		const updatedSettings: Record<string, unknown> = { agentSupervisor: { enabled } }
+		await webviewMessageHandler(mockClineProvider, { type: "updateSettings", updatedSettings })
+		expect(mockClineProvider.contextProxy.setValue).toHaveBeenCalledWith(
+			"agentSupervisor",
+			expect.objectContaining({ enabled, intervention: "notify", profileId: "" }),
+		)
+	})
+	it("rejects an invalid intervention", async () => {
+		const updatedSettings: Record<string, unknown> = { agentSupervisor: { enabled: true, intervention: "execute" } }
+		await expect(
+			webviewMessageHandler(mockClineProvider, { type: "updateSettings", updatedSettings }),
+		).rejects.toThrow()
+		expect(mockClineProvider.contextProxy.setValue).not.toHaveBeenCalled()
+	})
+})
+
 describe("saved repository prompt shortcuts", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()

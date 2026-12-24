@@ -4,13 +4,42 @@ import { renderWithExtensionState, screen, fireEvent, within, waitFor } from "@/
 import { act } from "@testing-library/react"
 
 import { vscode } from "@/utils/vscode"
-import { DEFAULT_CHECKPOINT_TIMEOUT_SECONDS, providerIdentifiers, type ProviderSettings } from "@roo-code/types"
+import {
+	DEFAULT_AGENT_SUPERVISOR,
+	DEFAULT_CHECKPOINT_TIMEOUT_SECONDS,
+	providerIdentifiers,
+	type ProviderSettings,
+} from "@roo-code/types"
 import { experimentDefault } from "@roo/experiments"
 import type { ApiOptionsProps } from "../ApiOptions"
 
 import SettingsView from "../SettingsView"
 
 vi.mock("@src/utils/vscode", () => ({ vscode: { postMessage: vi.fn() } }))
+
+it.each([true, false, undefined])("buffers agent supervisor settings until Save (%s)", (enabled) => {
+	vi.clearAllMocks()
+	renderWithExtensionState(<SettingsView onDone={vi.fn()} targetSection="notifications" />, {
+		state: {
+			agentSupervisor: enabled === undefined ? undefined : { ...DEFAULT_AGENT_SUPERVISOR, enabled },
+			listApiConfigMeta: [{ id: "local", name: "Small", apiProvider: providerIdentifiers.ollama }],
+		},
+	})
+	const checkbox = screen.getByTestId("supervisor-enabled")
+	expect(checkbox).toHaveProperty("checked", enabled ?? false)
+	fireEvent.click(checkbox)
+	if (!enabled) fireEvent.change(screen.getByTestId("supervisor-profile"), { target: { value: "local" } })
+	expect(vscode.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "updateSettings" }))
+	fireEvent.click(screen.getByTestId("save-button"))
+	expect(vscode.postMessage).toHaveBeenCalledWith(
+		expect.objectContaining({
+			type: "updateSettings",
+			updatedSettings: expect.objectContaining({
+				agentSupervisor: { ...DEFAULT_AGENT_SUPERVISOR, enabled: !enabled, profileId: enabled ? "" : "local" },
+			}),
+		}),
+	)
+})
 
 it.each([
 	{ saved: undefined, next: "backup-id" },

@@ -31,6 +31,7 @@ import {
 	DEFAULT_CHECKPOINT_TIMEOUT_SECONDS,
 	DEFAULT_DIFF_FUZZY_THRESHOLD,
 	DEFAULT_WRITE_DELAY_MS,
+	DEFAULT_AGENT_SUPERVISOR,
 	providerIdentifiers,
 	openAiModelInfoSaneDefaults,
 } from "@roo-code/types"
@@ -1280,6 +1281,41 @@ describe("ClineProvider", () => {
 		afterEach(async () => {
 			await provider.dispose()
 			vi.useRealTimers()
+		})
+
+		test("agent supervisor checks a pending request in a hidden view", async () => {
+			await provider.resolveWebviewView(mockWebviewView)
+			Object.defineProperty(mockWebviewView, "visible", { value: false, configurable: true })
+			await provider.contextProxy.setValue("agentSupervisor", { ...DEFAULT_AGENT_SUPERVISOR, enabled: true })
+			const task = new Task(defaultTaskOptions)
+			task.isWaitingForFirstChunk = true
+			task.clineMessages.push({ type: "say", say: "api_req_started", ts: Date.now(), text: "{}" })
+			Object.assign(task, { messageQueueService: { messages: [{ timestamp: Date.now() }] } })
+			provider["taskRegistry"].push(task)
+			await vi.advanceTimersByTimeAsync(120_000)
+			expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(
+				expect.stringContaining("No visible response for 2 minutes. A queued message is still waiting."),
+			)
+		})
+
+		test("agent supervisor ignores host sleep and stops when shutdown starts", async () => {
+			await provider.resolveWebviewView(mockWebviewView)
+			const resume = vi.spyOn(provider["supervisor"], "resume")
+			const tick = vi.spyOn(provider["supervisor"], "tick")
+			vi.setSystemTime(Date.now() + 3_600_000)
+			await vi.advanceTimersByTimeAsync(60_000)
+			expect(resume).toHaveBeenCalledOnce()
+			expect(tick).not.toHaveBeenCalled()
+			await vi.advanceTimersByTimeAsync(60_000)
+			expect(tick).toHaveBeenCalledOnce()
+			let finishShutdown = () => {}
+			const clear = vi.fn(() => new Promise<void>((resolve) => (finishShutdown = resolve)))
+			Object.assign(provider, { nativeAgentController: { clear } })
+			const disposal = provider.dispose()
+			await vi.advanceTimersByTimeAsync(180_000)
+			expect(tick).toHaveBeenCalledOnce()
+			finishShutdown()
+			await disposal
 		})
 
 		test("does not reload the webview while heartbeats are fresh", async () => {
@@ -5099,6 +5135,19 @@ describe("ClineProvider", () => {
 		expect(mockContext.globalState.update).toHaveBeenCalledWith("ttsEnabled", false)
 		expect(mockPostMessage).toHaveBeenCalled()
 	})
+
+	test.each([true, false, undefined])(
+		"returns the saved agent supervisor settings to the webview (%s)",
+		async (enabled) => {
+			const saved =
+				enabled === undefined ? undefined : { ...DEFAULT_AGENT_SUPERVISOR, enabled, profileId: "review" }
+			await provider.contextProxy.setValue("agentSupervisor", saved)
+			expect((await provider.getState()).agentSupervisor).toEqual(saved ?? DEFAULT_AGENT_SUPERVISOR)
+			expect((await provider.getStateToPostToWebview({ includeTaskHistory: false })).agentSupervisor).toEqual(
+				saved ?? DEFAULT_AGENT_SUPERVISOR,
+			)
+		},
+	)
 
 	test("autoCondenseContext defaults to true", async () => {
 		// Mock globalState.get to return undefined for autoCondenseContext

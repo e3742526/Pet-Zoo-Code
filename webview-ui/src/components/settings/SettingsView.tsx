@@ -39,6 +39,7 @@ import {
 	DEFAULT_AUTO_CLOSE_ZOO_OPENED_FILES_AFTER_USER_EDITED,
 	DEFAULT_AUTO_CLOSE_ZOO_OPENED_NEW_FILES,
 	DEFAULT_CHECKPOINT_TIMEOUT_SECONDS,
+	DEFAULT_AGENT_SUPERVISOR,
 	DEFAULT_TASK_TITLE_GENERATION_ENABLED,
 	GLOBAL_SETTINGS_KEYS,
 	ImageGenerationProvider,
@@ -75,6 +76,7 @@ import ApiConfigManager from "./ApiConfigManager"
 import ApiOptions from "./ApiOptions"
 import { AutoApproveSettings } from "./AutoApproveSettings"
 import { CheckpointSettings } from "./CheckpointSettings"
+import { AgentSupervisorSettings } from "./AgentSupervisorSettings"
 import { NotificationSettings } from "./NotificationSettings"
 import { ContextManagementSettings } from "./ContextManagementSettings"
 import { TerminalSettings } from "./TerminalSettings"
@@ -447,6 +449,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 					// extension host. We may need to do the same for other nullable fields.
 					allowedMaxRequests: allowedMaxRequests ?? null,
 					allowedMaxCost: allowedMaxCost ?? null,
+					agentSupervisor: cachedState.agentSupervisor ?? DEFAULT_AGENT_SUPERVISOR,
 					autoCondenseContext,
 					autoCondenseContextPercent,
 					soundEnabled: soundEnabled ?? true,
@@ -1071,13 +1074,20 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 
 					{/* Notifications Section */}
 					{activeTab === "notifications" && (
-						<NotificationSettings
-							ttsEnabled={ttsEnabled}
-							ttsSpeed={ttsSpeed}
-							soundEnabled={soundEnabled}
-							soundVolume={soundVolume}
-							setCachedStateField={setCachedStateField}
-						/>
+						<>
+							<AgentSupervisorSettings
+								value={cachedState.agentSupervisor}
+								profiles={listApiConfigMeta ?? []}
+								onChange={(value) => setCachedStateField("agentSupervisor", value)}
+							/>
+							<NotificationSettings
+								ttsEnabled={ttsEnabled}
+								ttsSpeed={ttsSpeed}
+								soundEnabled={soundEnabled}
+								soundVolume={soundVolume}
+								setCachedStateField={setCachedStateField}
+							/>
+						</>
 					)}
 
 					{/* Context Management Section */}

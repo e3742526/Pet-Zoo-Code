@@ -822,6 +822,30 @@
 			"description": "When enabled, Dory Code will automatically create checkpoints during task execution, making it easy to review changes or revert to earlier states. <0>Learn more</0>"
 		}
 	},
+	"supervisor": {
+		"enabled": "Enable Agent Supervisor",
+		"description": "Check the current Dory task for delays, long reasoning, repeated failures and queued messages. Local checks need no model.",
+		"profile": "Review model",
+		"rules": "Local checks only",
+		"missing": "Profile unavailable",
+		"privacy": "Choose a separate local Ollama or LM Studio profile, or an OpenAI Compatible profile. Model reviews send short excerpts of the request and recent activity to that profile. Remote reviews can incur charges.",
+		"interval": "Delay before a stall warning",
+		"stalls": "Check for stalls and delayed messages",
+		"repetition": "Check for repeated actions, errors and high token use",
+		"alignment": "Review task alignment",
+		"completion": "Check completion claims",
+		"intervention": "Supervisor action",
+		"options": {
+			"adaptive": "Adaptive (2 to 5 minutes)",
+			"2": "2 minutes",
+			"5": "5 minutes",
+			"10": "10 minutes",
+			"notify": "Notify only",
+			"suggest": "Suggest a next step",
+			"queue": "Allow one automatic reminder per task"
+		},
+		"permission": "An automatic reminder asks the agent to review repeated actions. Provider switching uses the separate task fallback setting in Providers."
+	},
 	"notifications": {
 		"sound": {
 			"label": "Enable sound effects",

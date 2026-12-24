@@ -230,6 +230,7 @@ const ChatRowBody = memo(function ChatRowBody({
 		apiRequestFailedMessage,
 		t,
 		isLast,
+		isStreaming,
 	})
 
 	const headerStyle: React.CSSProperties = {

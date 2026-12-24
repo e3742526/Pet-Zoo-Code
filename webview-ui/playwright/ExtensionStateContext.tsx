@@ -16,6 +16,7 @@ const defaultState = {
 	pinnedApiConfigs: {},
 	apiConfiguration: { apiProvider: providerIdentifiers.anthropic },
 	enterBehavior: "send",
+	reasoningBlockCollapsed: true,
 	lockApiConfigAcrossModes: false,
 	telemetrySetting: "enabled",
 	togglePinnedApiConfig: noop,
@@ -43,3 +44,4 @@ export const useExtensionState = () => useContext(ExtensionStateContext)
 export const useExtensionHistoryState = useExtensionState
 export const useExtensionShellState = useExtensionState
 export const useExtensionChatRowState = useExtensionState
+export const useReasoningBlockCollapsed = () => useExtensionState().reasoningBlockCollapsed !== false

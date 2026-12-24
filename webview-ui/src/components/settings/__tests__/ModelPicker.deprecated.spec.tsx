@@ -17,7 +17,7 @@ vi.mock("@src/i18n/TranslationContext", () => ({
 		t: (key: string, options?: any) => {
 			// Handle specific translation keys
 			if (key === "settings:validation.modelDeprecated") {
-				return "This model is no longer available. Please select a different model."
+				return "This is an older model. It can stop working. If requests fail, select a newer model."
 			}
 			if (options) return `${key} ${JSON.stringify(options)}`
 			return key
@@ -137,7 +137,7 @@ describe("ModelPicker - Deprecated Models", () => {
 		expect(screen.queryByTestId("model-option-deprecated-model")).not.toBeInTheDocument()
 	})
 
-	it("should show error when a deprecated model is currently selected", () => {
+	it("shows a notice, not an error, when a deprecated model is currently selected", () => {
 		renderWithExtensionState(
 			<ModelPicker
 				defaultModelId="deprecated-model"
@@ -155,10 +155,10 @@ describe("ModelPicker - Deprecated Models", () => {
 			{ queryClient },
 		)
 
-		// Check that the error message is displayed
-		expect(
-			screen.getByText("This model is no longer available. Please select a different model."),
-		).toBeInTheDocument()
+		expect(screen.getByTestId("older-model-notice")).toHaveTextContent(
+			"This is an older model. It can stop working. If requests fail, select a newer model.",
+		)
+		expect(screen.queryByTestId("api-error-message")).not.toBeInTheDocument()
 	})
 
 	it("should allow selecting non-deprecated models", async () => {
@@ -190,7 +190,7 @@ describe("ModelPicker - Deprecated Models", () => {
 		expect(mockSetApiConfigurationField).toHaveBeenCalledWith("openRouterModelId", "model-2")
 	})
 
-	it("should not display model info for deprecated models", () => {
+	it("displays model info for a deprecated model that the profile uses", () => {
 		renderWithExtensionState(
 			<ModelPicker
 				defaultModelId="deprecated-model"
@@ -208,8 +208,7 @@ describe("ModelPicker - Deprecated Models", () => {
 			{ queryClient },
 		)
 
-		// Model info should not be displayed for deprecated models
-		expect(screen.queryByText("This is a deprecated model")).not.toBeInTheDocument()
+		expect(screen.getByText("settings:modelInfo.contextWindow")).toBeInTheDocument()
 	})
 
 	it("hides models released more than two years ago and keeps recent ones", async () => {
@@ -243,7 +242,7 @@ describe("ModelPicker - Deprecated Models", () => {
 		expect(screen.getByTestId("use-custom-model")).toBeInTheDocument()
 	})
 
-	it("keeps an aged model that the profile already uses, without the deprecation error", async () => {
+	it("keeps an aged model that the profile already uses, without the older model notice", async () => {
 		const user = userEvent.setup()
 
 		renderWithExtensionState(
@@ -261,7 +260,7 @@ describe("ModelPicker - Deprecated Models", () => {
 		)
 
 		expect(
-			screen.queryByText("This model is no longer available. Please select a different model."),
+			screen.queryByText("This is an older model. It can stop working. If requests fail, select a newer model."),
 		).not.toBeInTheDocument()
 
 		await user.click(screen.getByTestId("model-picker-button"))

@@ -283,8 +283,14 @@ export const ModelPicker = ({
 				</Popover>
 			</div>
 			{errorMessage && <ApiErrorMessage errorMessage={errorMessage} />}
+			{/* The flag also marks models that work but are hidden from new selection, so this is not an error. */}
 			{selectedModelInfo?.deprecated && (
-				<ApiErrorMessage errorMessage={t("settings:validation.modelDeprecated")} />
+				<div
+					className="flex items-center gap-1 text-sm text-vscode-descriptionForeground"
+					data-testid="older-model-notice">
+					<Info className="size-3 shrink-0" />
+					{t("settings:validation.modelDeprecated")}
+				</div>
 			)}
 
 			{simplifySettings ? (
@@ -294,7 +300,7 @@ export const ModelPicker = ({
 				</p>
 			) : (
 				<div>
-					{selectedModelId && selectedModelInfo && !selectedModelInfo.deprecated && (
+					{selectedModelId && selectedModelInfo && (
 						<ModelInfoView
 							apiProvider={apiConfiguration.apiProvider}
 							selectedModelId={selectedModelId}

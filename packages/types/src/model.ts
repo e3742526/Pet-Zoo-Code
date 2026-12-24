@@ -181,7 +181,7 @@ export const modelInfoSchema = z.object({
 	minTokensPerCachePoint: z.number().optional(),
 	maxCachePoints: z.number().optional(),
 	cachableFields: z.array(z.string()).optional(),
-	// Flag to indicate if the model is deprecated and should not be used
+	// Hides the model from new selection. A saved profile can still use it: the provider may still serve it.
 	deprecated: z.boolean().optional(),
 	/**
 	 * First public release date as `YYYY-MM-DD` (UTC). Model selection lists hide a

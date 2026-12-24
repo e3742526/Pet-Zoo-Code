@@ -4,6 +4,7 @@ import { renderWithExtensionState, screen } from "@/utils/test-utils"
 import type { ClineMessage } from "@roo-code/types"
 
 import { ChatRowContent } from "../ChatRow"
+import enChat from "@/i18n/locales/en/chat.json"
 
 vi.mock("@src/i18n/TranslationContext", () => ({
 	useAppTranslation: () => ({
@@ -59,21 +60,11 @@ describe("ChatRow - ignored disabled-tools notice", () => {
 		).toBeInTheDocument()
 	})
 
-	it("keeps the {{tools}} placeholder in every locale and never claims availability in en", () => {
-		// The react-i18next mock above hides the real strings, so read the locale files directly.
+	it("keeps the {{tools}} placeholder and never claims availability", () => {
 		// A model profile's excludedTools can still strip the tool, so the copy must not promise it.
-		const locales = import.meta.glob<{ ignoredDisabledTools: { messageTemplate: string } }>(
-			"../../../i18n/locales/*/chat.json",
-			{ eager: true, import: "default" },
-		)
-		const entries = Object.entries(locales)
-		expect(entries.length).toBeGreaterThan(1)
-		const missing = entries
-			.filter(([, chat]) => !chat.ignoredDisabledTools.messageTemplate.includes("{{tools}}"))
-			.map(([path]) => path)
-		expect(missing).toEqual([])
-		const en = locales["../../../i18n/locales/en/chat.json"]
-		expect(en.ignoredDisabledTools.messageTemplate).not.toMatch(/available/i)
+		const { messageTemplate } = enChat.ignoredDisabledTools
+		expect(messageTemplate).toContain("{{tools}}")
+		expect(messageTemplate).not.toMatch(/available/i)
 	})
 
 	it("renders nothing when the notice message text is missing", () => {

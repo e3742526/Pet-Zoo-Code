@@ -124,7 +124,6 @@ const settings = {
 		"ui-auto-close-zoo-opened-new-files": ["settings:ui.autoCloseZooOpenedNewFiles.label"],
 	},
 	language: {
-		"language-select": ["settings:sections.language"],
 		"language-time-format": ["settings:language.timeFormat.label"],
 		"language-date-format": ["settings:language.dateFormat.label"],
 		"language-relative-times": ["settings:language.relativeTimes.label"],

@@ -10,7 +10,6 @@ import {
 
 import { Mode, modes, defaultModeSlug, getModeBySlug, getModeSelection } from "../../shared/modes"
 import { DiffStrategy } from "../../shared/tools"
-import { formatLanguage } from "../../shared/language"
 import { isEmpty } from "../../utils/object"
 
 import { McpHub } from "../../services/mcp/McpHub"
@@ -56,7 +55,6 @@ async function generatePrompt(
 	customModeConfigs?: ModeConfig[],
 	globalCustomInstructions?: string,
 	experiments?: Record<string, boolean>,
-	language?: string,
 	rooIgnoreInstructions?: string,
 	settings?: SystemPromptSettings,
 	_todoList?: TodoItem[],
@@ -115,7 +113,7 @@ ${getSystemInfoSection(cwd, policy)}
 ${getObjectiveSection(policy)}
 
 ${await addCustomInstructions(baseInstructions, globalCustomInstructions || "", cwd, mode, {
-	language: language ?? formatLanguage(vscode.env.language),
+	language: "en",
 	rooIgnoreInstructions,
 	settings,
 })}`
@@ -134,7 +132,6 @@ export const SYSTEM_PROMPT = async (
 	customModes?: ModeConfig[],
 	globalCustomInstructions?: string,
 	experiments?: Record<string, boolean>,
-	language?: string,
 	rooIgnoreInstructions?: string,
 	settings?: SystemPromptSettings,
 	todoList?: TodoItem[],
@@ -164,7 +161,6 @@ export const SYSTEM_PROMPT = async (
 		customModes,
 		globalCustomInstructions,
 		experiments,
-		language,
 		rooIgnoreInstructions,
 		settings,
 		todoList,

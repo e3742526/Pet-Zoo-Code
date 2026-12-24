@@ -16,7 +16,6 @@ interface AppProvidersProps {
 }
 
 const defaultInitialState: InitialState = {
-	language: "en",
 	clineMessages: [],
 	taskHistory: [],
 	shouldShowAnnouncement: false,

@@ -4,10 +4,7 @@ import { mountedStory } from "../../../../playwright/mounted-story"
 import { applyVisualTheme, visualThemes } from "../../../../playwright/themes"
 
 for (const theme of visualThemes) {
-	test(`renders the Language tab date and time settings in the VS Code ${theme.name} theme`, async ({
-		mount,
-		page,
-	}) => {
+	test(`renders the Date & Time tab in the VS Code ${theme.name} theme`, async ({ mount, page }) => {
 		const component = mountedStory(await mount("language-settings"))
 		await applyVisualTheme(page, theme)
 		const story = component.getByTestId("language-settings-story")

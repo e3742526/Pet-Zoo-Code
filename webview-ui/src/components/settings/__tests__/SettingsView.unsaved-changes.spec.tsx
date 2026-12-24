@@ -93,7 +93,6 @@ vi.mock("@src/components/ui", () => ({
 		</div>
 	),
 	SelectContent: ({ children }: any) => <div data-testid="select-content">{children}</div>,
-	SelectGroup: ({ children }: any) => <div data-testid="select-group">{children}</div>,
 	SelectItem: ({ children, value }: any) => (
 		<div data-testid={`select-item-${value}`} data-value={value}>
 			{children}

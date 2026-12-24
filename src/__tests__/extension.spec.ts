@@ -90,10 +90,6 @@ vi.mock("../shared/package", () => ({
 	},
 }))
 
-vi.mock("../shared/language", () => ({
-	formatLanguage: vi.fn().mockReturnValue("en"),
-}))
-
 vi.mock("../core/config/ContextProxy", () => ({
 	ContextProxy: {
 		getInstance: vi.fn().mockResolvedValue({
@@ -161,7 +157,6 @@ vi.mock("../activate", () => ({
 }))
 
 vi.mock("../i18n", () => ({
-	initializeI18n: vi.fn(),
 	t: vi.fn((key) => key),
 }))
 

@@ -205,7 +205,6 @@ describe("addCustomInstructions", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			undefined, // experiments
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 			undefined, // partialReadsEnabled
 		)
@@ -225,7 +224,6 @@ describe("addCustomInstructions", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			undefined, // experiments
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 			undefined, // partialReadsEnabled
 		)
@@ -247,7 +245,6 @@ describe("addCustomInstructions", () => {
 			undefined, // customModes,
 			undefined, // globalCustomInstructions
 			undefined, // experiments
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 			undefined, // partialReadsEnabled
 		)
@@ -291,7 +288,7 @@ describe("addCustomInstructions", () => {
 
 	it("should include preferred language when provided", async () => {
 		const instructions = await addCustomInstructions("", "", "/test/path", defaultModeSlug, {
-			language: "es",
+			language: "en",
 		})
 		expect(instructions).toMatchFileSnapshot("./__snapshots__/add-custom-instructions/with-preferred-language.snap")
 	})
@@ -309,7 +306,7 @@ describe("addCustomInstructions", () => {
 			"",
 			"/test/path",
 			defaultModeSlug,
-			{ language: "fr" },
+			{ language: "en" },
 		)
 		expect(instructions).toMatchFileSnapshot(
 			"./__snapshots__/add-custom-instructions/combined-custom-instructions.snap",

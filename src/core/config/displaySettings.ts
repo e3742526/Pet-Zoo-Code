@@ -9,14 +9,12 @@ const DISPLAY_SETTING_SCHEMAS = new Map<string, ValueSchema>([
 ])
 
 /**
- * Whether a value for the display settings or the display language is one that their schemas do not allow. These
+ * Whether a value for a display setting is one that its schema does not allow. These
  * values reach the formatters, and a message that was written by hand is not bound by the webview's own controls.
  * Any other key is never invalid here.
  */
 export const isInvalidDisplayValue = (key: string, value: unknown): boolean =>
-	key === "language"
-		? !globalSettingsSchema.shape.language.nullish().safeParse(value).success
-		: DISPLAY_SETTING_SCHEMAS.get(key)?.safeParse(value).success === false
+	DISPLAY_SETTING_SCHEMAS.get(key)?.safeParse(value).success === false
 
 /**
  * The values of a programmatic write (the public API), without an invalid value for one of the three display

@@ -1,16 +1,3 @@
-<div align="center">
-<sub>
-
-<b>English</b> • [Català](locales/ca/CONTRIBUTING.md) • [Deutsch](locales/de/CONTRIBUTING.md) • [Español](locales/es/CONTRIBUTING.md) • [Français](locales/fr/CONTRIBUTING.md) • [हिंदी](locales/hi/CONTRIBUTING.md) • [Bahasa Indonesia](locales/id/CONTRIBUTING.md) • [Italiano](locales/it/CONTRIBUTING.md) • [日本語](locales/ja/CONTRIBUTING.md)
-
-</sub>
-<sub>
-
-[한국어](locales/ko/CONTRIBUTING.md) • [Nederlands](locales/nl/CONTRIBUTING.md) • [Polski](locales/pl/CONTRIBUTING.md) • [Português (BR)](locales/pt-BR/CONTRIBUTING.md) • [Русский](locales/ru/CONTRIBUTING.md) • [Türkçe](locales/tr/CONTRIBUTING.md) • [Tiếng Việt](locales/vi/CONTRIBUTING.md) • [简体中文](locales/zh-CN/CONTRIBUTING.md) • [繁體中文](locales/zh-TW/CONTRIBUTING.md)
-
-</sub>
-</div>
-
 # Contributing to Zoo Code
 
 Zoo Code is a community project. We value every contribution. We work on an [Issue-First](#issue-first-approach) basis. This means each [Pull Request (PR)](#submitting-a-pull-request) must link to a GitHub Issue. Read this guide with care.
@@ -39,7 +26,7 @@ Our roadmap shows the direction of the project. Align your contributions with th
 
 - Make diff editing and command execution reliable every time.
 - Remove the problems that stop people from using Zoo Code every day.
-- Make Zoo Code work on all locales and platforms.
+- Make Zoo Code work on all platforms.
 - Support more AI providers and models.
 
 ### Enhanced User Experience

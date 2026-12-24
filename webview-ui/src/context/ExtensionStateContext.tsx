@@ -177,7 +177,6 @@ type ExtensionShellState = Pick<
 	| "shouldShowAnnouncement"
 	| "renderContext"
 	| "mdmCompliant"
-	| "language"
 >
 
 type ExtensionHistoryState = Pick<
@@ -317,7 +316,6 @@ export const createInitialExtensionState = (): ExtensionState => ({
 	ttsSpeed: 1.0,
 	enableCheckpoints: true,
 	checkpointTimeout: DEFAULT_CHECKPOINT_TIMEOUT_SECONDS, // Default to 15 seconds
-	language: "en", // Default language code
 	// Placeholder before the extension state hydrates: use the shared default
 	// (the pre-hydration value must not disagree with the extension's own
 	// DEFAULT_WRITE_DELAY_MS fallback).
@@ -725,7 +723,7 @@ export const ExtensionStateContextProvider: React.FC<{
 		}
 	}, [state.chatFontSize])
 
-	const { settingsImportedAt, shouldShowAnnouncement, renderContext, mdmCompliant, language } = state
+	const { settingsImportedAt, shouldShowAnnouncement, renderContext, mdmCompliant } = state
 	const shellState = useMemo<ExtensionShellState>(
 		() => ({
 			didHydrateState,
@@ -734,17 +732,8 @@ export const ExtensionStateContextProvider: React.FC<{
 			shouldShowAnnouncement,
 			renderContext,
 			mdmCompliant,
-			language,
 		}),
-		[
-			didHydrateState,
-			showWelcome,
-			settingsImportedAt,
-			shouldShowAnnouncement,
-			renderContext,
-			mdmCompliant,
-			language,
-		],
+		[didHydrateState, showWelcome, settingsImportedAt, shouldShowAnnouncement, renderContext, mdmCompliant],
 	)
 	const { cwd, taskHistory, timeFormat, dateFormat, showRelativeTimes } = state
 	const historyState = useMemo<ExtensionHistoryState>(

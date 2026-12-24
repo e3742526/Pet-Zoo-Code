@@ -526,12 +526,11 @@ describe("addCustomInstructions", () => {
 			"global instructions",
 			"/fake/path",
 			"test-mode",
-			{ language: "es" },
+			{ language: "en" },
 		)
 
 		expect(result).toContain("Language Preference:")
-		expect(result).toContain("Español") // Check for language name
-		expect(result).toContain("(es)") // Check for language code in parentheses
+		expect(result).toContain('"English" (en)')
 		expect(result).toContain("Global Instructions:\nglobal instructions")
 		expect(result).toContain("Mode-specific Instructions:\nmode instructions")
 		expect(result).toContain("Rules from .roorules-test-mode:\nmode specific rules")
@@ -961,25 +960,6 @@ describe("addCustomInstructions", () => {
 		expect(result).not.toContain("Rules from .clinerules-test-mode")
 	})
 
-	it("should handle unknown language codes properly", async () => {
-		// Simulate no .roo/rules-test-mode directory
-		statMock.mockRejectedValueOnce({ code: "ENOENT" })
-
-		readFileMock.mockRejectedValue({ code: "ENOENT" })
-
-		const result = await addCustomInstructions(
-			"mode instructions",
-			"global instructions",
-			"/fake/path",
-			"test-mode",
-			{ language: "xyz" }, // Unknown language code
-		)
-
-		expect(result).toContain("Language Preference:")
-		expect(result).toContain('"xyz" (xyz) language') // For unknown codes, the code is used as the name too
-		expect(result).toContain("Global Instructions:\nglobal instructions")
-	})
-
 	it("should throw on unexpected errors", async () => {
 		// Simulate no .roo/rules-test-mode directory
 		statMock.mockRejectedValueOnce({ code: "ENOENT" })
@@ -1072,7 +1052,7 @@ describe("addCustomInstructions", () => {
 			"global instructions",
 			"/fake/path",
 			"test-mode",
-			{ language: "es" },
+			{ language: "en" },
 		)
 
 		// Paths in output should be relative

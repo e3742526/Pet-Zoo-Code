@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 vi.mock("../../../i18n", () => ({
 	t: vi.fn((key: string) => key),
-	changeLanguage: vi.fn(),
 }))
 
 vi.mock("vscode", () => ({

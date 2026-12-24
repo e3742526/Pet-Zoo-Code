@@ -121,7 +121,7 @@
 	},
 	"api/providers/__tests__/openai-timeout.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 5
+			"count": 4
 		}
 	},
 	"api/providers/__tests__/openai.spec.ts": {
@@ -851,7 +851,7 @@
 	},
 	"core/webview/__tests__/ClineProvider.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 176
+			"count": 175
 		}
 	},
 	"core/webview/__tests__/ClineProvider.sticky-mode.spec.ts": {

@@ -231,7 +231,6 @@ describe("generateSystemPrompt preview parity", () => {
 		customInstructions: undefined,
 		mcpEnabled: false,
 		experiments: {},
-		language: undefined,
 		enableSubfolderRules: false,
 		disabledTools: undefined,
 	})
@@ -265,7 +264,6 @@ describe("generateSystemPrompt preview parity", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			{}, // experiments
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 			fullSettings, // settings
 			undefined, // todoList
@@ -422,7 +420,6 @@ describe("generateSystemPrompt preview parity", () => {
 			customInstructions: undefined,
 			mcpEnabled: false,
 			experiments: {},
-			language: undefined,
 			enableSubfolderRules: false,
 			disabledTools: ["execute_command"],
 		})
@@ -451,7 +448,6 @@ describe("generateSystemPrompt preview parity", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			{}, // experiments
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 			undefined, // settings -> exercises the `settings?.` optional chain
 		)

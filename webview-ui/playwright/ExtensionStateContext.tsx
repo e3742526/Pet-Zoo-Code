@@ -4,7 +4,6 @@ import { providerIdentifiers } from "@roo-code/types"
 const noop = () => undefined
 
 const defaultState = {
-	language: "en",
 	clineMessages: [],
 	taskHistory: [],
 	filePaths: [],

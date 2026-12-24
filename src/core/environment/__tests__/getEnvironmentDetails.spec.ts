@@ -82,7 +82,6 @@ describe("getEnvironmentDetails", () => {
 			customModes: [],
 			experiments: {},
 			customInstructions: "test instructions",
-			language: "en",
 			showRooIgnoredFiles: false,
 		}
 
@@ -165,7 +164,6 @@ describe("getEnvironmentDetails", () => {
 		expect(getFullModeDetails).toHaveBeenCalledWith("code", [], undefined, {
 			cwd: mockCwd,
 			globalCustomInstructions: "test instructions",
-			language: "en",
 		})
 
 		expect(getApiMetrics).toHaveBeenCalledWith(mockCline.clineMessages)

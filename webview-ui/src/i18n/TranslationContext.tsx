@@ -1,76 +1,28 @@
-import React, {
-	createContext,
-	useContext,
-	ReactNode,
-	useEffect,
-	useCallback,
-	useMemo,
-	useSyncExternalStore,
-} from "react"
-import { useTranslation } from "react-i18next"
+import React, { createContext, useContext, ReactNode } from "react"
 import type { TFunction } from "i18next"
-import { FALLBACK_LANGUAGE, loadLanguage } from "./setup"
-import { useExtensionShellState } from "@/context/ExtensionStateContext"
+
+import i18next, { LANGUAGE } from "./setup"
 
 export type TranslationContextValue = {
 	t: TFunction
-	/** The language i18next is rendering, which trails the requested one until its bundles load. */
+	/** The locale for date and time formats. */
 	language: string
 }
 
-// Create context for translations. Without a provider (isolated component tests) keys render as-is.
+// Create context for messages. Without a provider (isolated component tests) keys render as-is.
 export const TranslationContext = createContext<TranslationContextValue>({
 	t: ((key: string) => key) as TFunction,
-	language: FALLBACK_LANGUAGE,
+	language: LANGUAGE,
 })
 
-// Translation provider component
-const TranslationProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-	// Initialize with default configuration
-	const { i18n } = useTranslation()
-	const { language: extensionLanguage } = useExtensionShellState()
-	const requestedLanguage = extensionLanguage || FALLBACK_LANGUAGE
+// The language never changes, so one value serves every provider and keeps `t` stable.
+const value: TranslationContextValue = { t: i18next.getFixedT(LANGUAGE), language: LANGUAGE }
 
-	// Only the fallback locale ships in the entry chunk, so any other language
-	// has to fetch its bundles before i18next can resolve a key. Switching after
-	// the fetch is deliberate: until `changeLanguage` runs, the subtree keeps
-	// rendering whichever language is still active (`fallbackLng` on a cold
-	// start, the previous language on a warm switch) instead of English keys
-	// under the new language. A newer request cancels a fetch still in flight.
-	useEffect(() => {
-		let cancelled = false
+const TranslationProvider: React.FC<{ children: ReactNode }> = ({ children }) => (
+	<TranslationContext.Provider value={value}>{children}</TranslationContext.Provider>
+)
 
-		void loadLanguage(requestedLanguage).then(() => {
-			if (!cancelled) {
-				void i18n.changeLanguage(requestedLanguage)
-			}
-		})
-
-		return () => {
-			cancelled = true
-		}
-	}, [i18n, requestedLanguage])
-
-	const subscribe = useCallback(
-		(onLanguageChanged: () => void) => {
-			i18n.on("languageChanged", onLanguageChanged)
-
-			return () => i18n.off("languageChanged", onLanguageChanged)
-		},
-		[i18n],
-	)
-
-	const language = useSyncExternalStore(subscribe, () => i18n.language)
-
-	// `t` is bound to the active language, so its identity changes exactly when the language does.
-	// Memoized consumers (and React Compiler caches) depend on `t`, so they re-render on a switch
-	// instead of serving output translated in the previous language.
-	const value = useMemo(() => ({ t: i18n.getFixedT(language), language }), [i18n, language])
-
-	return <TranslationContext.Provider value={value}>{children}</TranslationContext.Provider>
-}
-
-// Custom hook for easy translations
+// Custom hook for messages
 export const useAppTranslation = () => useContext(TranslationContext)
 
 export default TranslationProvider

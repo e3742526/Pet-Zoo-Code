@@ -384,7 +384,6 @@ export type ExtensionState = Pick<
 	| "autoCloseZooOpenedFiles"
 	| "autoCloseZooOpenedFilesAfterUserEdited"
 	| "autoCloseZooOpenedNewFiles"
-	| "language"
 	| "modeApiConfigs"
 	| "customModePrompts"
 	| "customSupportPrompts"

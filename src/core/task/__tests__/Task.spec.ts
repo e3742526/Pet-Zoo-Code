@@ -2734,7 +2734,7 @@ describe("Cline", () => {
 			await getTaskTestAccess(task).getSystemPrompt(focusedProviderState)
 
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			const [, , , , , mode, , , , , , , settings] = systemPromptCall
+			const [, , , , , mode, , , , , , settings] = systemPromptCall
 			expect(mode).toBe("architect")
 			expect(settings).toMatchObject({ todoListEnabled: true })
 		})
@@ -2758,8 +2758,8 @@ describe("Cline", () => {
 			)
 
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 16 is the disabledTools parameter fed by `requestState?.disabledTools`.
-			expect(systemPromptCall[16]).toBeUndefined()
+			// Argument index 15 is the disabledTools parameter fed by `requestState?.disabledTools`.
+			expect(systemPromptCall[15]).toBeUndefined()
 		})
 
 		it("passes undefined disabledTools to the system prompt when the threaded snapshot is undefined", async () => {
@@ -2789,8 +2789,8 @@ describe("Cline", () => {
 			expect(getStateSpy).not.toHaveBeenCalled()
 			expect(hubSpy).toHaveBeenCalledTimes(1)
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 16 is the disabledTools parameter fed by `requestState?.disabledTools`.
-			expect(systemPromptCall[16]).toBeUndefined()
+			// Argument index 15 is the disabledTools parameter fed by `requestState?.disabledTools`.
+			expect(systemPromptCall[15]).toBeUndefined()
 
 			hubSpy.mockRestore()
 		})
@@ -2818,9 +2818,9 @@ describe("Cline", () => {
 
 			expect(getStateSpy).not.toHaveBeenCalled()
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 16 is disabledTools: the threaded snapshot's value,
+			// Argument index 15 is disabledTools: the threaded snapshot's value,
 			// not the value a provider-state re-read would have produced.
-			expect(systemPromptCall[16]).toEqual(["execute_command"])
+			expect(systemPromptCall[15]).toEqual(["execute_command"])
 		})
 
 		it("forwards non-empty disabledTools and modelInfo to the system prompt call", async () => {
@@ -2847,10 +2847,10 @@ describe("Cline", () => {
 			await expect(getTaskTestAccess(task).getSystemPrompt(snapshot)).resolves.toBe("mock system prompt")
 
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 16 is the disabledTools parameter fed by `requestState?.disabledTools`;
-			// index 17 is the modelInfo from `this.api.getModel().info`.
-			expect(systemPromptCall[16]).toEqual(["execute_command"])
-			expect(systemPromptCall[17]).toBe(modelInfo)
+			// Argument index 15 is the disabledTools parameter fed by `requestState?.disabledTools`;
+			// index 16 is the modelInfo from `this.api.getModel().info`.
+			expect(systemPromptCall[15]).toEqual(["execute_command"])
+			expect(systemPromptCall[16]).toBe(modelInfo)
 		})
 
 		it("fetches dynamic model metadata before reading model info for the prompt", async () => {
@@ -2889,8 +2889,8 @@ describe("Cline", () => {
 
 			expect(ensureModelFetched).toHaveBeenCalledTimes(1)
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 17 is modelInfo: it must be the post-fetch metadata.
-			expect(systemPromptCall[17]).toBe(fetchedInfo)
+			// Argument index 16 is modelInfo: it must be the post-fetch metadata.
+			expect(systemPromptCall[16]).toBe(fetchedInfo)
 		})
 
 		it("uses the threaded model-info snapshot and skips the fetch guard when one is provided", async () => {
@@ -2917,8 +2917,8 @@ describe("Cline", () => {
 			)
 
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 17 is modelInfo: the threaded snapshot, not the handler's.
-			expect(systemPromptCall[17]).toBe(threadedInfo)
+			// Argument index 16 is modelInfo: the threaded snapshot, not the handler's.
+			expect(systemPromptCall[16]).toBe(threadedInfo)
 			expect(ensureModelFetched).not.toHaveBeenCalled()
 		})
 
@@ -2983,9 +2983,9 @@ describe("Cline", () => {
 			await iterator.next()
 
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 16 is disabledTools: the snapshot value from the first
+			// Argument index 15 is disabledTools: the snapshot value from the first
 			// getState call, not the changed value from later reads.
-			expect(systemPromptCall[16]).toEqual(["execute_command"])
+			expect(systemPromptCall[15]).toEqual(["execute_command"])
 		})
 
 		it("threads the captured state snapshot into the system prompt when manually condensing", async () => {
@@ -7687,8 +7687,8 @@ describe("Cline", () => {
 			}
 
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 17 is modelInfo: the prompt used the captured snapshot.
-			expect(systemPromptCall[17]).toBe(fallbackInfo)
+			// Argument index 16 is modelInfo: the prompt used the captured snapshot.
+			expect(systemPromptCall[16]).toBe(fallbackInfo)
 			const [, , metadata] = requireDefined(createMessageSpy.mock.calls[0])
 			// Indexed-access type keeps the helper import-free (the spec does not
 			// import the OpenAI types) and metadata itself stays possibly-undefined.
@@ -7776,8 +7776,8 @@ describe("Cline", () => {
 			}
 
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 17 is modelInfo: the prompt used the captured snapshot.
-			expect(systemPromptCall[17]).toBe(fallbackInfo)
+			// Argument index 16 is modelInfo: the prompt used the captured snapshot.
+			expect(systemPromptCall[16]).toBe(fallbackInfo)
 			const [options] = requireDefined(vi.mocked(summarizeConversation).mock.calls.at(-1))
 			const toolNames = requireDefined(options.metadata?.tools).map((tool) => {
 				if (tool.type !== "function") {
@@ -7869,8 +7869,8 @@ describe("Cline", () => {
 			}
 
 			const systemPromptCall = requireDefined(vi.mocked(SYSTEM_PROMPT).mock.calls.at(-1))
-			// Argument index 17 is modelInfo: the prompt used the caller's snapshot.
-			expect(systemPromptCall[17]).toBe(threadedInfo)
+			// Argument index 16 is modelInfo: the prompt used the caller's snapshot.
+			expect(systemPromptCall[16]).toBe(threadedInfo)
 			// The threaded snapshot replaces the per-request guard entirely.
 			expect(safeSpy).not.toHaveBeenCalled()
 			// The cleaned request history resolves its model-dependent flags from

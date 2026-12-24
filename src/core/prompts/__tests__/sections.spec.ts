@@ -70,20 +70,20 @@ function makeSkillsManager(n: number): Pick<SkillsManager, "getSkillsForMode"> {
 }
 
 describe("addCustomInstructions", () => {
-	it("adds vscode language to custom instructions", async () => {
+	it("adds the English preference to custom instructions", async () => {
 		const result = await addCustomInstructions(
 			"mode instructions",
 			"global instructions",
 			"/test/path",
 			"test-mode",
-			{ language: "fr" },
+			{ language: "en" },
 		)
 
 		expect(result).toContain("Language Preference:")
-		expect(result).toContain('You should always speak and think in the "Français" (fr) language')
+		expect(result).toContain('You should always speak and think in the "English" (en) language')
 	})
 
-	it("works without vscode language", async () => {
+	it("works without a language preference", async () => {
 		const result = await addCustomInstructions(
 			"mode instructions",
 			"global instructions",

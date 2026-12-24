@@ -165,7 +165,6 @@ describe("App", () => {
 			showWelcome: false,
 			shouldShowAnnouncement: false,
 			experiments: {},
-			language: "en",
 			telemetrySetting: "enabled",
 		})
 	})
@@ -230,7 +229,6 @@ describe("App", () => {
 			showWelcome: false,
 			shouldShowAnnouncement: false,
 			experiments: {},
-			language: "en",
 			telemetrySetting: "enabled",
 			currentTaskId: "task-a" as string | undefined,
 		}
@@ -318,7 +316,6 @@ describe("App", () => {
 			showWelcome: true,
 			shouldShowAnnouncement: false,
 			experiments: {},
-			language: "en",
 			telemetrySetting: "enabled",
 		})
 
@@ -351,7 +348,6 @@ describe("App", () => {
 			showWelcome: true,
 			shouldShowAnnouncement: false,
 			experiments: {},
-			language: "en",
 			telemetrySetting: "enabled",
 		})
 
@@ -371,7 +367,6 @@ describe("App", () => {
 			showWelcome: true,
 			shouldShowAnnouncement: false,
 			experiments: {},
-			language: "en",
 			telemetrySetting: "enabled",
 		})
 

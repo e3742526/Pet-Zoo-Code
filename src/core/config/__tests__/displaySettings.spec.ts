@@ -11,9 +11,6 @@ describe("isInvalidDisplayValue", () => {
 		["dateFormat", "mdy"],
 		["dateFormat", "ymd"],
 		["showRelativeTimes", false],
-		["language", "de"],
-		["language", undefined],
-		["language", null],
 		["soundEnabled", "not a boolean"],
 		["constructor", "x"],
 		["toString", "y"],
@@ -26,8 +23,6 @@ describe("isInvalidDisplayValue", () => {
 		["timeFormat", 24],
 		["dateFormat", "dd/mm"],
 		["showRelativeTimes", "yes"],
-		["language", "xx-not-a-language"],
-		["language", 42],
 	])("rejects %s = %j", (key, value) => {
 		expect(isInvalidDisplayValue(key, value)).toBe(true)
 	})
@@ -52,11 +47,5 @@ describe("withoutInvalidDisplaySettings", () => {
 			mode: "code",
 		})
 		expect(onIgnored.mock.calls).toEqual([["timeFormat"], ["showRelativeTimes"]])
-	})
-
-	it("leaves the language to the caller: a language is not one of the three display settings", () => {
-		const values = { language: "xx" } as unknown as RooCodeSettings
-
-		expect(withoutInvalidDisplaySettings(values, vi.fn())).toEqual({ language: "xx" })
 	})
 })

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../../../i18n", () => ({
 	t: vi.fn((key: string) => key),
-	changeLanguage: vi.fn(),
 }))
 
 import { webviewMessageHandler } from "../webviewMessageHandler"

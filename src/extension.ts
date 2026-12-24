@@ -23,7 +23,6 @@ import { createOutputChannelLogger, createDualLogger } from "./utils/outputChann
 import { initializeNetworkProxy } from "./utils/networkProxy"
 
 import { Package } from "./shared/package"
-import { formatLanguage } from "./shared/language"
 import { getUserAllowedCommands } from "./core/auto-approval/configuredCommands"
 import { ContextProxy } from "./core/config/ContextProxy"
 import { setPersistenceTraceSink, tracePersistenceEvent } from "./core/task-persistence/persistenceTrace"
@@ -51,7 +50,6 @@ import {
 	registerTerminalActions,
 	CodeActionProvider,
 } from "./activate"
-import { initializeI18n } from "./i18n"
 
 /**
  * Built using https://github.com/microsoft/vscode-webview-ui-toolkit
@@ -141,9 +139,6 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Initialize telemetry service.
 	const telemetryService = TelemetryService.createInstance()
-
-	// Initialize i18n for internationalization support.
-	initializeI18n(context.globalState.get("language") ?? formatLanguage(vscode.env.language))
 
 	// Initialize terminal shell execution handlers.
 	TerminalRegistry.initialize()

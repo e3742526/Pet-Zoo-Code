@@ -17,7 +17,7 @@ import {
 	SquareTerminal,
 	FlaskConical,
 	TriangleAlert,
-	Globe,
+	Clock,
 	Info,
 	MessageSquare,
 	LucideIcon,
@@ -236,7 +236,6 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 		deniedCommands,
 		allowedMaxRequests,
 		allowedMaxCost,
-		language,
 		alwaysAllowExecute,
 		destructiveCommandGuardEnabled,
 		alwaysDenyUnapprovedCommands,
@@ -429,7 +428,6 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 				type: "updateSettings",
 				requestId: displaySaveId,
 				updatedSettings: {
-					language,
 					alwaysAllowReadOnly: alwaysAllowReadOnly ?? undefined,
 					alwaysAllowReadOnlyOutsideWorkspace: alwaysAllowReadOnlyOutsideWorkspace ?? undefined,
 					allowedReadFiles: allowedReadFiles ?? [],
@@ -653,7 +651,7 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 			{ id: "worktrees", icon: GitBranch },
 			{ id: "ui", icon: Glasses },
 			{ id: "experimental", icon: FlaskConical },
-			{ id: "language", icon: Globe },
+			{ id: "language", icon: Clock },
 			{ id: "about", icon: Info },
 		],
 		[], // No dependencies needed now
@@ -1205,7 +1203,6 @@ const SettingsView = forwardRef<SettingsViewRef, SettingsViewProps>(({ onDone, t
 					{/* Language Section */}
 					{activeTab === "language" && (
 						<LanguageSettings
-							language={language || "en"}
 							timeFormat={timeFormat}
 							dateFormat={dateFormat}
 							showRelativeTimes={showRelativeTimes}

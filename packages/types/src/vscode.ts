@@ -1,5 +1,3 @@
-import { z } from "zod"
-
 /**
  * CodeAction
  */
@@ -56,34 +54,3 @@ export const commandIds = [
 ] as const
 
 export type CommandId = (typeof commandIds)[number]
-
-/**
- * Language
- */
-
-export const languages = [
-	"ca",
-	"de",
-	"en",
-	"es",
-	"fr",
-	"hi",
-	"id",
-	"it",
-	"ja",
-	"ko",
-	"nl",
-	"pl",
-	"pt-BR",
-	"ru",
-	"tr",
-	"vi",
-	"zh-CN",
-	"zh-TW",
-] as const
-
-export const languagesSchema = z.enum(languages)
-
-export type Language = z.infer<typeof languagesSchema>
-
-export const isLanguage = (value: string): value is Language => languages.includes(value as Language)

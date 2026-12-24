@@ -50,9 +50,7 @@ mode: code
 
     - Ask the user what three areas should be highlighted.
     - Update relevant announcement files and documentation, including `webview-ui/src/components/chat/Announcement.tsx`, `README.md`, and the `latestAnnouncementId` in `src/core/webview/ClineProvider.ts`.
-    - Ask the user to confirm the English announcement before proceeding.
-    - Arrange translation updates for all supported locales affected by README, announcement, or package localization changes. Use the `/roo-translate` skill to propagate the updated `chat.json` announcement highlight keys and the "What's New" section to all supported locales.
-    - All 17 locale READMEs should contain a translated "What's New" section. Check each one and add a translated section where missing.
+    - Ask the user to confirm the announcement before proceeding.
 
 8. Create the release branch:
 
@@ -69,7 +67,7 @@ mode: code
 10. Open a single release PR with the fully generated release state.
 
     ```bash
-    git add CHANGELOG.md src/CHANGELOG.md src/package.json README.md locales/*/README.md src/package.nls*.json
+    git add CHANGELOG.md src/CHANGELOG.md src/package.json README.md src/package.nls.json
     # If generated or updated:
     git add webview-ui/src/components/chat/Announcement.tsx src/core/webview/ClineProvider.ts
     git commit -m "chore: prepare v[version] release"
@@ -79,7 +77,6 @@ mode: code
 
     - There is no separate version-bump PR in this flow.
     - The release PR should already contain the final version number and generated changelog updates.
-    - If the release includes translated README or package-localization updates, include those files in the same PR.
     - Let the release validation workflow and normal PR checks run before merge.
 
 11. Once the release PR is open and passing checks, get it approved by a reviewer before proceeding.

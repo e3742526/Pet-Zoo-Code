@@ -2,12 +2,9 @@ import fs from "fs/promises"
 import path from "path"
 import { Dirent } from "fs"
 
-import { isLanguage } from "@roo-code/types"
-
 import { isScopedRuleFile, taskRuleDirectories, ruleObservations, type AgentRuleScope } from "../agentRuleScope"
 import type { SystemPromptSettings } from "../types"
 
-import { LANGUAGES } from "../../../shared/language"
 import {
 	getRooDirectoriesForCwd,
 	getAllRooDirectoriesForCwd,
@@ -397,7 +394,7 @@ export async function addCustomInstructions(
 	cwd: string,
 	mode: string,
 	options: {
-		language?: string
+		language?: "en"
 		rooIgnoreInstructions?: string
 		settings?: SystemPromptSettings
 	} = {},
@@ -452,9 +449,8 @@ export async function addCustomInstructions(
 
 	// Add language preference if provided
 	if (options.language) {
-		const languageName = isLanguage(options.language) ? LANGUAGES[options.language] : options.language
 		sections.push(
-			`Language Preference:\nYou should always speak and think in the "${languageName}" (${options.language}) language unless the user gives you instructions below to do otherwise.`,
+			`Language Preference:\nYou should always speak and think in the "English" (en) language unless the user gives you instructions below to do otherwise.`,
 		)
 	}
 

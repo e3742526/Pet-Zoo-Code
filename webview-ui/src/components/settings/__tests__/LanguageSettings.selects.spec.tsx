@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { LanguageSettings } from "../LanguageSettings"
 
 vi.mock("@/i18n/TranslationContext", () => ({
-	useAppTranslation: () => ({ t: (key: string) => key }),
+	useAppTranslation: () => ({ t: (key: string) => key, language: "en" }),
 }))
 
 // Radix Select does not open in jsdom; a native <select> exercises the same handlers.
@@ -25,23 +25,15 @@ vi.mock("@src/components/ui", () => ({
 	SelectTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 	SelectValue: () => null,
 	SelectContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-	SelectGroup: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 	SelectItem: ({ value, children }: { value: string; children: React.ReactNode }) => (
 		<option value={value}>{children}</option>
 	),
 }))
 
 describe("LanguageSettings – select handlers", () => {
-	it("saves the chosen display language", () => {
-		const setCachedStateField = vi.fn()
-		render(<LanguageSettings language="en" setCachedStateField={setCachedStateField} />)
-		fireEvent.change(screen.getByTestId("select-en"), { target: { value: "fr" } })
-		expect(setCachedStateField).toHaveBeenCalledWith("language", "fr")
-	})
-
 	it("saves the chosen date order", () => {
 		const setCachedStateField = vi.fn()
-		render(<LanguageSettings language="en" dateFormat="auto" setCachedStateField={setCachedStateField} />)
+		render(<LanguageSettings dateFormat="auto" setCachedStateField={setCachedStateField} />)
 		fireEvent.change(screen.getByTestId("select-auto"), { target: { value: "ymd" } })
 		expect(setCachedStateField).toHaveBeenCalledWith("dateFormat", "ymd")
 	})

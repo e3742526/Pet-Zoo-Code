@@ -4,8 +4,6 @@ import React from "react"
 import { screen, waitFor, act } from "@/utils/test-utils"
 import { renderTranslated } from "@src/i18n/__tests__/renderTranslated"
 
-import i18next from "@src/i18n/setup"
-
 import ChatView, { ChatViewProps } from "../ChatView"
 
 interface ClineMessage {
@@ -94,10 +92,6 @@ const askMessages = (ask: string, text?: string): ClineMessage[] => [
 ]
 
 describe("ChatView approval button tooltips", () => {
-	beforeEach(async () => {
-		await i18next.changeLanguage("en")
-	})
-
 	it.each([
 		{
 			ask: "api_req_failed",

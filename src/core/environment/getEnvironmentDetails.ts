@@ -5,7 +5,6 @@ import * as vscode from "vscode"
 import pWaitFor from "p-wait-for"
 import delay from "delay"
 
-import { formatLanguage } from "../../shared/language"
 import { getApiMetrics } from "../../shared/getApiMetrics"
 import { listFiles } from "../../services/glob/list-files"
 import { TerminalRegistry } from "../../integrations/terminal/TerminalRegistry"
@@ -202,7 +201,7 @@ export async function getEnvironmentDetails(cline: Task, includeFileDetails: boo
 	const { id: modelId } = cline.api.getModel()
 
 	// Add current mode and any mode-specific warnings.
-	const { customModes, customModePrompts, customInstructions: globalCustomInstructions, language } = state ?? {}
+	const { customModes, customModePrompts, customInstructions: globalCustomInstructions } = state ?? {}
 
 	// Read the task-local mode, not the shared provider mode.
 	// A delegated child task may run in a different mode than its parent.
@@ -211,7 +210,6 @@ export async function getEnvironmentDetails(cline: Task, includeFileDetails: boo
 	const modeDetails = await getFullModeDetails(currentMode, customModes, customModePrompts, {
 		cwd: cline.cwd,
 		globalCustomInstructions,
-		language: language ?? formatLanguage(vscode.env.language),
 	})
 
 	details += `\n\n# Current Mode\n`

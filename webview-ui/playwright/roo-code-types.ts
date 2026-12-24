@@ -27,26 +27,3 @@ export const OpenAiServiceTier = {
 	Flex: "flex",
 	Priority: "priority",
 } as const
-
-const languages = [
-	"ca",
-	"de",
-	"en",
-	"es",
-	"fr",
-	"hi",
-	"id",
-	"it",
-	"ja",
-	"ko",
-	"nl",
-	"pl",
-	"pt-BR",
-	"ru",
-	"tr",
-	"vi",
-	"zh-CN",
-	"zh-TW",
-]
-
-export const isLanguage = (value: string) => languages.includes(value)

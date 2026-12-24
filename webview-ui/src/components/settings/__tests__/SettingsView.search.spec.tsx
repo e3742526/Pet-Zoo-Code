@@ -6,9 +6,7 @@ import type { ExtensionState } from "@roo-code/types"
 import { act, fireEvent, renderWithExtensionState, screen, waitFor } from "@/utils/test-utils"
 import { vscode } from "@/utils/vscode"
 import { createInitialExtensionState } from "@/context/ExtensionStateContext"
-import { TranslationContext } from "@/i18n/TranslationContext"
 import enSettings from "@/i18n/locales/en/settings.json"
-import esSettings from "@/i18n/locales/es/settings.json"
 
 import SettingsView, { sectionNames } from "../SettingsView"
 import { buildSettingsSearchIndex } from "../settingsSearchIndex"
@@ -18,7 +16,7 @@ beforeAll(async () => {
 	await translator.init({
 		lng: "en",
 		fallbackLng: "en",
-		resources: { en: { settings: enSettings }, es: { settings: esSettings } },
+		resources: { en: { settings: enSettings } },
 	})
 })
 
@@ -109,25 +107,4 @@ it.each([
 			section,
 		).toEqual(indexedControls.map(({ settingId }) => settingId))
 	}
-})
-
-it("refreshes search labels when the display language changes", () => {
-	vi.spyOn(vscode, "postMessage").mockImplementation(() => {})
-	const onDone = vi.fn()
-	const view = (language: string) => (
-		<TranslationContext.Provider value={{ t: translator.getFixedT(language), language }}>
-			<SettingsView targetSection="language" onDone={onDone} />
-		</TranslationContext.Provider>
-	)
-	const { rerender } = renderWithExtensionState(view("en"))
-	const input = screen.getByTestId("settings-search-input")
-	const fontSizeResult = () => document.getElementById("settings-search-result-ui-chat-font-size")
-
-	fireEvent.focus(input)
-	fireEvent.change(input, { target: { value: enSettings.ui.chatFontSize.label } })
-	expect(fontSizeResult()).toHaveTextContent(enSettings.ui.chatFontSize.label)
-
-	rerender(view("es"))
-	fireEvent.change(input, { target: { value: esSettings.ui.chatFontSize.label } })
-	expect(fontSizeResult()).toHaveTextContent(esSettings.ui.chatFontSize.label)
 })

@@ -784,7 +784,7 @@ describe("webviewMessageHandler - theme fixture probes", () => {
 	})
 })
 
-import { changeLanguage, t } from "../../../i18n"
+import { t } from "../../../i18n"
 
 vi.mock("vscode", () => {
 	const showInformationMessage = vi.fn()
@@ -813,7 +813,6 @@ vi.mock("vscode", () => {
 })
 
 vi.mock("../../../i18n", () => ({
-	changeLanguage: vi.fn(),
 	t: vi.fn((key: string, args?: Record<string, any>) => {
 		// For the delete confirmation with rules, we need to return the interpolated string
 		if (key === "common:confirmation.delete_custom_mode_with_rules" && args) {
@@ -3361,33 +3360,15 @@ describe("updateSettings with the display settings", () => {
 		expect(mockClineProvider.postStateToWebviewWithoutClineMessages).toHaveBeenCalledTimes(1)
 	})
 
-	it.each([["de"], ["ja"], ["zh-TW"]])("applies and stores the display language %s", async (language) => {
-		await save({ language })
-
-		expect(changeLanguage).toHaveBeenCalledWith(language)
-		expect(mockClineProvider.contextProxy.setValue).toHaveBeenCalledWith("language", language)
-	})
-
-	it.each([[undefined], [null]])("uses the default language for %s", async (language) => {
-		await save({ language })
-
-		expect(changeLanguage).toHaveBeenCalledWith("en")
-		expect(mockClineProvider.contextProxy.setValue).toHaveBeenCalledWith("language", "en")
-	})
-
 	it.each([
 		["timeFormat", "13h"],
 		["timeFormat", 24],
 		["dateFormat", "dd/mm"],
 		["showRelativeTimes", "yes"],
-		["language", "xx-not-a-language"],
-		["language", 42],
-		["language", ""],
 	])("ignores %s = %j, and says so in the log", async (key, value) => {
 		await save({ [key]: value })
 
 		expect(mockClineProvider.contextProxy.setValue).not.toHaveBeenCalledWith(key, expect.anything())
-		expect(changeLanguage).not.toHaveBeenCalled()
 		expect(mockClineProvider.log).toHaveBeenCalledWith(`[updateSettings] Ignored an invalid value for ${key}`)
 	})
 

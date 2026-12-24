@@ -9,7 +9,6 @@ import pWaitFor from "p-wait-for"
 import * as vscode from "vscode"
 
 import {
-	type Language,
 	type GlobalState,
 	type ClineMessage,
 	type TelemetrySetting,
@@ -67,7 +66,7 @@ import {
 	handleOpenRuleFile,
 	handleOpenRulesDirectory,
 } from "./rulesMessageHandler"
-import { changeLanguage, t } from "../../i18n"
+import { t } from "../../i18n"
 import { Package } from "../../shared/package"
 import { type RouterName, toRouterName } from "../../shared/api"
 import { MessageEnhancer } from "./messageEnhancer"
@@ -859,9 +858,6 @@ export const webviewMessageHandler = async (
 						newValue = agentSupervisorSchema.parse(value)
 					} else if (key === "promptShortcuts") {
 						newValue = promptShortcutsSchema.optional().parse(value)
-					} else if (key === "language") {
-						newValue = value ?? "en"
-						changeLanguage(newValue as Language)
 					} else if (key === "allowedCommands") {
 						const commands = value ?? []
 

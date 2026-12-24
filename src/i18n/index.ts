@@ -1,31 +1,11 @@
-import i18next, { ensureLanguageLoaded } from "./setup"
+import i18next from "./setup"
 
 /**
- * Initialize i18next with the specified language
+ * Get an English message by its key. The extension has no other language.
  *
- * @param language The language code to use
- */
-export function initializeI18n(language: string): void {
-	ensureLanguageLoaded(language)
-	i18next.changeLanguage(language)
-}
-
-/**
- * Change the current language
- *
- * @param language The language code to change to
- */
-export function changeLanguage(language: string): void {
-	ensureLanguageLoaded(language)
-	i18next.changeLanguage(language)
-}
-
-/**
- * Translate a string using i18next
- *
- * @param key The translation key, can use namespace with colon, e.g. "common:welcome"
+ * @param key The message key, can use namespace with colon, e.g. "common:welcome"
  * @param options Options for interpolation or pluralization
- * @returns The translated string
+ * @returns The message
  */
 export function t(key: string, options?: Record<string, unknown>): string {
 	return i18next.t(key, options)

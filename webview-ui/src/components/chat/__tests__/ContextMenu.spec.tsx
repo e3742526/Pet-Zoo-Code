@@ -4,7 +4,6 @@ import { fireEvent, screen } from "@testing-library/react"
 
 import type { Command } from "@roo-code/types"
 
-import i18next from "@src/i18n/setup"
 import { renderTranslated } from "@src/i18n/__tests__/renderTranslated"
 import { ContextMenuOptionType } from "@src/utils/context-mentions"
 import { vscode } from "@src/utils/vscode"
@@ -20,7 +19,7 @@ const commands: Command[] = [{ name: "review", source: "project", description: "
 const renderMenu = (props: Partial<React.ComponentProps<typeof ContextMenu>> = {}) => {
 	const onSelect = vi.fn()
 	const setSelectedIndex = vi.fn()
-	const { setLanguage } = renderTranslated(
+	renderTranslated(
 		<ContextMenu
 			onSelect={onSelect}
 			searchQuery=""
@@ -33,13 +32,12 @@ const renderMenu = (props: Partial<React.ComponentProps<typeof ContextMenu>> = {
 			{...props}
 		/>,
 	)
-	return { onSelect, setSelectedIndex, setLanguage }
+	return { onSelect, setSelectedIndex }
 }
 
 describe("ContextMenu", () => {
 	beforeEach(async () => {
 		vi.mocked(vscode.postMessage).mockClear()
-		await i18next.changeLanguage("en")
 	})
 
 	it("renders the default mention options with translated labels", () => {
@@ -98,23 +96,5 @@ describe("ContextMenu", () => {
 			tab: "settings",
 			values: { section: "slashCommands" },
 		})
-	})
-
-	it("follows a UI language change without remounting", async () => {
-		const { setLanguage } = renderMenu({ searchQuery: "/", commands })
-
-		await setLanguage("es")
-
-		expect(screen.getByText(/Gestiona tus comandos de barra/)).toBeInTheDocument()
-		expect(screen.getByTitle("Administrar comandos de barra en la configuración")).toBeInTheDocument()
-	})
-
-	it("relabels the default options after a language change", async () => {
-		const { setLanguage } = renderMenu()
-
-		await setLanguage("es")
-
-		expect(screen.getByText("Problemas")).toBeInTheDocument()
-		expect(screen.getByText("Pega la URL para obtener el contenido")).toBeInTheDocument()
 	})
 })

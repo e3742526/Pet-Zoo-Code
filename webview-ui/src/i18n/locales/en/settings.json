@@ -41,7 +41,7 @@
 		"prompts": "Prompts",
 		"ui": "UI",
 		"experimental": "Experimental",
-		"language": "Language",
+		"language": "Date & Time",
 		"about": "About Dory Code"
 	},
 	"about": {
@@ -598,10 +598,7 @@
 		"openAiStrictToolSchemas": "Strict tool schemas (strict: true)",
 		"openAiStrictToolSchemasDescription": "Send strict: true with tool schemas to enable strict schema adherence. Disable to use non-strict tool calling.",
 		"openAiUseResponsesApi": "Use Responses API",
-		"openAiUseResponsesApiDescription": "Send requests to the Responses API (/responses) instead of Chat Completions (/chat/completions). Enable this for endpoints that require the Responses API to combine reasoning (reasoning_effort) with tool use, such as Azure OpenAI deployments of GPT-6.1 Terra.",
-		"azureOpenAiBaseUrlPlaceholder": "https://<resource>.openai.azure.com/openai",
-		"azureOpenAiDeploymentName": "Azure deployment name",
-		"azureOpenAiDeploymentNameDescription": "Enter the deployment name from Azure AI Studio, not the underlying model name.",
+		"openAiUseResponsesApiDescription": "Send requests to the Responses API (/responses) instead of Chat Completions (/chat/completions). Enable this for endpoints that require the Responses API to combine reasoning (reasoning_effort) with tool use.",
 		"getOpenAiApiKey": "Get OpenAI API Key",
 		"mistralApiKey": "Mistral API Key",
 		"getMistralApiKey": "Get Mistral / Codestral API Key",
@@ -828,7 +825,7 @@
 		"profile": "Review model",
 		"rules": "Local checks only",
 		"missing": "Profile unavailable",
-		"privacy": "Choose a separate local Ollama or LM Studio profile, or an OpenAI Compatible profile. Model reviews send short excerpts of the request and recent activity to that profile. Remote reviews can incur charges.",
+		"privacy": "Choose a separate local Ollama or LM Studio profile, or an OpenAI Compatible profile. Model reviews send short excerpts of the request and recent activity to that profile. Remote reviews can incur charges. A review can take up to 2 minutes and does not block the task. A fast model that does not reason works best.",
 		"interval": "Delay before a stall warning",
 		"stalls": "Check for stalls and delayed messages",
 		"repetition": "Check for repeated actions, errors and high token use",
@@ -1098,8 +1095,6 @@
 		"enableStreaming": "Enable streaming",
 		"enableR1Format": "Enable R1 model parameters",
 		"enableR1FormatTips": "Must be enabled when using R1 models such as QWQ to prevent 400 errors",
-		"useAzure": "Use Azure",
-		"azureApiVersion": "Set Azure API version",
 		"gemini": {
 			"freeRequests_one": "* Free up to {{count}} request per minute. After that, billing depends on prompt size.",
 			"freeRequests_other": "* Free up to {{count}} requests per minute. After that, billing depends on prompt size.",
@@ -1210,14 +1205,10 @@
 		"tooltip": "For faster processing of API requests, try the priority processing service tier. For lower prices with higher latency, try the flex processing tier."
 	},
 	"language": {
-		"description": "Language and date/time display.",
-		"languageTitle": "Language",
-		"displayLanguage": "Display language",
-		"displayLanguageDescription": "Language for Dory Code's interface.",
-		"dateTimeTitle": "Date & time",
+		"description": "Date and time display.",
 		"timeFormat": {
 			"label": "Time format",
-			"description": "Auto follows your display language.",
+			"description": "Auto uses the English (US) format.",
 			"options": {
 				"auto": "Auto",
 				"12h": "12-hour",

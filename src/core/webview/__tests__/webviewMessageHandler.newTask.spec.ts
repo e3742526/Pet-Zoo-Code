@@ -6,7 +6,6 @@ import type { WebviewMessage } from "../../../shared/WebviewMessage"
 
 vi.mock("../../../i18n", () => ({
 	t: vi.fn((key: string) => key),
-	changeLanguage: vi.fn(),
 }))
 
 vi.mock("vscode", () => ({

@@ -103,7 +103,6 @@ import { generatedSegments, joinSegments } from "../../shared/mentionSegments"
 import { GlobalFileNames } from "../../shared/globalFileNames"
 import { Mode, defaultModeSlug, getModeBySlug } from "../../shared/modes"
 import { experimentDefault } from "../../shared/experiments"
-import { formatLanguage } from "../../shared/language"
 import { WebviewMessage } from "../../shared/WebviewMessage"
 import { EMBEDDING_MODEL_PROFILES } from "../../shared/embeddingModels"
 import { ProfileValidator } from "../../shared/ProfileValidator"
@@ -3269,7 +3268,6 @@ export class ClineProvider
 			telemetrySetting,
 			showRooIgnoredFiles,
 			enableSubfolderRules,
-			language,
 			maxImageFileSize,
 			maxTotalImageSize,
 			historyPreviewCollapsed,
@@ -3402,7 +3400,6 @@ export class ClineProvider
 			telemetrySetting,
 			showRooIgnoredFiles: showRooIgnoredFiles ?? false,
 			enableSubfolderRules: enableSubfolderRules ?? false,
-			language: language ?? formatLanguage(vscode.env.language),
 			renderContext: this.renderContext,
 			maxImageFileSize: maxImageFileSize ?? 5,
 			maxTotalImageSize: maxTotalImageSize ?? 20,
@@ -3593,7 +3590,6 @@ export class ClineProvider
 			terminalProfile: stateValues.terminalProfile,
 			showWorktreesInHomeScreen: stateValues.showWorktreesInHomeScreen ?? DEFAULT_SHOW_WORKTREES_IN_HOME_SCREEN,
 			mode: stateValues.mode ?? defaultModeSlug,
-			language: stateValues.language ?? formatLanguage(vscode.env.language),
 			mcpEnabled: stateValues.mcpEnabled ?? true,
 			mcpServers: serversForWebview(this.mcpHub?.getAllServers() ?? []),
 			currentApiConfigName: stateValues.currentApiConfigName ?? "default",
@@ -4652,7 +4648,7 @@ export class ClineProvider
 	}
 
 	private async getTaskProperties(): Promise<DynamicAppProperties & TaskProperties> {
-		const { language = "en", mode, apiConfiguration } = await this.getState()
+		const { mode, apiConfiguration } = await this.getState()
 
 		const task = this.getCurrentTask()
 		const todoList = task?.todoList
@@ -4670,7 +4666,7 @@ export class ClineProvider
 		const apiProvider = apiConfiguration?.apiProvider
 
 		return {
-			language,
+			language: "en",
 			mode,
 			taskId: task?.taskId,
 			parentTaskId: task?.parentTaskId,

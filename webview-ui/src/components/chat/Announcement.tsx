@@ -18,8 +18,7 @@ interface AnnouncementProps {
  * announcement will render. As soon as an announcement is shown, the id will be
  * updated in state. This ensures that announcements are not shown more than
  * once, even if the user doesn't close it themselves.
- * Release-specific copy uses `chat.json` announcement keys. English is drafted
- * first; other locales are updated separately after the copy is approved.
+ * Release-specific copy uses `chat.json` announcement keys.
  */
 
 // Brand names and paths from Simple Icons (CC0 1.0).

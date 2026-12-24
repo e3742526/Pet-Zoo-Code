@@ -3,13 +3,10 @@ import { VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group"
 
 import { useAppTranslation } from "@/i18n/TranslationContext"
-import type { Language } from "@roo-code/types"
-
-import { LANGUAGES } from "@roo/language"
 
 import { cn } from "@src/lib/utils"
 import { formatDateOnly, formatDateTime, formatTimeOnly, type DateFormat, type TimeFormat } from "@src/utils/format"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@src/components/ui"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@src/components/ui"
 
 import { SetCachedStateField } from "./types"
 import { SectionHeader } from "./SectionHeader"
@@ -23,15 +20,13 @@ const DATE_FORMATS: DateFormat[] = ["auto", "mdy", "dmy", "ymd"]
 const SAMPLE_TS = new Date(2026, 9, 27, 14, 41, 0).getTime()
 
 type LanguageSettingsProps = HTMLAttributes<HTMLDivElement> & {
-	language: string
 	timeFormat?: TimeFormat
 	dateFormat?: DateFormat
 	showRelativeTimes?: boolean
-	setCachedStateField: SetCachedStateField<"language" | "timeFormat" | "dateFormat" | "showRelativeTimes">
+	setCachedStateField: SetCachedStateField<"timeFormat" | "dateFormat" | "showRelativeTimes">
 }
 
 export const LanguageSettings = ({
-	language,
 	timeFormat = "auto",
 	dateFormat = "auto",
 	showRelativeTimes = true,
@@ -39,10 +34,9 @@ export const LanguageSettings = ({
 	className,
 	...props
 }: LanguageSettingsProps) => {
-	const { t } = useAppTranslation()
+	const { t, language } = useAppTranslation()
 
-	// Three short Intl calls, computed on every render. They use the language selected above, not the
-	// saved one, so "auto" previews the new language before Save.
+	// Three short Intl calls, computed on every render.
 	const preview = {
 		chatTime: formatTimeOnly(SAMPLE_TS, language, timeFormat),
 		dateExample: formatDateOnly(SAMPLE_TS, language, dateFormat),
@@ -57,40 +51,7 @@ export const LanguageSettings = ({
 
 			<Section>
 				<div className="flex flex-col gap-6">
-					<div className="flex flex-col gap-3">
-						<SubTitle>{t("settings:language.languageTitle")}</SubTitle>
-						<SearchableSetting settingId="language-select">
-							<div className="flex flex-col gap-1">
-								<label htmlFor="display-language-select" className="font-medium">
-									{t("settings:language.displayLanguage")}
-								</label>
-								<Select
-									value={language}
-									onValueChange={(value) => setCachedStateField("language", value as Language)}>
-									<SelectTrigger id="display-language-select" className="w-full">
-										<SelectValue placeholder={t("settings:common.select")} />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectGroup>
-											{Object.entries(LANGUAGES).map(([code, name]) => (
-												<SelectItem key={code} value={code}>
-													{name}
-													<span className="text-muted-foreground">({code})</span>
-												</SelectItem>
-											))}
-										</SelectGroup>
-									</SelectContent>
-								</Select>
-								<div className="text-vscode-descriptionForeground text-sm">
-									{t("settings:language.displayLanguageDescription")}
-								</div>
-							</div>
-						</SearchableSetting>
-					</div>
-
 					<div className="flex flex-col gap-4">
-						<SubTitle>{t("settings:language.dateTimeTitle")}</SubTitle>
-
 						{/* Time format: segmented control, as in the design */}
 						<SearchableSetting settingId="language-time-format">
 							<div className="flex flex-col gap-1.5">
@@ -205,7 +166,3 @@ export const LanguageSettings = ({
 		</div>
 	)
 }
-
-const SubTitle = ({ children }: { children: React.ReactNode }) => (
-	<h4 className="m-0 text-xs font-semibold uppercase tracking-wide text-vscode-descriptionForeground">{children}</h4>
-)

@@ -199,9 +199,9 @@ describe("ExtensionStateContext", () => {
 		const shellRender = vi.fn()
 		const historyRender = vi.fn()
 		const Shell = () => {
-			const { language } = useExtensionShellState()
-			shellRender(language)
-			return <span data-testid="shell-language">{language}</span>
+			const { renderContext } = useExtensionShellState()
+			shellRender(renderContext)
+			return <span data-testid="shell-context">{renderContext}</span>
 		}
 		const History = () => {
 			const { taskHistory, timeFormat } = useExtensionHistoryState()
@@ -210,7 +210,7 @@ describe("ExtensionStateContext", () => {
 		}
 		const first: ClineMessage = { type: "say", say: "text", ts: 1, text: "Initial", partial: true }
 		render(
-			<ExtensionStateContextProvider initialState={{ clineMessages: [first], language: "en" }}>
+			<ExtensionStateContextProvider initialState={{ clineMessages: [first], renderContext: "sidebar" }}>
 				<Shell />
 				<History />
 				<TestComponent />
@@ -239,8 +239,8 @@ describe("ExtensionStateContext", () => {
 		expect(screen.getByTestId("history-state")).toHaveTextContent("1 auto")
 		expect(shellRender).not.toHaveBeenCalled()
 
-		post({ type: "state", state: { language: "fr", timeFormat: "24h" } })
-		expect(screen.getByTestId("shell-language")).toHaveTextContent("fr")
+		post({ type: "state", state: { renderContext: "editor", timeFormat: "24h" } })
+		expect(screen.getByTestId("shell-context")).toHaveTextContent("editor")
 		expect(screen.getByTestId("history-state")).toHaveTextContent("1 24h")
 	})
 
@@ -757,7 +757,9 @@ describe("ExtensionStateContext", () => {
 			window.dispatchEvent(
 				new MessageEvent("message", { data: { type: "state", state: { currentTaskId: "task-a" } } }),
 			)
-			window.dispatchEvent(new MessageEvent("message", { data: { type: "state", state: { language: "en" } } }))
+			window.dispatchEvent(
+				new MessageEvent("message", { data: { type: "state", state: { renderContext: "sidebar" } } }),
+			)
 		})
 		expect(clearSpy).not.toHaveBeenCalled()
 

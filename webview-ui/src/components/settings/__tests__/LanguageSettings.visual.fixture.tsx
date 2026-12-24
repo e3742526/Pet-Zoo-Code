@@ -6,14 +6,13 @@ import { AppProviders } from "../../../../playwright/AppProviders"
 import type { SetCachedStateField } from "../types"
 import { LanguageSettings } from "../LanguageSettings"
 
-/** The Language tab with a 24-hour clock, a year-first date, and absolute times in history. */
+/** The Date & Time tab with a 24-hour clock, a year-first date, and absolute times in history. */
 export function LanguageSettingsStory() {
 	const [state, setState] = useState<{
-		language: string
 		timeFormat: TimeFormat
 		dateFormat: DateFormat
 		showRelativeTimes: boolean
-	}>({ language: "en", timeFormat: "24h", dateFormat: "ymd", showRelativeTimes: false })
+	}>({ timeFormat: "24h", dateFormat: "ymd", showRelativeTimes: false })
 
 	const setCachedStateField: SetCachedStateField<keyof ExtensionStateContextType> = (field, value) =>
 		setState((current) => ({ ...current, [field]: value }))

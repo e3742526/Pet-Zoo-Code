@@ -4999,14 +4999,6 @@ describe("ClineProvider", () => {
 		expect(state.alwaysDenyUnapprovedCommands).toBe(false)
 	})
 
-	test("language is set to VSCode language", async () => {
-		// Mock VSCode language as Spanish
-		;(vscode.env as any).language = "pt-BR"
-
-		const state = await provider.getState()
-		expect(state.language).toBe("pt-BR")
-	})
-
 	test("writeDelayMs defaults to DEFAULT_WRITE_DELAY_MS", async () => {
 		// Mock globalState.get to return undefined for writeDelayMs (typed reassignment,
 		// same pattern as the customModePrompts test below — Memento.get has no mock type)

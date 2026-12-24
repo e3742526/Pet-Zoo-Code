@@ -27,7 +27,6 @@ export const generateSystemPrompt = async (provider: ClineProvider, message: Web
 		customInstructions,
 		mcpEnabled,
 		experiments,
-		language,
 		enableSubfolderRules,
 		disabledTools,
 	} = await provider.getState()
@@ -102,7 +101,6 @@ export const generateSystemPrompt = async (provider: ClineProvider, message: Web
 		customModes,
 		customInstructions,
 		experiments,
-		language,
 		rooIgnoreInstructions,
 		{
 			todoListEnabled: apiConfiguration?.todoListEnabled ?? true,

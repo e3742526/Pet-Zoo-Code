@@ -222,7 +222,6 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			experiments,
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 		)
 
@@ -243,7 +242,6 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes,
 			undefined, // globalCustomInstructions
 			experiments,
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 		)
 
@@ -262,14 +260,13 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes,
 			undefined, // globalCustomInstructions
 			experiments,
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 		)
 
 		expect(prompt).toMatchFileSnapshot("./__snapshots__/system-prompt/with-undefined-mcp-hub.snap")
 	})
 
-	it("should include vscode language in custom instructions", async () => {
+	it("should ask for English when the editor uses another language", async () => {
 		// Mock vscode.env.language
 		const vscode = vi.mocked(await import("vscode")) as any
 		vscode.env = { language: "es" }
@@ -310,12 +307,11 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			undefined, // experiments
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 		)
 
 		expect(prompt).toContain("Language Preference:")
-		expect(prompt).toContain('You should always speak and think in the "es" language')
+		expect(prompt).toContain('You should always speak and think in the "en" language')
 
 		// Reset mock
 		vscode.env = { language: "en" }
@@ -369,7 +365,6 @@ describe("SYSTEM_PROMPT", () => {
 			customModes, // customModes
 			"Global instructions", // globalCustomInstructions
 			experiments,
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 		)
 
@@ -403,7 +398,6 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			undefined, // experiments
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 		)
 
@@ -432,7 +426,6 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			undefined, // experiments
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 		)
 
@@ -458,7 +451,6 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			experiments,
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 			settings, // settings
 		)
@@ -486,7 +478,6 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			experiments,
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 			settings, // settings
 		)
@@ -514,7 +505,6 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			experiments,
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 			settings, // settings
 		)
@@ -542,7 +532,6 @@ describe("SYSTEM_PROMPT", () => {
 			undefined, // customModes
 			undefined, // globalCustomInstructions
 			experiments,
-			undefined, // language
 			undefined, // rooIgnoreInstructions
 			settings, // settings
 		)
@@ -606,7 +595,6 @@ describe("SYSTEM_PROMPT", () => {
 				customModes, // customModes
 				undefined, // globalCustomInstructions
 				experiments,
-				undefined, // language
 				undefined, // rooIgnoreInstructions
 			)
 
@@ -684,7 +672,6 @@ describe("SYSTEM_PROMPT", () => {
 				extra.customModes,
 				undefined, // globalCustomInstructions
 				experiments,
-				undefined, // language
 				undefined, // rooIgnoreInstructions
 				extra.settings ?? fullToolSettings, // settings
 				undefined, // todoList

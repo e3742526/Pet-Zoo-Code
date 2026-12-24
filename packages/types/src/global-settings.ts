@@ -13,7 +13,6 @@ import {
 import { telemetrySettingsSchema } from "./telemetry.js"
 import { toolNamesSchema } from "./tool.js"
 import { type Keys } from "./type-fu.js"
-import { languagesSchema } from "./vscode.js"
 import { providerIdentifiers } from "./provider-identifiers.js"
 import { promptShortcutsSchema } from "./prompt-shortcuts.js"
 
@@ -285,8 +284,6 @@ export const globalSettingsSchema = z.object({
 	codebaseIndexModels: codebaseIndexModelsSchema.optional(),
 	codebaseIndexConfig: codebaseIndexConfigSchema.optional(),
 
-	language: languagesSchema.optional(),
-
 	telemetrySetting: telemetrySettingsSchema.optional(),
 
 	mcpEnabled: z.boolean().optional(),
@@ -308,12 +305,12 @@ export const globalSettingsSchema = z.object({
 	 */
 	chatFontSize: z.number().int().min(8).max(32).nullish(),
 	/**
-	 * Clock format used when rendering timestamps. "auto" follows the display language's locale.
+	 * Clock format used when rendering timestamps. "auto" uses the English (US) format.
 	 * @default "auto"
 	 */
 	timeFormat: z.enum(["auto", "12h", "24h"]).optional(),
 	/**
-	 * How dates are written. "auto" follows the display language's locale.
+	 * How dates are written. "auto" uses the English (US) format.
 	 * @default "auto"
 	 */
 	dateFormat: z.enum(["auto", "mdy", "dmy", "ymd"]).optional(),

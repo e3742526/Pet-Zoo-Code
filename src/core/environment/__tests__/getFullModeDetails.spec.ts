@@ -62,7 +62,6 @@ describe("getFullModeDetails", () => {
 		const options = {
 			cwd: "/test/path",
 			globalCustomInstructions: "Global instructions",
-			language: "en",
 		}
 
 		await getFullModeDetails("debug", undefined, undefined, options)
@@ -72,16 +71,13 @@ describe("getFullModeDetails", () => {
 			"Global instructions",
 			"/test/path",
 			"debug",
-			{ language: "en" },
 		)
 	})
 
 	it("passes empty global instructions when cwd is provided without them", async () => {
 		const result = await getFullModeDetails("debug", undefined, undefined, { cwd: "/test/path" })
 
-		expect(addCustomInstructions).toHaveBeenCalledWith(expect.any(String), "", "/test/path", "debug", {
-			language: undefined,
-		})
+		expect(addCustomInstructions).toHaveBeenCalledWith(expect.any(String), "", "/test/path", "debug")
 		expect(result.customInstructions).toBe("Combined instructions")
 	})
 

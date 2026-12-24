@@ -109,12 +109,12 @@ it.each([
 	{
 		provider: { apiProvider: providerIdentifiers.ollama, ollamaModelId: "small" },
 		url: "http://localhost:11434/api/chat",
-		budget: { options: { num_predict: 64 } },
+		budget: { options: { num_predict: 2048 } },
 	},
 	{
 		provider: { apiProvider: providerIdentifiers.lmstudio, lmStudioModelId: "small" },
 		url: "http://localhost:1234/v1/chat/completions",
-		budget: { max_tokens: 64 },
+		budget: { max_tokens: 2048 },
 	},
 	{
 		provider: {
@@ -123,7 +123,7 @@ it.each([
 			openAiModelId: "small",
 		},
 		url: "https://example.org/v1/chat/completions",
-		budget: { max_tokens: 64 },
+		budget: { max_tokens: 2048 },
 	},
 ])("limits review data and tokens for $url", async ({ provider, url, budget }) => {
 	const fetchMock = vi
@@ -194,9 +194,11 @@ it("stops a hanging assessment on its deadline and keeps monitoring", async () =
 		settings.interval = "2"
 		profile.mockReturnValueOnce(new Promise(() => {}))
 		supervisor.tick(2 * minute)
-		expect(timeout).toHaveBeenCalledWith(8000)
+		expect(timeout).toHaveBeenCalledWith(2 * minute)
 		deadline.abort()
-		await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining("unavailable")))
+		await vi.waitFor(() =>
+			expect(notify).toHaveBeenCalledWith(expect.stringContaining("did not answer in 2 minutes")),
+		)
 		task.clineMessages.push(request(3 * minute))
 		supervisor.tick(3 * minute)
 		supervisor.tick(6 * minute)
@@ -304,4 +306,117 @@ it("sends the custom headers of an OpenAI Compatible profile", async () => {
 	expect(headers.get("authorization")).toBe("Custom token")
 	expect(headers.get("content-type")).toBe("application/json")
 	expect(headers.get("x-gateway")).toBe("team")
+})
+
+const openAiProfile = {
+	name: "gateway",
+	apiProvider: providerIdentifiers.openai,
+	openAiBaseUrl: "https://example.org/v1",
+	openAiModelId: "reasoner",
+}
+
+it.each(["<think>is it stalled? ok</think>\n\nStalled", "no opening tag</think>stalled", "**Stalled.**"])(
+	"reads the verdict from %j",
+	async (content) => {
+		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ message: { content } })))
+		const { supervisor, settings, notify } = setup()
+		settings.profileId = "local"
+		supervisor.tick(2 * minute)
+		await vi.waitFor(() => expect(notify).toHaveBeenCalledWith("The model found a possible delay."))
+	},
+)
+
+it.each([
+	{ provider: undefined, reply: { message: { content: "" }, done_reason: "length" } },
+	{ provider: undefined, reply: { message: { content: "<think>ok" }, done_reason: "length" } },
+	{ provider: openAiProfile, reply: { choices: [{ message: { content: null }, finish_reason: "length" }] } },
+])("explains a review that ends at the token limit: $reply", async ({ provider, reply }) => {
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(reply)))
+	const { supervisor, settings, notify, profile } = setup()
+	settings.profileId = "local"
+	if (provider) profile.mockResolvedValue(provider)
+	supervisor.tick(2 * minute)
+	await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining("used its token limit")))
+})
+
+it.each([
+	{ provider: undefined, rejected: "think", retry: { options: { num_predict: 2048 } } },
+	{ provider: openAiProfile, rejected: "max_tokens", retry: { max_completion_tokens: 2048 } },
+])("retries once when the server rejects $rejected", async ({ provider, rejected, retry }) => {
+	const fetchMock = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(new Response("", { status: 400 }))
+		.mockResolvedValueOnce(
+			Response.json({ message: { content: "stalled" }, choices: [{ message: { content: "stalled" } }] }),
+		)
+	vi.stubGlobal("fetch", fetchMock)
+	const { supervisor, settings, notify, profile } = setup()
+	settings.profileId = "local"
+	if (provider) profile.mockResolvedValue(provider)
+	supervisor.tick(2 * minute)
+	await vi.waitFor(() => expect(notify).toHaveBeenCalledWith("The model found a possible delay."))
+	const [first, second] = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+	expect(first).toHaveProperty(rejected)
+	expect(second).not.toHaveProperty(rejected)
+	expect(second).toMatchObject(retry)
+})
+
+it("does not retry other server errors", async () => {
+	const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 500 }))
+	vi.stubGlobal("fetch", fetchMock)
+	const { supervisor, settings, notify } = setup()
+	settings.profileId = "local"
+	supervisor.tick(2 * minute)
+	await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining("unavailable")))
+	expect(fetchMock).toHaveBeenCalledOnce()
+})
+
+/** A review that answers only when the test tells it to. */
+function slowReview() {
+	let answer = (_content: string) => {}
+	const fetchMock = vi.fn<typeof fetch>().mockImplementation(
+		() =>
+			new Promise((resolve) => {
+				answer = (content) => resolve(Response.json({ message: { content } }))
+			}),
+	)
+	vi.stubGlobal("fetch", fetchMock)
+	return { fetchMock, answer: (content: string) => answer(content) }
+}
+
+it("keeps a slow alignment verdict while the task continues", async () => {
+	const { fetchMock, answer } = slowReview()
+	const { supervisor, settings, task, notify } = setup(Array.from({ length: 10 }, (_, i) => request(i * minute)))
+	settings.profileId = "local"
+	supervisor.tick(9 * minute)
+	await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
+	task.clineMessages.push(request(10 * minute))
+	answer("drift")
+	await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(expect.stringContaining("mismatch")))
+})
+
+it("drops a slow stall verdict after the provider responds", async () => {
+	const { fetchMock, answer } = slowReview()
+	const { supervisor, settings, task, notify } = setup()
+	settings.profileId = "local"
+	supervisor.tick(2 * minute)
+	await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
+	task.clineMessages.push(request(3 * minute))
+	answer("stalled")
+	await new Promise((resolve) => setTimeout(resolve, 0))
+	expect(notify).toHaveBeenCalledExactlyOnceWith("No visible response for 2 minutes.")
+})
+
+it("reviews a completion claim while an older review is still pending", async () => {
+	const { fetchMock, answer } = slowReview()
+	const { supervisor, settings, task, notify } = setup(Array.from({ length: 10 }, (_, i) => request(i * minute)))
+	settings.profileId = "local"
+	supervisor.tick(9 * minute)
+	await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
+	task.clineMessages.push({ type: "say", say: "completion_result", ts: 10 * minute, text: "done" })
+	supervisor.tick(10 * minute)
+	await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+	expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true)
+	answer("unverified")
+	await vi.waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("could not confirm")))
 })

@@ -1,7 +1,7 @@
 import type { AgentSupervisorSettings, ClineMessage, ProviderSettings } from "@roo-code/types"
 import { mergeAbortSignals, settleOnAbort } from "../../api/providers/utils/abort-signal"
 import { findLast, findLastIndex } from "../../shared/array"
-import { review, type ReviewReason } from "./review"
+import { review, ReviewError, type ReviewReason } from "./review"
 
 interface TaskView {
 	readonly clineMessages: ClineMessage[]
@@ -25,6 +25,10 @@ interface Host {
 }
 
 const minute = 60_000
+/** A local model can need more than a minute to load. The review never blocks the task. */
+const REVIEW_TIMEOUT_MS = 2 * minute
+/** New task activity makes the verdict on one of these obsolete. */
+const momentary: readonly ReviewReason[] = ["stall", "queue", "completion"]
 const reminder =
 	"Automatic Agent Supervisor notice, not a user message: repeated actions detected. Check the last results and change your approach if needed."
 const advice: Record<ReviewReason, string> = {
@@ -218,7 +222,9 @@ export class AgentSupervisor {
 		const { reason, key, message } = finding
 		if (message && now - state.lastWarning < 2 * minute) return
 		const canReview =
-			settings.profileId && !this.pending && (reason === "completion" || now - state.lastReview >= 5 * minute)
+			settings.profileId &&
+			// A completion replaces a slow review of earlier work. Its own window is too short to wait.
+			(reason === "completion" || (!this.pending && now - state.lastReview >= 5 * minute))
 		if (!message && !canReview) return
 		state.seen.set(reason, key)
 		if (finding.queuedAt !== undefined) state.seen.set("queue", finding.queuedAt)
@@ -239,9 +245,10 @@ export class AgentSupervisor {
 		}
 		if (!canReview) return
 		state.lastReview = now
+		this.pending?.abort()
 		const controller = new AbortController()
 		this.pending = controller
-		const signal = mergeAbortSignals(controller.signal, AbortSignal.timeout(8000))
+		const signal = mergeAbortSignals(controller.signal, AbortSignal.timeout(REVIEW_TIMEOUT_MS))
 		const signature = progress(task.clineMessages)
 		const activeProfile = task.taskApiConfigName
 		const current = () =>
@@ -250,25 +257,28 @@ export class AgentSupervisor {
 			task.taskApiConfigName === activeProfile &&
 			!task.abort &&
 			!task.abandoned &&
-			JSON.stringify(this.host.settings()) === config &&
-			signature === progress(task.clineMessages)
+			JSON.stringify(this.host.settings()) === config
+		const relevant = () => !momentary.includes(reason) || signature === progress(task.clineMessages)
 		const assess = async () => {
 			const profile = await this.host.profile(settings.profileId)
-			if (!current() || signal.aborted) return
+			if (!current() || !relevant() || signal.aborted) return
 			if (!task.taskApiConfigName || profile.name === task.taskApiConfigName)
 				throw new Error("Select a separate supervisor profile")
 			return review(profile, reason, task.clineMessages, signal)
 		}
 		void settleOnAbort(assess(), signal, "Agent Supervisor")
 			.then((verdict) => {
-				if (current() && verdict) notify(verdict)
+				if (current() && relevant() && verdict) notify(verdict)
 			})
-			.catch(() => {
+			.catch((error: unknown) => {
 				if (current() && !state.unavailable) {
 					state.unavailable = true
-					this.host.notify(
-						"Model review unavailable. Check the separate supervisor profile. Local checks continue.",
-					)
+					const cause = signal.aborted
+						? "The review model did not answer in 2 minutes. Use a faster model."
+						: error instanceof ReviewError
+							? error.message
+							: "Check the separate supervisor profile."
+					this.host.notify(`Model review unavailable. ${cause} Local checks continue.`)
 				}
 			})
 			.finally(() => {

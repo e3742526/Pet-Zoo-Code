@@ -524,6 +524,8 @@ function getSelectedModel({
 					supportsImages: reported?.modelInfo?.supportsImages,
 					supportsToolCalling: reported?.modelInfo?.supportsToolCalling,
 					supportsPromptCache: false,
+					// The catalog flag only hides older models from pickers. A model that the host lists is available.
+					...(reported && { deprecated: reported.modelInfo?.deprecated }),
 				},
 			}
 		}
@@ -556,6 +558,8 @@ function getSelectedModel({
 				...listedModel,
 				contextWindow: listedModel.maxInputTokens,
 				supportsImages: reported?.modelInfo?.supportsImages,
+				// As for Copilot: a model that the host lists is available.
+				...(matches?.length && { deprecated: undefined }),
 			}
 			return { id, info }
 		}

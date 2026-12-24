@@ -1588,6 +1588,22 @@ describe("useSelectedModel", () => {
 			).toBe(false)
 		})
 
+		it("shows a catalog-deprecated model as available while the host lists it", () => {
+			const [family] =
+				Object.entries(vscodeLlmModels).find(([, entry]) => "deprecated" in entry && entry.deprecated) ?? []
+			expect(family).toBeDefined()
+			const selector = { vendor: githubCopilotLanguageModel.vendor, id: family!, family }
+
+			expect(selectCopilot(selector).info?.deprecated).toBe(true)
+
+			reportedModels({
+				id: family!,
+				family: family!,
+				modelInfo: { contextWindow: 1, supportsPromptCache: false },
+			})
+			expect(selectCopilot(selector).info?.deprecated).toBeUndefined()
+		})
+
 		it("finds the reported model by family when the saved selector has no id", () => {
 			reportedModels(
 				{ id: "other", family: "other", modelInfo: { contextWindow: 1, supportsPromptCache: false } },
@@ -1758,6 +1774,20 @@ describe("useSelectedModel", () => {
 				expect(useVsCodeLmModels).toHaveBeenLastCalledWith(true)
 			},
 		)
+
+		it.each([
+			{ listed: true, deprecated: undefined },
+			{ listed: false, deprecated: true },
+		])("reports a catalog-deprecated generic model by host availability: %j", ({ listed, deprecated }) => {
+			const selector = { vendor: "copilot", family: "gpt-5.5" }
+			vi.mocked(useVsCodeLmModels).mockReturnValue({ data: listed ? [selector] : [] } as ReturnType<
+				typeof useVsCodeLmModels
+			>)
+			const { result } = renderHook(() =>
+				useSelectedModel({ apiProvider: providerIdentifiers.vscodeLm, vsCodeLmModelSelector: selector }),
+			)
+			expect(result.current.info?.deprecated).toBe(deprecated)
+		})
 
 		it("does not request generic VS Code LM models for other providers", () => {
 			renderHook(() => useSelectedModel({ apiProvider: providerIdentifiers.openaiNative }))

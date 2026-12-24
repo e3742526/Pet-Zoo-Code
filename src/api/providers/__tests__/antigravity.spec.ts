@@ -161,6 +161,24 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 		])
 	})
 
+	it.each([
+		{ cancel: false, expected: /Antigravity timed out after 1 second/ },
+		{ cancel: true, expected: /request was cancelled/ },
+	])("stops a pending turn and cleans up (caller cancellation: $cancel)", async ({ cancel, expected }) => {
+		await cli.script({ lines: [init], heartbeat: true })
+		const timeout = vi.spyOn(timeoutConfig, "getApiRequestTimeout").mockReturnValueOnce(1000)
+		try {
+			const stream = handler().createMessage("S", messages, {
+				taskId: "t1",
+				abortSignal: AbortSignal.timeout(cancel ? 500 : 3000),
+			})
+			await expect(stream.next()).rejects.toThrow(expected)
+			expect(await cli.conversationCalls()).toEqual([cleanup()])
+		} finally {
+			timeout.mockRestore()
+		}
+	})
+
 	it("uses the configured request timeout for the CLI time limit", () => {
 		const timeout = vi.spyOn(timeoutConfig, "getApiRequestTimeout").mockReturnValueOnce(45000)
 		try {

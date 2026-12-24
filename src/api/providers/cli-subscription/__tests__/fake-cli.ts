@@ -20,6 +20,8 @@ export interface FakeCliRun {
 	lines: unknown[]
 	/** Wait for the consumer to stop the process instead of exiting after the last line. */
 	keepOpen?: boolean
+	/** Keep sending a status event without completing the turn. */
+	heartbeat?: boolean
 	/** Written to `export.json` in the folder passed with --output-dir. */
 	exportFile?: unknown
 	stderr?: string
@@ -91,6 +93,7 @@ process.stdin.on("end", () => {
 		fs.writeFileSync(argv[outputIndex + 1] + "/export.json", JSON.stringify(output.exportFile))
 	}
 	if (output.stderr) process.stderr.write(output.stderr)
+	if (output.heartbeat) setInterval(() => console.log(JSON.stringify({ event: "status" })), 50)
 	if (output.keepOpen) setInterval(() => {}, 1000)
 	process.exitCode = output.exitCode ?? 0
 })

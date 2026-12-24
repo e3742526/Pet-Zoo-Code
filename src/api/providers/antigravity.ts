@@ -17,7 +17,8 @@ import { AntigravityEventReducer, parseAntigravityStderrError } from "./cli-subs
 import { CliSubscriptionHandler, type CliTurnEvent, type CliTurnRequest } from "./cli-subscription/base-handler"
 import { createStructuredCliError, formatCliFailure, type CliFailureCommands } from "./cli-subscription/errors"
 import { resolveCliExecutable } from "./cli-subscription/executable"
-import { buildCliEnvironment, runJsonlProcess } from "./cli-subscription/process"
+import { buildCliEnvironment, CliProcessError, runJsonlProcess } from "./cli-subscription/process"
+import { mergeAbortSignalAndTimeout } from "./utils/abort-signal"
 
 const LABEL = "Antigravity"
 
@@ -180,10 +181,33 @@ export class AntigravityHandler extends CliSubscriptionHandler {
 			LABEL,
 		)
 
-		for (let attempt = 0; attempt <= MAX_BUILT_IN_TOOL_RETRIES; attempt++) {
-			const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${request.builtInToolCorrection}`
-			const retry = yield* this.runOnce(executable, prompt, request, attempt < MAX_BUILT_IN_TOOL_RETRIES)
-			if (!retry) return
+		// Status updates reset the process inactivity timer. Give both attempts one deadline.
+		const signal = mergeAbortSignalAndTimeout(request.signal, this.timeoutMs)
+		try {
+			for (let attempt = 0; attempt <= MAX_BUILT_IN_TOOL_RETRIES; attempt++) {
+				const prompt = attempt === 0 ? request.prompt : `${request.prompt}\n\n${request.builtInToolCorrection}`
+				const retry = yield* this.runOnce(
+					executable,
+					prompt,
+					{ ...request, signal },
+					attempt < MAX_BUILT_IN_TOOL_RETRIES,
+				)
+				if (!retry) return
+			}
+		} catch (error) {
+			if (
+				error instanceof CliProcessError &&
+				error.reason === "aborted" &&
+				signal?.aborted &&
+				signal.reason !== request.signal?.reason
+			) {
+				const seconds = this.timeoutMs / 1000
+				throw new Error(
+					`Antigravity timed out after ${seconds} second${seconds === 1 ? "" : "s"}. Retry the request or increase the API request timeout.`,
+					{ cause: error },
+				)
+			}
+			throw error
 		}
 	}
 

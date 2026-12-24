@@ -20,9 +20,7 @@ export {
 } from "./openai-native-models.js"
 export {
 	OPENAI_AZURE_AI_INFERENCE_PATH,
-	azureOpenAiDefaultApiVersion,
 	isAzureAiInferenceBaseUrl,
-	isAzureOpenAiBaseUrl,
 	parseOpenAiExtraBody,
 } from "./openai-compatible-settings.js"
 
@@ -71,8 +69,6 @@ export const openAiProviderDefinition = createProviderDefinition({
 		openAiStrictToolSchemas: z.boolean().optional(),
 		[OPEN_AI_MODEL_ID_FIELD]: z.string().optional(),
 		openAiCustomModelInfo: modelInfoSchema.nullish(),
-		openAiUseAzure: z.boolean().optional(),
-		azureApiVersion: z.string().optional(),
 		openAiStreamingEnabled: z.boolean().optional(),
 		openAiUseResponsesApi: z.boolean().optional(),
 		openAiHostHeader: z.string().optional(), // Keep temporarily for backward compatibility during migration.

@@ -25,13 +25,6 @@ function flattenTranslations(obj: Record<string, unknown>, prefix = "settings:")
 
 const translation = createFixtureTranslation(flattenTranslations(enSettings as Record<string, unknown>))
 
-const apiConfiguration: ProviderSettings = {
-	apiProvider: providerIdentifiers.openai,
-	openAiBaseUrl: "",
-	openAiModelId: "my-gpt4o-deployment",
-	openAiUseAzure: true,
-}
-
 const extraBodyApiConfiguration: ProviderSettings = {
 	apiProvider: providerIdentifiers.openai,
 	openAiBaseUrl: "https://api.sailresearch.com/v1",
@@ -53,21 +46,6 @@ const Providers = ({ children }: React.PropsWithChildren) => {
 		</TranslationContext.Provider>
 	)
 }
-
-export const OpenAICompatibleAzureFixture = () => (
-	<Providers>
-		<TooltipProvider>
-			<div className="w-[480px] max-w-full bg-vscode-editor-background p-4 text-vscode-foreground">
-				<OpenAICompatible
-					apiConfiguration={apiConfiguration}
-					setApiConfigurationField={() => {}}
-					organizationAllowList={{ allowAll: true, providers: {} }}
-					simplifySettings
-				/>
-			</div>
-		</TooltipProvider>
-	</Providers>
-)
 
 export const OpenAICompatibleExtraBodyFixture = () => (
 	<Providers>

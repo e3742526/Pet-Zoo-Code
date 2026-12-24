@@ -1,13 +1,11 @@
 import { Anthropic } from "@anthropic-ai/sdk"
-import OpenAI, { AzureOpenAI } from "openai"
+import OpenAI from "openai"
 import axios from "axios"
 
 import {
 	type ModelInfo,
 	providerIdentifiers,
-	azureOpenAiDefaultApiVersion,
 	isAzureAiInferenceBaseUrl,
-	isAzureOpenAiBaseUrl,
 	openAiModelInfoSaneDefaults,
 	DEEP_SEEK_DEFAULT_TEMPERATURE,
 	DEFAULT_OPEN_AI_INCLUDE_MAX_TOKENS,
@@ -102,58 +100,25 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		const baseURL = this.options.openAiBaseUrl || "https://api.openai.com/v1"
 		const apiKey = this.options.openAiApiKey ?? NOT_PROVIDED
 		const isAzureAiInference = this._isAzureAiInference(this.options.openAiBaseUrl)
-		const isAzureOpenAi = isAzureOpenAiBaseUrl(this.options.openAiBaseUrl, options.openAiUseAzure)
 
 		const headers = {
 			...DEFAULT_HEADERS,
 			...(this.options.openAiHeaders || {}),
 		}
 
-		const isAzureV1 = isAzureV1BaseUrl(baseURL)
 		if (isAzureAiInference && this.options.openAiUseResponsesApi) {
 			throw new Error(
 				"Responses API requires an /openai/v1 base URL for Azure AI Inference. Update the Base URL or disable Use Responses API.",
 			)
 		}
-		if (isAzureV1 || (isAzureOpenAi && this.options.openAiUseResponsesApi && !this.options.azureApiVersion)) {
-			// Azure's v1 API supports Responses without a dated api-version parameter.
-			const responsesBaseURL = isAzureV1
-				? baseURL
-				: `${baseURL.replace(/\/openai\/?$/i, "").replace(/\/$/, "")}/openai/v1`
-			this.client = new OpenAI({
-				baseURL: responsesBaseURL,
-				apiKey,
-				defaultHeaders: headers,
-				timeout: this.timeoutMs,
-			})
-		} else if (isAzureAiInference) {
-			// Azure AI Inference Service (e.g., for DeepSeek) uses a different path structure
-			this.client = new OpenAI({
-				baseURL,
-				apiKey,
-				defaultHeaders: headers,
-				defaultQuery: { "api-version": this.options.azureApiVersion || "2024-05-01-preview" },
-				timeout: this.timeoutMs,
-			})
-		} else if (isAzureOpenAi) {
-			// Azure API shape slightly differs from the core API shape:
-			// https://github.com/openai/openai-node?tab=readme-ov-file#microsoft-azure-openai
-			const azureBaseURL = `${baseURL.replace(/\/openai\/?$/i, "").replace(/\/$/, "")}/openai`
-			this.client = new AzureOpenAI({
-				baseURL: azureBaseURL,
-				apiKey,
-				apiVersion: this.options.azureApiVersion || azureOpenAiDefaultApiVersion,
-				defaultHeaders: headers,
-				timeout: this.timeoutMs,
-			})
-		} else {
-			this.client = new OpenAI({
-				baseURL,
-				apiKey,
-				defaultHeaders: headers,
-				timeout: this.timeoutMs,
-			})
-		}
+		this.client = new OpenAI({
+			baseURL,
+			apiKey,
+			defaultHeaders: headers,
+			// Azure AI Inference (e.g. for DeepSeek) needs a dated API version.
+			...(isAzureAiInference ? { defaultQuery: { "api-version": "2024-05-01-preview" } } : {}),
+			timeout: this.timeoutMs,
+		})
 	}
 
 	override async *createMessage(
@@ -162,9 +127,8 @@ export class OpenAiHandler extends BaseProvider implements SingleCompletionHandl
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
 		const modelId = this.options.openAiModelId ?? ""
-		// Opt-in Responses API path: some OpenAI-compatible endpoints (e.g. Azure
-		// OpenAI deployments of reasoning models behind corporate gateways) reject
-		// `reasoning_effort` combined with function tools on /chat/completions and
+		// Opt-in Responses API path: some OpenAI-compatible endpoints (e.g. reasoning
+		// models behind corporate gateways) reject `reasoning_effort` combined with function tools on /chat/completions and
 		// require /responses instead.
 		if (this.options.openAiUseResponsesApi) {
 			yield* this.handleResponsesApiMessage(systemPrompt, messages, metadata)

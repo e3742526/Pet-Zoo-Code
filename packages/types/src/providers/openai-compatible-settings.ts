@@ -1,40 +1,18 @@
-// Azure endpoint classification and extra request body validation, with public helpers re-exported by openai.ts.
+// Azure AI Inference endpoint classification and extra request body validation, with public helpers re-exported by openai.ts.
 // Extracted from providers/openai.ts.
 
 import { z } from "zod"
-
-// https://learn.microsoft.com/en-us/azure/ai-services/openai/api-version-deprecation
-// https://learn.microsoft.com/en-us/azure/ai-services/openai/reference#api-specs
-export const azureOpenAiDefaultApiVersion = "2024-08-01-preview"
 
 export const OPENAI_AZURE_AI_INFERENCE_PATH = "/models/chat/completions"
 
 /**
  * Returns true when the base URL belongs to Azure AI Inference.
- * These endpoints use the regular OpenAI client and expect a model identifier,
- * even when the Azure compatibility flag is enabled.
+ * These endpoints use the regular OpenAI client with a different path and expect a model identifier.
  */
 export function isAzureAiInferenceBaseUrl(baseUrl?: string): boolean {
 	try {
 		const host = new URL(baseUrl ?? "").host
 		return host.endsWith(".services.ai.azure.com")
-	} catch {
-		return false
-	}
-}
-
-/**
- * Returns true when the base URL and/or flag indicate an Azure OpenAI endpoint.
- * Azure AI Inference endpoints (*.services.ai.azure.com) return false — the
- * backend routes those through the plain OpenAI client, not AzureOpenAI.
- */
-export function isAzureOpenAiBaseUrl(baseUrl?: string, useAzure?: boolean): boolean {
-	if (isAzureAiInferenceBaseUrl(baseUrl)) return false
-	if (useAzure) return true
-
-	try {
-		const host = new URL(baseUrl ?? "").host
-		return host === "azure.com" || host.endsWith(".azure.com")
 	} catch {
 		return false
 	}

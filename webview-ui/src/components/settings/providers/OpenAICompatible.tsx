@@ -9,8 +9,6 @@ import {
 	type ReasoningEffortExtended,
 	type OrganizationAllowList,
 	type ExtensionMessage,
-	azureOpenAiDefaultApiVersion,
-	isAzureOpenAiBaseUrl,
 	openAiModelInfoSaneDefaults,
 	DEFAULT_OPEN_AI_INCLUDE_MAX_TOKENS,
 	DEFAULT_OPEN_AI_STRICT_TOOL_SCHEMAS,
@@ -48,10 +46,6 @@ export const OpenAICompatible = ({
 	simplifySettings,
 }: OpenAICompatibleProps) => {
 	const { t } = useAppTranslation()
-	const isAzureOpenAi = isAzureOpenAiBaseUrl(apiConfiguration.openAiBaseUrl, apiConfiguration.openAiUseAzure)
-
-	const [azureApiVersionSelected, setAzureApiVersionSelected] = useState(!!apiConfiguration.azureApiVersion)
-
 	const [openAiModels, setOpenAiModels] = useState<Record<string, ModelInfo> | null>(null)
 
 	const [customHeaders, setCustomHeaders] = useState<[string, string][]>(() => {
@@ -127,11 +121,7 @@ export const OpenAICompatible = ({
 				value={apiConfiguration.openAiBaseUrl || ""}
 				type="url"
 				onInput={handleInputChange("openAiBaseUrl")}
-				placeholder={
-					isAzureOpenAi
-						? t("settings:providers.azureOpenAiBaseUrlPlaceholder")
-						: t("settings:placeholders.baseUrl")
-				}
+				placeholder={t("settings:placeholders.baseUrl")}
 				className="w-full">
 				<label className="block font-medium mb-1">{t("settings:providers.openAiBaseUrl")}</label>
 			</VSCodeTextField>
@@ -149,18 +139,12 @@ export const OpenAICompatible = ({
 				defaultModelId="gpt-4o"
 				models={openAiModels}
 				modelIdKey="openAiModelId"
-				label={isAzureOpenAi ? t("settings:providers.azureOpenAiDeploymentName") : undefined}
 				serviceName="OpenAI"
 				serviceUrl="https://platform.openai.com"
 				organizationAllowList={organizationAllowList}
 				errorMessage={modelValidationError}
 				simplifySettings={simplifySettings}
 			/>
-			{isAzureOpenAi && (
-				<div className="text-sm text-vscode-descriptionForeground">
-					{t("settings:providers.azureOpenAiDeploymentNameDescription")}
-				</div>
-			)}
 			<R1FormatSetting
 				onChange={handleInputChange("openAiR1FormatEnabled", noTransform)}
 				openAiR1FormatEnabled={apiConfiguration.openAiR1FormatEnabled ?? false}
@@ -199,32 +183,6 @@ export const OpenAICompatible = ({
 				<div className="text-sm text-vscode-descriptionForeground ml-6">
 					{t("settings:providers.openAiUseResponsesApiDescription")}
 				</div>
-			</div>
-			<Checkbox
-				checked={apiConfiguration.openAiUseAzure ?? false}
-				onChange={handleInputChange("openAiUseAzure", noTransform)}>
-				{t("settings:modelInfo.useAzure")}
-			</Checkbox>
-			<div>
-				<Checkbox
-					checked={azureApiVersionSelected}
-					onChange={(checked: boolean) => {
-						setAzureApiVersionSelected(checked)
-
-						if (!checked) {
-							setApiConfigurationField("azureApiVersion", "")
-						}
-					}}>
-					{t("settings:modelInfo.azureApiVersion")}
-				</Checkbox>
-				{azureApiVersionSelected && (
-					<VSCodeTextField
-						value={apiConfiguration.azureApiVersion || ""}
-						onInput={handleInputChange("azureApiVersion")}
-						placeholder={t("settings:placeholders.defaultValue", { value: azureOpenAiDefaultApiVersion })}
-						className="w-full mt-1"
-					/>
-				)}
 			</div>
 
 			{/* Custom Headers UI */}

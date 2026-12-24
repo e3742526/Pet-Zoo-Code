@@ -33,7 +33,6 @@ The unit files are `openai.spec.ts`, `openai-compatible-responses.spec.ts`, and 
 | `ResponsesProtocol.NoReset.cfg`                    | `clears prior reasoning`                                 |
 | `ResponsesProtocol.NoRestriction.cfg`              | `allowed_tools mode or malformed function restrictions`  |
 | `ResponsesProtocol.NoTerminal.cfg`                 | `rejects EOF without`                                    |
-| `ResponsesProtocol.OldAzureDefault.cfg`            | `uses Azure v1 for Responses`                            |
 | `ResponsesProtocol.PublishFailed.cfg`              | `clears prior reasoning`                                 |
 
 `ResponsesProtocol.NoForeign.cfg` also corresponds to the `NoChatFilter` code mutation, rejected by `switching chat`. The ownership table exercises matching and mismatched endpoints, mismatched providers, missing ownership, and the other Responses consumers that supply no OpenAI ownership scope.
@@ -58,3 +57,7 @@ All four code mutations fail assertions. The code was restored after each replay
 The expanded parameter model has 233,280 distinct states. All 37 Responses configurations were run: three fixed configurations pass, 33 sabotage configurations fail with invariant error 12, and the older unfixed configuration also fails with error 12. No new runtime defect or replay false alarm was found. These results supersede the earlier parameter state count and configuration totals above. The model uses opaque normalized IDs; it does not establish hash collision freedom or validate model-name recognition.
 
 The runtime refactor resolves temperature only after the Extra Body merge and uses `normalizeHistoryCallId` for both history fields. All four code mutations were repeated against this version and rejected by assertions. Ordinary models retain configured-value precedence and Extra Body fallback. The existing invariants cover this refactor; no new invariant or runtime defect was found.
+
+## Removal of Azure OpenAI
+
+The Azure OpenAI client is removed. Thus the protocol model has no Azure OpenAI endpoint, no API version and no `OldAzureDefault` configuration. TLC was not run again after this change. The state counts and configuration totals above describe the model before the removal.

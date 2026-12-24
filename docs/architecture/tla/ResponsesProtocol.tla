@@ -6,7 +6,7 @@
 \* Failure: reasoning is lost or reused from a previous request. Rules: ReplayComplete, NoStaleReasoning.
 \* Failure: failed request reasoning is persisted. Rule: NoFailedReasoning.
 \* Failure: a tool restriction is lost or malformed. Rule: ToolRestrictionPreserved.
-\* Failure: an Azure endpoint selects the wrong client. Rule: EndpointPolicy.
+\* Failure: an Azure AI Inference endpoint selects the wrong client. Rule: EndpointPolicy.
 \* Review PR 2498: added rules for findings 1, 2, 5, 7, 9, 10, 11.
 \* Domain: compatible provider with Responses enabled. SDK events and storage are oracles.
 \* The domain has two opaque reasoning items. Their contents are not parsed.
@@ -29,6 +29,8 @@
 \* Simplification gate: all 33 TLC configs retain their pass or invariant-failure result.
 \* The focused tests retain snapshot order, missing-snapshot fallback, and explicit-empty clearing.
 \* No new runtime defect or replay false alarm was found. Cost: about 8 more agent minutes.
+\* Azure OpenAI removal: the domain lost two endpoints and the API version. The counts above predate it.
+\* TLC was not run again after that change.
 \* Run with -config ResponsesProtocol.cfg ResponsesProtocolMC.tla, and repeat for each variant.
 EXTENDS Naturals, Sequences
 CONSTANTS ReasoningSamples, AcceptBoundary, SaveBoundary, ReplayBoundary,
@@ -37,11 +39,10 @@ VARIABLES source, phase, received, saved, replayed, accepted
 vars == <<source, phase, received, saved, replayed, accepted>>
 Domain == [status : {"completed", "failed", "incomplete", "cancelled", "error", "ended"},
            reasoning : ReasoningSamples, choice : {"none", "auto", "restricted", "malformed"},
-           endpoint : {"generic", "azureLegacy", "azureV1", "inferenceLegacy", "inferenceV1"},
-           explicitVersion : BOOLEAN, destination : {"same", "other", "chat"}]
+           endpoint : {"generic", "inferenceLegacy", "inferenceV1"},
+           destination : {"same", "other", "chat"}]
 ExpectedClient(s) ==
     IF s.endpoint = "inferenceLegacy" THEN "reject"
-    ELSE IF s.endpoint = "azureLegacy" /\ s.explicitVersion THEN "azure"
     ELSE "plain"
 Captured == SubSeq(source.reasoning, 1, received)
 Init ==

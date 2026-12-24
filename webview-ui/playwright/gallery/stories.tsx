@@ -329,11 +329,6 @@ export const stories: Record<string, Story> = {
 			await import("@/components/settings/providers/__tests__/OpenAICodex.visual.fixture")
 		return <OpenAICodexFixture />
 	},
-	"openai-compatible-azure": async () => {
-		const { OpenAICompatibleAzureFixture } =
-			await import("@/components/settings/providers/__tests__/OpenAICompatible.visual.fixture")
-		return <OpenAICompatibleAzureFixture />
-	},
 	"openai-compatible-extra-body": async () => {
 		const { OpenAICompatibleExtraBodyFixture } =
 			await import("@/components/settings/providers/__tests__/OpenAICompatible.visual.fixture")
@@ -499,10 +494,6 @@ export const stories: Record<string, Story> = {
 		const { ExperimentalSettingsStory } =
 			await import("@/components/settings/__tests__/ExperimentalSettings.visual.fixture")
 		return <ExperimentalSettingsStory />
-	},
-	"ui-settings-long-locale": async () => {
-		const { UISettingsStory } = await import("@/components/settings/__tests__/UISettings.visual.fixture")
-		return <UISettingsStory initialState={{ language: "ru" }} />
 	},
 	welcome: async () => {
 		const [{ AppProviders }, { WelcomeLanding }] = await Promise.all([

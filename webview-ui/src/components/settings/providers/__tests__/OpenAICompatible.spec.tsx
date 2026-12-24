@@ -184,77 +184,21 @@ describe("OpenAICompatible Component - includeMaxTokens checkbox", () => {
 		})
 	})
 
-	describe("Azure OpenAI guidance", () => {
-		it.each([
-			{ openAiBaseUrl: "https://resource.openai.azure.com/" },
-			{ openAiBaseUrl: "https://models.example.com", openAiUseAzure: true },
-		])("shows Azure-specific endpoint and deployment guidance", (apiConfiguration) => {
+	it.each(["https://models.example.com/v1", "https://resource.openai.azure.com/openai/v1"])(
+		"shows the generic guidance for %s",
+		(openAiBaseUrl) => {
 			render(
 				<OpenAICompatible
-					apiConfiguration={apiConfiguration as ProviderSettings}
-					setApiConfigurationField={mockSetApiConfigurationField}
-					organizationAllowList={mockOrganizationAllowList}
-				/>,
-			)
-
-			expect(screen.getByPlaceholderText("settings:providers.azureOpenAiBaseUrlPlaceholder")).toBeInTheDocument()
-			expect(mockModelPicker).toHaveBeenLastCalledWith(
-				expect.objectContaining({ label: "settings:providers.azureOpenAiDeploymentName" }),
-			)
-			expect(screen.getByText("settings:providers.azureOpenAiDeploymentNameDescription")).toBeInTheDocument()
-		})
-
-		it("keeps generic OpenAI-compatible guidance for non-Azure endpoints", () => {
-			render(
-				<OpenAICompatible
-					apiConfiguration={{ openAiBaseUrl: "https://models.example.com/v1" } as ProviderSettings}
+					apiConfiguration={{ openAiBaseUrl }}
 					setApiConfigurationField={mockSetApiConfigurationField}
 					organizationAllowList={mockOrganizationAllowList}
 				/>,
 			)
 
 			expect(screen.getByPlaceholderText("settings:placeholders.baseUrl")).toBeInTheDocument()
-			expect(mockModelPicker).toHaveBeenLastCalledWith(expect.objectContaining({ label: undefined }))
-			expect(
-				screen.queryByText("settings:providers.azureOpenAiDeploymentNameDescription"),
-			).not.toBeInTheDocument()
-		})
-
-		it("keeps generic OpenAI-compatible guidance for Azure AI Inference endpoints", () => {
-			render(
-				<OpenAICompatible
-					apiConfiguration={
-						{ openAiBaseUrl: "https://my-resource.services.ai.azure.com/models" } as ProviderSettings
-					}
-					setApiConfigurationField={mockSetApiConfigurationField}
-					organizationAllowList={mockOrganizationAllowList}
-				/>,
-			)
-
-			expect(mockModelPicker).toHaveBeenLastCalledWith(expect.objectContaining({ label: undefined }))
-			expect(
-				screen.queryByText("settings:providers.azureOpenAiDeploymentNameDescription"),
-			).not.toBeInTheDocument()
-		})
-
-		it("keeps generic guidance when Azure AI Inference uses the Azure compatibility flag", () => {
-			render(
-				<OpenAICompatible
-					apiConfiguration={
-						{
-							openAiBaseUrl: "https://my-resource.services.ai.azure.com/models",
-							openAiUseAzure: true,
-						} as ProviderSettings
-					}
-					setApiConfigurationField={mockSetApiConfigurationField}
-					organizationAllowList={mockOrganizationAllowList}
-				/>,
-			)
-
-			expect(screen.getByPlaceholderText("settings:placeholders.baseUrl")).toBeInTheDocument()
-			expect(mockModelPicker).toHaveBeenLastCalledWith(expect.objectContaining({ label: undefined }))
-		})
-	})
+			expect(screen.queryByText(/azure/i)).not.toBeInTheDocument()
+		},
+	)
 
 	describe("Initial State", () => {
 		it("should show checkbox as checked when includeMaxTokens is true", () => {

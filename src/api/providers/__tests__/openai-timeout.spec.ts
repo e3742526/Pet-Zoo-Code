@@ -12,25 +12,14 @@ import { getApiRequestTimeout } from "../utils/timeout-config"
 
 import { clearAllMocks } from "../../../test-utils/reset"
 
-// Mock OpenAI and AzureOpenAI
+// Mock OpenAI
 const mockOpenAIConstructor = vitest.fn()
-const mockAzureOpenAIConstructor = vitest.fn()
 
 vitest.mock("openai", () => {
 	return {
 		__esModule: true,
 		default: vitest.fn().mockImplementation(function (config) {
 			mockOpenAIConstructor(config)
-			return {
-				chat: {
-					completions: {
-						create: vitest.fn(),
-					},
-				},
-			}
-		}),
-		AzureOpenAI: vitest.fn().mockImplementation(function (config) {
-			mockAzureOpenAIConstructor(config)
 			return {
 				chat: {
 					completions: {
@@ -84,26 +73,6 @@ describe("OpenAiHandler timeout configuration", () => {
 			expect.objectContaining({
 				baseURL: "http://localhost:8080/v1",
 				timeout: 1800000, // 1800 seconds in milliseconds
-			}),
-		)
-	})
-
-	it("should use timeout for Azure OpenAI", () => {
-		;(getApiRequestTimeout as any).mockReturnValue(900000) // 15 minutes
-
-		const options: ApiHandlerOptions = {
-			apiModelId: "gpt-4",
-			openAiModelId: "gpt-4",
-			openAiBaseUrl: "https://myinstance.openai.azure.com",
-			openAiApiKey: "test-key",
-			openAiUseAzure: true,
-		}
-
-		new OpenAiHandler(options)
-
-		expect(mockAzureOpenAIConstructor).toHaveBeenCalledWith(
-			expect.objectContaining({
-				timeout: 900000, // 900 seconds in milliseconds
 			}),
 		)
 	})

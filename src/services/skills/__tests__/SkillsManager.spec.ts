@@ -40,6 +40,7 @@ const {
 }))
 
 import { enoent, GLOBAL_AGENTS_DIR, GLOBAL_ROO_DIR, HOME_DIR, p, PROJECT_DIR, SHARED_DIR } from "./skillsTestHarness"
+import { parseFrontmatter } from "../../../utils/safeFrontmatter"
 // Make fs.lstat report the given paths as symlinks
 const mockSymlinks = (...paths: string[]) =>
 	mockLstat.mockImplementation(async (pathArg: string) => ({ isSymbolicLink: () => paths.includes(pathArg) }))
@@ -2127,6 +2128,26 @@ Instructions`)
 			expect(writeCall[0]).toBe(p(GLOBAL_ROO_DIR, "skills", "new-skill", "SKILL.md"))
 			expect(writeCall[1]).toContain("name: new-skill")
 			expect(writeCall[1]).toContain("description: A new skill description")
+		})
+
+		it.each([
+			"Use when: reviewing code",
+			"Fix issue #12 fast",
+			"[draft] notes",
+			"'quoted' text",
+			"First line\nSecond line",
+			`Long text ${"word ".repeat(60).trim()}`,
+		])("should write a description that reads back unchanged: %j", async (description) => {
+			mockDirectoryExists.mockResolvedValue(false)
+			mockFileExists.mockResolvedValue(false)
+			mockMkdir.mockResolvedValue(undefined)
+			mockWriteFile.mockResolvedValue(undefined)
+
+			await skillsManager.createSkill("new-skill", "global", description)
+
+			const { data, content } = parseFrontmatter(mockWriteFile.mock.calls[0][1])
+			expect(data).toEqual({ name: "new-skill", description })
+			expect(content).toContain("# New Skill\n\n## Instructions\n")
 		})
 
 		it("should create a mode-specific skill with modeSlugs array", async () => {

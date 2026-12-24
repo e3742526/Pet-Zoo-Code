@@ -452,7 +452,7 @@ export async function getLatestTerminalOutput(): Promise<string> {
 		let terminalContents = (await vscode.env.clipboard.readText()).trim()
 
 		// Check if there's actually a terminal open
-		if (terminalContents === originalClipboard) {
+		if (terminalContents === originalClipboard.trim()) {
 			return ""
 		}
 

@@ -239,7 +239,11 @@ export class OpenRouterHandler extends BaseProvider implements SingleCompletionH
 
 		TelemetryService.instance.captureException(apiError)
 
-		throw new Error(`${providerIdentifiers.openrouter} API Error ${error?.code}: ${rawErrorMessage}`)
+		// Task reads `status` for the retry delay, the context-window recovery and the provider failover.
+		throw Object.assign(
+			new Error(`${providerIdentifiers.openrouter} API Error ${error?.code}: ${rawErrorMessage}`),
+			typeof error?.code === "number" ? { status: error.code } : {},
+		)
 	}
 
 	override async *createMessage(

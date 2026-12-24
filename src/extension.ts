@@ -24,6 +24,7 @@ import { initializeNetworkProxy } from "./utils/networkProxy"
 
 import { Package } from "./shared/package"
 import { formatLanguage } from "./shared/language"
+import { getUserAllowedCommands } from "./core/auto-approval/configuredCommands"
 import { ContextProxy } from "./core/config/ContextProxy"
 import { setPersistenceTraceSink, tracePersistenceEvent } from "./core/task-persistence/persistenceTrace"
 import { ClineProvider } from "./core/webview/ClineProvider"
@@ -152,12 +153,9 @@ export async function activate(context: vscode.ExtensionContext) {
 	// Kimi Code OAuth tokens live only in VS Code SecretStorage, outside provider profile JSON/cloud sync.
 	kimiCodeOAuthManager.initialize(context)
 
-	// Get default commands from configuration.
-	const defaultCommands = vscode.workspace.getConfiguration(Package.name).get<string[]>("allowedCommands") || []
-
 	// Initialize global state if not already set.
 	if (!context.globalState.get("allowedCommands")) {
-		await context.globalState.update("allowedCommands", defaultCommands)
+		await context.globalState.update("allowedCommands", getUserAllowedCommands())
 	}
 
 	const contextProxy = await ContextProxy.getInstance(context)

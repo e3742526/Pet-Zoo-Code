@@ -333,25 +333,15 @@ export class SkillsManager {
 			.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
 			.join(" ")
 
-		// Build frontmatter with optional modeSlugs
-		const frontmatterLines = [`name: ${name}`, `description: ${trimmedDescription}`]
-		if (modeSlugs && modeSlugs.length > 0) {
-			frontmatterLines.push(`modeSlugs:`)
-			for (const slug of modeSlugs) {
-				frontmatterLines.push(`  - ${slug}`)
-			}
-		}
-
-		const skillContent = `---
-${frontmatterLines.join("\n")}
----
-
-# ${titleName}
-
-## Instructions
-
-Add your skill instructions here.
-`
+		// Let the YAML writer quote the text: a description with ": " or " #" is not valid as plain YAML.
+		const skillContent = matter.stringify(
+			{ content: `\n# ${titleName}\n\n## Instructions\n\nAdd your skill instructions here.\n` },
+			{
+				name,
+				description: trimmedDescription,
+				...(modeSlugs && modeSlugs.length > 0 ? { modeSlugs } : {}),
+			},
+		)
 
 		// Write the SKILL.md file
 		await fs.writeFile(skillMdPath, skillContent, "utf-8")

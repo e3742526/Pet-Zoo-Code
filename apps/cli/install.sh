@@ -175,6 +175,25 @@ Set ROO_INSTALL_DIR to a new or empty folder, or remove this folder yourself."
     fi
 }
 
+# Compare the download with the checksum file of the same release.
+verify_checksum() {
+    EXPECTED=$(curl -fsSL "$1.sha256" 2>/dev/null | cut -d ' ' -f 1) || EXPECTED=""
+    if [ -z "$EXPECTED" ]; then
+        warn "This release has no checksum file, so the download was not verified."
+        return
+    fi
+
+    # check_node has already found Node.js, so no other hash tool is necessary.
+    ACTUAL=$(node -e '
+const hash = require("crypto").createHash("sha256")
+process.stdout.write(hash.update(require("fs").readFileSync(process.argv[1])).digest("hex"))
+' "$2")
+    if [ "$ACTUAL" != "$EXPECTED" ]; then
+        error "The checksum of the download is not correct. Please try again."
+    fi
+    info "Verified the checksum"
+}
+
 # Download and extract
 download_and_install() {
     check_install_dir
@@ -183,7 +202,9 @@ download_and_install() {
     
     # Create temp directory
     TMP_DIR=$(mktemp -d)
-    trap "rm -rf $TMP_DIR" EXIT
+    # Prepare the new version next to the old one, so a failed upgrade keeps the old one.
+    STAGING_DIR="${INSTALL_DIR%/}.new.$$"
+    trap 'rm -rf "$TMP_DIR" "$STAGING_DIR"' EXIT
     
     # Use local tarball if provided, otherwise download
     if [ -n "$ROO_LOCAL_TARBALL" ]; then
@@ -211,32 +232,28 @@ Available at: https://github.com/$REPO/releases"
         if [ ! -s "$TMP_DIR/$TARBALL" ]; then
             error "Downloaded file is empty. Please try again."
         fi
+
+        verify_checksum "$URL" "$TMP_DIR/$TARBALL"
     fi
 
-    # Remove old installation if exists
-    if [ -d "$INSTALL_DIR" ]; then
-        info "Removing previous installation..."
-        rm -rf "$INSTALL_DIR"
-    fi
-    
-    mkdir -p "$INSTALL_DIR"
-    
+    mkdir -p "$STAGING_DIR"
+
     # Extract
-    info "Extracting to $INSTALL_DIR..."
-    tar -xzf "$TMP_DIR/$TARBALL" -C "$INSTALL_DIR" --strip-components=1 || {
+    info "Extracting..."
+    tar -xzf "$TMP_DIR/$TARBALL" -C "$STAGING_DIR" --strip-components=1 || {
         error "Failed to extract tarball. The download may be corrupted."
     }
     
     # Save ripgrep binary before npm install (npm install will overwrite node_modules)
     RIPGREP_BIN=""
-    if [ -f "$INSTALL_DIR/node_modules/@vscode/ripgrep/bin/rg" ]; then
+    if [ -f "$STAGING_DIR/node_modules/@vscode/ripgrep/bin/rg" ]; then
         RIPGREP_BIN="$TMP_DIR/rg"
-        cp "$INSTALL_DIR/node_modules/@vscode/ripgrep/bin/rg" "$RIPGREP_BIN"
+        cp "$STAGING_DIR/node_modules/@vscode/ripgrep/bin/rg" "$RIPGREP_BIN"
     fi
     
     # Install npm dependencies
     info "Installing dependencies..."
-    cd "$INSTALL_DIR"
+    cd "$STAGING_DIR"
     npm install --production --silent 2>/dev/null || {
         warn "npm install failed, trying with --legacy-peer-deps..."
         npm install --production --legacy-peer-deps --silent 2>/dev/null || {
@@ -247,18 +264,26 @@ Available at: https://github.com/$REPO/releases"
     
     # Restore ripgrep binary after npm install
     if [ -n "$RIPGREP_BIN" ] && [ -f "$RIPGREP_BIN" ]; then
-        mkdir -p "$INSTALL_DIR/node_modules/@vscode/ripgrep/bin"
-        cp "$RIPGREP_BIN" "$INSTALL_DIR/node_modules/@vscode/ripgrep/bin/rg"
-        chmod +x "$INSTALL_DIR/node_modules/@vscode/ripgrep/bin/rg"
+        mkdir -p "$STAGING_DIR/node_modules/@vscode/ripgrep/bin"
+        cp "$RIPGREP_BIN" "$STAGING_DIR/node_modules/@vscode/ripgrep/bin/rg"
+        chmod +x "$STAGING_DIR/node_modules/@vscode/ripgrep/bin/rg"
     fi
     
     # Make executable
-    chmod +x "$INSTALL_DIR/bin/roo"
+    chmod +x "$STAGING_DIR/bin/roo"
     
     # Also make ripgrep executable if it exists
-    if [ -f "$INSTALL_DIR/bin/rg" ]; then
-        chmod +x "$INSTALL_DIR/bin/rg"
+    if [ -f "$STAGING_DIR/bin/rg" ]; then
+        chmod +x "$STAGING_DIR/bin/rg"
     fi
+
+    # Replace the old installation only now, when the new one is complete
+    if [ -d "$INSTALL_DIR" ]; then
+        info "Removing previous installation..."
+        rm -rf "$INSTALL_DIR"
+    fi
+    mv "$STAGING_DIR" "$INSTALL_DIR"
+    info "Installed to $INSTALL_DIR"
 }
 
 # Create symlink in bin directory

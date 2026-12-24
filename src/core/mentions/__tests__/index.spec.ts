@@ -6,7 +6,9 @@ import * as path from "node:path"
 
 import * as extractText from "../../../integrations/misc/extract-text"
 import { RooIgnoreController } from "../../ignore/RooIgnoreController"
-import { parseMentions } from "../index"
+import * as vscode from "vscode"
+
+import { getLatestTerminalOutput, parseMentions } from "../index"
 
 vi.mock("vscode", async (importOriginal) => ({
 	...(await importOriginal<typeof import("vscode")>()),
@@ -122,5 +124,51 @@ describe("parseMentions - folder content", () => {
 		} finally {
 			ignore.dispose()
 		}
+	})
+})
+
+describe("getLatestTerminalOutput", () => {
+	const original = { env: vscode.env, commands: vscode.commands }
+
+	afterEach(() => {
+		Object.assign(vscode, original)
+	})
+
+	const useClipboard = (initial: string, terminal?: string) => {
+		const clipboard = { text: initial }
+		Object.assign(vscode, {
+			env: {
+				clipboard: {
+					readText: async () => clipboard.text,
+					writeText: async (text: string) => {
+						clipboard.text = text
+					},
+				},
+			},
+			commands: {
+				executeCommand: async (command: string) => {
+					// Without an open terminal, the copy command does not change the clipboard.
+					if (command.endsWith("copySelection") && terminal !== undefined) clipboard.text = terminal
+				},
+			},
+		})
+		return clipboard
+	}
+
+	it.each(["private note", "private note\n", "  private note  ", ""])(
+		"does not return the clipboard %j when no terminal is open",
+		async (text) => {
+			const clipboard = useClipboard(text)
+
+			await expect(getLatestTerminalOutput()).resolves.toBe("")
+			expect(clipboard.text).toBe(text)
+		},
+	)
+
+	it("returns the last command output and restores the clipboard", async () => {
+		const clipboard = useClipboard("private note\n", "$ old\nold output\n$ ls\nfile.txt\n$ ")
+
+		await expect(getLatestTerminalOutput()).resolves.toBe("$ ls\nfile.txt")
+		expect(clipboard.text).toBe("private note\n")
 	})
 })

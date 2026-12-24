@@ -280,7 +280,9 @@ export class SimpleInstaller {
 
 		// Use CustomModesManager to delete the mode configuration
 		// This also handles rules folder deletion
-		await this.customModesManager.deleteCustomMode(modeSlug, true)
+		if (!(await this.customModesManager.deleteCustomMode(modeSlug, true))) {
+			throw new Error(`Could not remove the mode ${modeSlug}`)
+		}
 	}
 
 	private async removeMcp(item: MarketplaceItem, target: "project" | "global"): Promise<void> {
@@ -297,8 +299,11 @@ export class SimpleInstaller {
 				// Always write back the file, even if empty
 				await fs.writeFile(filePath, JSON.stringify(existingData, null, 2), "utf-8")
 			}
-		} catch {
-			// File doesn't exist or other error, nothing to remove
+		} catch (error) {
+			// Without the file, there is nothing to remove. Any other error keeps the server.
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+				throw error
+			}
 		}
 	}
 

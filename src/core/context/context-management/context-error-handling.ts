@@ -31,6 +31,8 @@ function checkIsOpenRouterContextWindowError(error: unknown): boolean {
 			/\bmaximum\s*context\b/i,
 			/\b(?:input\s*)?tokens?\s*exceed/i,
 			/\btoo\s*many\s*tokens?\b/i,
+			// Gemini and Vertex AI
+			/\binput\s+token\s+count\b.*\b(?:exceeds|only\s+supports)\b/is,
 		] as const
 
 		return (

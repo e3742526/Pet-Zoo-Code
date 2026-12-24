@@ -18,6 +18,9 @@ import { t } from "../../i18n"
 
 const ROOMODES_FILENAME = ".roomodes"
 
+/** The parsed content of a modes file before validation. */
+type ModesFile = { customModes?: ModeConfig[] }
+
 // Type definitions for import/export functionality
 interface RuleFile {
 	relativePath: string
@@ -48,8 +51,7 @@ export class CustomModesManager {
 	private static readonly cacheTTL = 10_000
 
 	private disposables: vscode.Disposable[] = []
-	private isWriting = false
-	private writeQueue: Array<() => Promise<void>> = []
+	private lastWrite: Promise<void> = Promise.resolve()
 	private cachedModes: ModeConfig[] | null = null
 	private cachedAt: number = 0
 
@@ -62,32 +64,14 @@ export class CustomModesManager {
 		})
 	}
 
-	private async queueWrite(operation: () => Promise<void>): Promise<void> {
-		this.writeQueue.push(operation)
-
-		if (!this.isWriting) {
-			await this.processWriteQueue()
-		}
-	}
-
-	private async processWriteQueue(): Promise<void> {
-		if (this.isWriting || this.writeQueue.length === 0) {
-			return
-		}
-
-		this.isWriting = true
-
-		try {
-			while (this.writeQueue.length > 0) {
-				const operation = this.writeQueue.shift()
-
-				if (operation) {
-					await operation()
-				}
-			}
-		} finally {
-			this.isWriting = false
-		}
+	/**
+	 * Runs write operations one at a time. Each caller waits for its own operation and gets its
+	 * own error. An operation must not queue another one and wait for it.
+	 */
+	private queueWrite(operation: () => Promise<void>): Promise<void> {
+		const result = this.lastWrite.then(operation)
+		this.lastWrite = result.catch(() => {})
+		return result
 	}
 
 	private async getWorkspaceRoomodes(): Promise<string | undefined> {
@@ -142,17 +126,14 @@ export class CustomModesManager {
 	}
 
 	/**
-	 * Parse YAML content with enhanced error handling and preprocessing
+	 * Parse a modes file. Throws the YAML error when the content is not valid.
 	 */
-	private parseYamlSafely(content: string, filePath: string): any {
-		// Clean the content
-		let cleanedContent = stripBom(content)
-		cleanedContent = this.cleanInvisibleCharacters(cleanedContent)
+	private parseModesFile(content: string, filePath: string): ModesFile {
+		const cleanedContent = this.cleanInvisibleCharacters(stripBom(content))
 
 		try {
-			const parsed = yaml.parse(cleanedContent)
 			// Ensure we never return null or undefined
-			return parsed ?? {}
+			return yaml.parse(cleanedContent) ?? {}
 		} catch (yamlError) {
 			// For .roomodes files, try JSON as fallback
 			if (filePath.endsWith(ROOMODES_FILENAME)) {
@@ -160,22 +141,30 @@ export class CustomModesManager {
 					// Try parsing the original content as JSON (not the cleaned content)
 					return JSON.parse(content)
 				} catch {
-					// JSON also failed, show the original YAML error
-					const errorMsg = yamlError instanceof Error ? yamlError.message : String(yamlError)
-					console.error(`[CustomModesManager] Failed to parse YAML from ${filePath}:`, errorMsg)
-
-					const lineMatch = errorMsg.match(/at line (\d+)/)
-					const line = lineMatch ? lineMatch[1] : "unknown"
-					vscode.window.showErrorMessage(t("common:customModes.errors.yamlParseError", { line }))
-
-					// Return empty object to prevent duplicate error handling
-					return {}
+					// JSON also failed, report the original YAML error
 				}
 			}
+			throw yamlError
+		}
+	}
 
-			// For non-.roomodes files, just log and return empty object
+	/**
+	 * Parse a modes file for reading. Reports invalid content and returns an empty object.
+	 */
+	private parseYamlSafely(content: string, filePath: string): ModesFile {
+		try {
+			return this.parseModesFile(content, filePath)
+		} catch (yamlError) {
 			const errorMsg = yamlError instanceof Error ? yamlError.message : String(yamlError)
 			console.error(`[CustomModesManager] Failed to parse YAML from ${filePath}:`, errorMsg)
+
+			if (filePath.endsWith(ROOMODES_FILENAME)) {
+				const lineMatch = errorMsg.match(/at line (\d+)/)
+				const line = lineMatch ? lineMatch[1] : "unknown"
+				vscode.window.showErrorMessage(t("common:customModes.errors.yamlParseError", { line }))
+			}
+
+			// Return empty object to prevent duplicate error handling
 			return {}
 		}
 	}
@@ -252,7 +241,13 @@ export class CustomModesManager {
 		const fileExists = await fileExistsAtPath(filePath)
 
 		if (!fileExists) {
-			await this.queueWrite(() => fs.writeFile(filePath, yaml.stringify({ customModes: [] }, { lineWidth: 0 })))
+			// Queued writes call this method, so this write cannot wait in the queue. The flag keeps
+			// a file that another call created after the check.
+			await fs
+				.writeFile(filePath, yaml.stringify({ customModes: [] }, { lineWidth: 0 }), { flag: "wx" })
+				.catch((error: NodeJS.ErrnoException) => {
+					if (error.code !== "EEXIST") throw error
+				})
 		}
 
 		return filePath
@@ -277,7 +272,7 @@ export class CustomModesManager {
 
 				const errorMessage = t("common:customModes.errors.invalidFormat")
 
-				let config: any
+				let config: ModesFile
 
 				try {
 					config = this.parseYamlSafely(content, settingsPath)
@@ -452,22 +447,23 @@ export class CustomModesManager {
 	}
 
 	private async updateModesInFile(filePath: string, operation: (modes: ModeConfig[]) => ModeConfig[]): Promise<void> {
-		let content = "{}"
-
+		let content: string | undefined
 		try {
 			content = await fs.readFile(filePath, "utf-8")
-		} catch {
-			// File might not exist yet.
-			content = yaml.stringify({ customModes: [] }, { lineWidth: 0 })
+		} catch (error) {
+			// Create a missing file. Do not replace a file that exists but is not readable.
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
 		}
 
-		let settings
-
-		try {
-			settings = this.parseYamlSafely(content, filePath)
-		} catch {
-			// Error already logged in parseYamlSafely
-			settings = { customModes: [] }
+		let settings: ModesFile | undefined
+		if (content !== undefined) {
+			try {
+				settings = this.parseModesFile(content, filePath)
+			} catch (error) {
+				// The user can repair the file. A write here would remove all its modes.
+				console.error(`[CustomModesManager] Cannot change ${filePath}:`, error)
+				throw new Error(t("common:customModes.errors.invalidFormat"))
+			}
 		}
 
 		// Ensure settings is an object and has customModes property
@@ -497,7 +493,8 @@ export class CustomModesManager {
 		await this.onUpdate()
 	}
 
-	public async deleteCustomMode(slug: string, fromMarketplace = false): Promise<void> {
+	/** Deletes a mode and its rules folder. Shows an error and returns false if it cannot. */
+	public async deleteCustomMode(slug: string, fromMarketplace = false): Promise<boolean> {
 		try {
 			const settingsPath = await this.getCustomModesFilePath()
 			const roomodesPath = await this.getWorkspaceRoomodes()
@@ -536,9 +533,11 @@ export class CustomModesManager {
 				this.clearCache()
 				await this.refreshMergedState()
 			})
+			return true
 		} catch (error) {
 			const errorMessage = error instanceof Error ? error.message : String(error)
 			vscode.window.showErrorMessage(t("common:customModes.errors.deleteFailed", { error: errorMessage }))
+			return false
 		}
 	}
 

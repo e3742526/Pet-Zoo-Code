@@ -36,7 +36,22 @@ import {
 	toSdkTimeoutMs,
 } from "./utils/abort-signal"
 import { RequestConfigBuilder } from "./config-builder/request-config-builder"
+import { handleProviderError } from "./utils/error-handler"
 import { createTimeoutError } from "./utils/request-timeout"
+
+/**
+ * Wrap a Google SDK error and keep the HTTP status for the retry and context-window recovery.
+ * The SDK puts the response body in the message as JSON, and RetryInfo is only available there.
+ */
+function wrapGeminiError(error: Error, messageTransformer: (message: string) => string): Error {
+	const wrapped = handleProviderError(error, "Gemini", { messageTransformer })
+	try {
+		const details: unknown = JSON.parse(error.message)?.error?.details
+		return Array.isArray(details) ? Object.assign(wrapped, { errorDetails: details }) : wrapped
+	} catch {
+		return wrapped
+	}
+}
 
 type GeminiHandlerOptions = ApiHandlerOptions & {
 	isVertex?: boolean
@@ -593,7 +608,7 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			TelemetryService.instance.captureException(apiError)
 
 			if (error instanceof Error) {
-				throw new Error(t("common:errors.gemini.generate_stream", { error: error.message }), { cause: error })
+				throw wrapGeminiError(error, (message) => t("common:errors.gemini.generate_stream", { error: message }))
 			}
 
 			throw error
@@ -768,7 +783,9 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			TelemetryService.instance.captureException(apiError)
 
 			if (error instanceof Error) {
-				throw new Error(t("common:errors.gemini.generate_complete_prompt", { error: error.message }))
+				throw wrapGeminiError(error, (message) =>
+					t("common:errors.gemini.generate_complete_prompt", { error: message }),
+				)
 			}
 
 			throw error

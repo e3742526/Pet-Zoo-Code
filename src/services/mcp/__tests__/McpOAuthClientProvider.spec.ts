@@ -589,6 +589,91 @@ describe("McpOAuthClientProvider", () => {
 			await provider.close()
 		})
 
+		describe("when a refresh fails", () => {
+			const serverUrl = "https://example.com/mcp"
+			const stored = (expiresIn: number, refreshToken = "valid-refresh") => ({
+				tokens: { access_token: "old-access", refresh_token: refreshToken, token_type: "Bearer" },
+				expires_at: Date.now() + expiresIn,
+				issuer: "https://auth.example.com",
+				client_info: { client_id: "id", redirect_uris: [] },
+			})
+
+			let secretStorage: ReturnType<typeof createMockSecretStorage>
+			let provider: McpOAuthClientProvider
+
+			beforeEach(async () => {
+				vi.spyOn(console, "error").mockImplementation(() => {})
+				setupCallbackServerMock()
+				secretStorage = createMockSecretStorage()
+				provider = await McpOAuthClientProvider.create(serverUrl, secretStorage)
+			})
+
+			afterEach(async () => {
+				await provider.close()
+				vi.mocked(console.error).mockRestore()
+			})
+
+			it.each([
+				["the network fails", () => mockFetch.mockRejectedValueOnce(new TypeError("fetch failed"))],
+				["the server is unavailable", () => mockFetch.mockResolvedValueOnce(new Response("", { status: 503 }))],
+				[
+					"the server limits requests",
+					() => mockFetch.mockResolvedValueOnce(new Response("", { status: 429 })),
+				],
+			])("keeps the credentials when %s", async (_label, failRefresh) => {
+				await secretStorage.saveOAuthData(serverUrl, stored(-1000))
+				failRefresh()
+
+				expect(await provider.tokens()).toBeUndefined()
+				expect((await secretStorage.getOAuthData(serverUrl))?.tokens.refresh_token).toBe("valid-refresh")
+			})
+
+			it("uses the access token until it expires after a temporary failure", async () => {
+				await secretStorage.saveOAuthData(serverUrl, stored(60_000))
+				mockFetch.mockRejectedValueOnce(new TypeError("fetch failed"))
+
+				expect((await provider.tokens())?.access_token).toBe("old-access")
+			})
+
+			it.each([
+				["status 400", () => new Response('{"error":"invalid_grant"}', { status: 400 })],
+				["status 401", () => new Response('{"error":"invalid_client"}', { status: 401 })],
+				["status 200 and an error body", () => new Response('{"error":"bad_refresh_token"}')],
+			])("clears the credentials when the server refuses with %s", async (_label, response) => {
+				await secretStorage.saveOAuthData(serverUrl, stored(-1000))
+				mockFetch.mockResolvedValueOnce(response())
+
+				expect(await provider.tokens()).toBeUndefined()
+				expect(await secretStorage.getOAuthData(serverUrl)).toBeUndefined()
+			})
+
+			it("uses the tokens that another window stored during the refresh", async () => {
+				await secretStorage.saveOAuthData(serverUrl, stored(-1000))
+				mockFetch.mockImplementationOnce(async () => {
+					const other = stored(3_600_000, "rotated-refresh")
+					await secretStorage.saveOAuthData(serverUrl, {
+						...other,
+						tokens: { ...other.tokens, access_token: "other-window-access" },
+					})
+					return new Response('{"error":"invalid_grant"}', { status: 400 })
+				})
+
+				expect((await provider.tokens())?.access_token).toBe("other-window-access")
+				expect((await secretStorage.getOAuthData(serverUrl))?.tokens.refresh_token).toBe("rotated-refresh")
+			})
+
+			it("keeps the credentials when discovery failed", async () => {
+				await secretStorage.saveOAuthData(serverUrl, stored(-1000))
+				const offline = await McpOAuthClientProvider.create(serverUrl, secretStorage, undefined, {
+					skipDiscovery: true,
+				})
+
+				expect(await offline.tokens()).toBeUndefined()
+				expect((await secretStorage.getOAuthData(serverUrl))?.tokens.refresh_token).toBe("valid-refresh")
+				await offline.close()
+			})
+		})
+
 		it("should restore an SDK resource for refresh after creating a new provider", async () => {
 			setupCallbackServerMock()
 			const secretStorage = createMockSecretStorage()

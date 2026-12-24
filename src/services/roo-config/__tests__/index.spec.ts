@@ -339,6 +339,15 @@ describe("RooConfigService", () => {
 			expect(result).toEqual([])
 		})
 
+		it("should exclude node_modules and .git at every depth", async () => {
+			mockExecuteRipgrep.mockResolvedValue([])
+
+			await discoverSubfolderRooDirectories("/project/path")
+
+			const { args } = mockExecuteRipgrep.mock.calls[0][0]
+			expect(args).toEqual(expect.arrayContaining(["!**/node_modules/**", "!**/.git/**"]))
+		})
+
 		it("should discover .roo directories from subfolders", async () => {
 			// Find any file inside .roo directories
 			mockExecuteRipgrep.mockResolvedValueOnce([

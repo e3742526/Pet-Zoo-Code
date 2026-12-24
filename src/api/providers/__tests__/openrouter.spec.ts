@@ -37,6 +37,7 @@ import { asyncStreamFrom, collectStream } from "../../../test-utils/stream"
 import { flushMacrotasks } from "../../../test-utils/timers"
 import { collectStreamAndParseToolCalls } from "../../../test-utils/native-tool-call-stream"
 import { clearAllMocks } from "../../../test-utils/reset"
+import { checkContextWindowExceededError } from "../../../core/context/context-management/context-error-handling"
 
 vitest.mock("openai")
 vitest.mock("delay", () => ({
@@ -790,6 +791,21 @@ describe("OpenRouterHandler", () => {
 					status: 500,
 				}),
 			)
+		})
+
+		it("keeps the status of a stream error so that the task can reduce a context that is too large", async () => {
+			const handler = new OpenRouterHandler(mockOptions)
+			const failure = { message: "This endpoint's maximum context length is 32768 tokens", code: 400 }
+			const create = vitest.fn().mockResolvedValue(asyncStreamFrom([{ error: failure }]))
+			Reflect.set(handler, "client", { chat: { completions: { create } } })
+
+			const error: unknown = await handler
+				.createMessage("test", [])
+				.next()
+				.catch((reason: unknown) => reason)
+
+			expect(error).toMatchObject({ status: 400 })
+			expect(checkContextWindowExceededError(error)).toBe(true)
 		})
 
 		it("emits the canonical error event for a null error-value chunk (#1302)", async () => {

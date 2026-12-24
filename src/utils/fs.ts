@@ -19,7 +19,10 @@ export async function createDirectoriesForFile(filePath: string): Promise<string
 	// Traverse up the directory tree and collect missing directories
 	while (!(await fileExistsAtPath(currentPath))) {
 		dirsToCreate.push(currentPath)
-		currentPath = path.dirname(currentPath)
+		const parentPath = path.dirname(currentPath)
+		// A missing root, such as an absent Windows drive, has no parent. mkdir reports the error.
+		if (parentPath === currentPath) break
+		currentPath = parentPath
 	}
 
 	// Create directories from the topmost missing one down to the target directory

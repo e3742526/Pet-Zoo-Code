@@ -1219,6 +1219,36 @@ describe("ProviderSettingsManager", () => {
 			})
 		})
 
+		it("keeps a profile and its API key when one setting is invalid", async () => {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			mockSecrets.get.mockResolvedValue(
+				JSON.stringify({
+					currentApiConfigName: "work",
+					apiConfigs: {
+						work: {
+							id: "work-id",
+							apiProvider: providerIdentifiers.anthropic,
+							apiKey: "work-key",
+							reasoningEffort: "value-from-another-version",
+							modelTemperature: "hot",
+						},
+					},
+				}),
+			)
+
+			await providerSettingsManager.setModeConfig("code", "work-id")
+
+			const stored = JSON.parse(mockSecrets.store.mock.calls.at(-1)![1])
+			expect(stored.apiConfigs.work).toEqual({
+				id: "work-id",
+				apiProvider: providerIdentifiers.anthropic,
+				apiKey: "work-key",
+			})
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining("modelTemperature, reasoningEffort"))
+			expect(JSON.stringify(warn.mock.calls)).not.toContain("work-key")
+			warn.mockRestore()
+		})
+
 		it("should sanitize invalid providers and remove non-object profiles during load", async () => {
 			const invalidConfig = {
 				currentApiConfigName: "valid",

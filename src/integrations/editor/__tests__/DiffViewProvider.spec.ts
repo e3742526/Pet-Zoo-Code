@@ -4,6 +4,7 @@ import type { Task } from "../../../core/task/Task"
 import type { Mock } from "vitest"
 import * as vscode from "vscode"
 import delay from "delay"
+import { rmdir, unlink } from "fs/promises"
 import { DEFAULT_WRITE_DELAY_MS } from "@roo-code/types"
 
 import { makePosition, makeRange, makeTextDocument, makeTextEditor, makeUri } from "../../../test-utils/vscode"
@@ -18,6 +19,8 @@ vi.mock("fs/promises", () => ({
 	readFile: vi.fn().mockResolvedValue("file content"),
 	writeFile: vi.fn().mockResolvedValue(undefined),
 	access: vi.fn().mockResolvedValue(undefined),
+	unlink: vi.fn().mockResolvedValue(undefined),
+	rmdir: vi.fn().mockResolvedValue(undefined),
 }))
 
 // Mock utils
@@ -911,6 +914,30 @@ describe("DiffViewProvider", () => {
 			expect(result.newProblemsMessage).toBe("")
 		})
 
+		it("saves an edit that removes all the text", async () => {
+			const save = vi.fn().mockResolvedValue(true)
+			diffViewProvider["closeAllDiffViews"] = vi.fn().mockResolvedValue(undefined)
+			diffViewProvider["newContent"] = ""
+			diffViewProvider["activeDiffEditor"] = makeTextEditor({
+				document: makeTextDocument({ isDirty: true, save, getText: vi.fn().mockReturnValue("") }),
+			})
+
+			const result = await diffViewProvider.saveChanges(false)
+
+			expect(save).toHaveBeenCalledTimes(1)
+			expect(result).toMatchObject({ finalContent: "", userEdits: undefined })
+		})
+
+		it("reports a file that VS Code could not save", async () => {
+			diffViewProvider["closeAllDiffViews"] = vi.fn().mockResolvedValue(undefined)
+			diffViewProvider["activeDiffEditor"] = makeTextEditor({
+				document: makeTextDocument({ isDirty: true, save: vi.fn().mockResolvedValue(false) }),
+			})
+
+			await expect(diffViewProvider.saveChanges(false)).rejects.toThrow("could not save test.ts")
+			expect(diffViewProvider["closeAllDiffViews"]).not.toHaveBeenCalled()
+		})
+
 		it("pins the default write delay to zero", () => {
 			// The tests above compare against the constant, so they would still pass if the
 			// default were changed back to 1000. Pin the value the write path actually uses.
@@ -1052,6 +1079,36 @@ describe("DiffViewProvider", () => {
 			} finally {
 				vi.useRealTimers()
 			}
+		})
+
+		it("deletes a new file one time when two revertChanges() calls overlap", async () => {
+			diffViewProvider["closeAllDiffViews"] = vi.fn().mockResolvedValue(undefined)
+			diffViewProvider.editType = "create"
+			diffViewProvider.isEditing = true
+			diffViewProvider["createdDirs"] = ["/mock/a"]
+			diffViewProvider["activeDiffEditor"] = makeTextEditor()
+
+			await Promise.all([diffViewProvider.revertChanges(), diffViewProvider.revertChanges()])
+
+			expect(unlink).toHaveBeenCalledTimes(1)
+			expect(rmdir).toHaveBeenCalledExactlyOnceWith("/mock/a")
+		})
+
+		it("revertChanges() finishes the cleanup when a created folder is in use", async () => {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			vi.mocked(rmdir).mockRejectedValueOnce(new Error("ENOTEMPTY"))
+			diffViewProvider["closeAllDiffViews"] = vi.fn().mockResolvedValue(undefined)
+			diffViewProvider.editType = "create"
+			diffViewProvider.isEditing = true
+			diffViewProvider["createdDirs"] = ["/mock/a", "/mock/a/b"]
+			diffViewProvider["activeDiffEditor"] = makeTextEditor()
+
+			await diffViewProvider.revertChanges()
+
+			expect(unlink).toHaveBeenCalledTimes(1)
+			expect(vi.mocked(rmdir).mock.calls).toEqual([["/mock/a/b"]])
+			expect(diffViewProvider.isEditing).toBe(false)
+			warn.mockRestore()
 		})
 
 		it("revertChanges() calls revealRange(AtTop) when documentWasOpen and preEditScrollLine is set", async () => {

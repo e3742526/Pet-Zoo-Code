@@ -1122,6 +1122,34 @@ describe("executeCommandTool", () => {
 			})
 		}
 
+		it.each([
+			["a blank entry", ["", "  "], true],
+			["a different prefix", ["npm test"], true],
+			["the prefix of the command", ["  sleep "], false],
+		])("applies the command timeout when the allowlist has %s", async (_label, allowlist, stops) => {
+			vitest.useFakeTimers()
+			const settings: Record<string, unknown> = {
+				commandExecutionTimeout: 1,
+				commandTimeoutAllowlist: allowlist,
+			}
+			vitest.mocked(vscode.workspace.getConfiguration).mockReturnValue({
+				get: (key: string, defaultValue: unknown) => settings[key] ?? defaultValue,
+			} as unknown as vscode.WorkspaceConfiguration) // The tool reads only get().
+			const terminal = await setupControllableTerminal()
+
+			const handlePromise = handleCommand("sleep 10")
+			await vitest.waitFor(() => expect(terminal.callbacks).toBeDefined())
+			await vitest.advanceTimersByTimeAsync(1_500)
+
+			expect(terminal.proc.abort).toHaveBeenCalledTimes(stops ? 1 : 0)
+			const proc = terminal.proc as unknown as RooTerminalProcess
+			await terminal.callbacks!.onCompleted!("", proc)
+			terminal.callbacks!.onShellExecutionComplete!({ exitCode: 0 }, proc)
+			terminal.resolveProcess()
+			await vitest.advanceTimersByTimeAsync(100)
+			await handlePromise
+		})
+
 		it("waits for Inline Terminal completion after output instead of returning it to the agent", async () => {
 			vitest.useFakeTimers()
 			const terminal = await setupControllableTerminal()

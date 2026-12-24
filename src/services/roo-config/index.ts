@@ -205,9 +205,10 @@ export async function discoverSubfolderRooDirectories(cwd: string): Promise<stri
 			"-g",
 			"**/.roo/**",
 			"-g",
-			"!node_modules/**",
+			// A pattern without a leading "**/" matches only at the root. Packages must not supply rules.
+			"!**/node_modules/**",
 			"-g",
-			"!.git/**",
+			"!**/.git/**",
 			cwd,
 		]
 

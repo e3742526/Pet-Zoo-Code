@@ -3,25 +3,65 @@ import * as path from "path"
 import * as fs from "fs"
 
 /**
- * Checks if a file path is outside all workspace folders
+ * Resolves the symlinks in a path that may not exist yet. The function resolves the deepest
+ * existing ancestor and adds the missing tail to it. It returns null when the file system cannot
+ * tell the target, for example for a dangling symlink.
+ */
+export function resolveSymlinksInPath(filePath: string): string | null {
+	const missing: string[] = []
+	let current = path.resolve(filePath)
+	for (;;) {
+		try {
+			return path.join(fs.realpathSync(current), ...missing)
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+				return null
+			}
+		}
+		// A dangling symlink also gives ENOENT, but a write goes through it to its target.
+		if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
+			return null
+		}
+		const parent = path.dirname(current)
+		if (parent === current) {
+			return null
+		}
+		missing.unshift(path.basename(current))
+		current = parent
+	}
+}
+
+function isInsideFolder(target: string, folder: string): boolean {
+	return target === folder || target.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep)
+}
+
+/**
+ * Checks if a file path is outside all workspace folders. A symlink inside a workspace folder
+ * counts as its target, because reads and writes go through it.
  * @param filePath The file path to check
  * @returns true if the path is outside all workspace folders, false otherwise
  */
 export function isPathOutsideWorkspace(filePath: string): boolean {
+	const folders = vscode.workspace.workspaceFolders
 	// If there are no workspace folders, consider everything outside workspace for safety
-	if (!vscode.workspace.workspaceFolders || vscode.workspace.workspaceFolders.length === 0) {
+	if (!folders || folders.length === 0) {
 		return true
 	}
 
 	// Normalize and resolve the path to handle .. and . components correctly
 	const absolutePath = path.resolve(filePath)
+	if (!folders.some((folder) => isInsideFolder(absolutePath, folder.uri.fsPath))) {
+		return true
+	}
 
-	// Check if the path is within any workspace folder
-	return !vscode.workspace.workspaceFolders.some((folder) => {
-		const folderPath = folder.uri.fsPath
-		// Path is inside a workspace if it equals the workspace path or is a subfolder
-		return absolutePath === folderPath || absolutePath.startsWith(folderPath + path.sep)
-	})
+	const target = resolveSymlinksInPath(absolutePath)
+	return (
+		target === null ||
+		!folders.some((folder) => {
+			const root = resolveSymlinksInPath(folder.uri.fsPath)
+			return root !== null && isInsideFolder(target, root)
+		})
+	)
 }
 
 /** Checks an already resolved directory against the existing workspace roots. */

@@ -63,6 +63,7 @@ import { makeCreateMessageMetadata } from "../../../test-utils/api"
 import { mistralModels } from "@roo-code/types"
 import { calculateApiCostOpenAI } from "../../../shared/cost"
 import { flushMacrotasks } from "../../../test-utils/timers"
+import { checkContextWindowExceededError } from "../../../core/context/context-management/context-error-handling"
 import { withSettleGuard } from "../../../test-utils/settle-guard"
 
 describe("MistralHandler", () => {
@@ -887,6 +888,34 @@ describe("MistralHandler", () => {
 			})
 		})
 
+		it("keeps parallel tool calls apart when they arrive in separate events", async () => {
+			const event = (toolCall: object) => ({
+				data: { choices: [{ delta: { toolCalls: [toolCall] }, index: 0 }] },
+			})
+			mockCreate.mockImplementationOnce(async () =>
+				asyncStreamFrom([
+					event({ id: "call_1", index: 0, function: { name: "get_weather", arguments: '{"location":' } }),
+					// The SDK gives the ID "null" to a part that has no ID.
+					event({ id: "null", index: 0, function: { name: "", arguments: '"NYC"}' } }),
+					event({ id: "call_2", index: 0, function: { name: "get_weather", arguments: "{}" } }),
+				]),
+			)
+
+			const results: ApiStreamToolCallPartialChunk[] = []
+			for await (const chunk of handler.createMessage(systemPrompt, messages, {
+				taskId: "test-task",
+				tools: mockTools,
+			})) {
+				if (chunk.type === "tool_call_partial") results.push(chunk)
+			}
+
+			expect(results.map(({ index, id }) => ({ index, id }))).toEqual([
+				{ index: 0, id: "call_1" },
+				{ index: 0, id: undefined },
+				{ index: 1, id: "call_2" },
+			])
+		})
+
 		it.each([
 			"auto",
 			"none",
@@ -1370,6 +1399,19 @@ describe("MistralHandler", () => {
 			).catch((e: unknown) => e)
 			expect(error).toBeInstanceOf(Error)
 			expect((error as Error).message).toBe("Mistral completion error: boom")
+		})
+
+		it("keeps the HTTP status so that the task can reduce a context that is too large", async () => {
+			mockCreate.mockRejectedValueOnce(
+				Object.assign(
+					new Error("Prompt contains 40000 tokens, too large for model with 32768 maximum context length"),
+					{ statusCode: 400 },
+				),
+			)
+
+			const error = await collectStream(handler.createMessage(systemPrompt, messages)).catch((e: unknown) => e)
+			expect(error).toMatchObject({ status: 400 })
+			expect(checkContextWindowExceededError(error)).toBe(true)
 		})
 
 		it("should pass a live request-local signal to the stream call when no external signal is provided", async () => {

@@ -274,6 +274,20 @@ describe("Task dispose method", () => {
 		expect(disposalComplete).toBe(true)
 	})
 
+	test.each([
+		{ name: "discards an edit that waits for approval after the stream", saveStarted: false, reverts: 1 },
+		{ name: "keeps an approved edit after the stream", saveStarted: true, reverts: 0 },
+	])("$name", async ({ saveStarted, reverts }) => {
+		task.isStreaming = false
+		task.diffViewProvider.isEditing = true
+		task.diffViewProvider.saveStarted = saveStarted
+		const revertChangesSpy = vi.spyOn(task.diffViewProvider, "revertChanges").mockResolvedValue()
+
+		await task.dispose()
+
+		expect(revertChangesSpy).toHaveBeenCalledTimes(reverts)
+	})
+
 	test("should expose completion of deferred diff reversion", async () => {
 		let resolveReversion: () => void
 		const reversion = new Promise<void>((resolve) => {

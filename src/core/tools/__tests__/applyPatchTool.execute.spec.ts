@@ -364,6 +364,33 @@ describe("ApplyPatchTool.execute moves", () => {
 		await expect(fs.readFile(path.join(workspaceRoot, "src", "A.txt"), "utf8")).resolves.toBe("two\n")
 	})
 
+	it.skipIf(process.platform === "win32")(
+		"keeps the content when a link moves to the file that it reaches",
+		async () => {
+			const source = path.join(workspaceRoot, "src", "a.txt")
+			const target = path.join(workspaceRoot, "src", "b.txt")
+			await fs.rename(source, target)
+			await fs.symlink("b.txt", source)
+
+			await requestMove("src/b.txt")
+
+			expect((await fs.lstat(target)).isFile()).toBe(true)
+			await expect(fs.readFile(target, "utf8")).resolves.toBe("two\n")
+			await expect(fs.lstat(source)).rejects.toMatchObject({ code: "ENOENT" })
+		},
+	)
+
+	it.skipIf(process.platform === "win32")("replaces a link to the source with the moved file", async () => {
+		const link = path.join(workspaceRoot, "src", "b.txt")
+		await fs.symlink("a.txt", link)
+
+		await requestMove("src/b.txt")
+
+		expect((await fs.lstat(link)).isFile()).toBe(true)
+		await expect(fs.readFile(link, "utf8")).resolves.toBe("two\n")
+		await expect(fs.readdir(path.join(workspaceRoot, "src"))).resolves.toEqual(["b.txt"])
+	})
+
 	it("refuses an existing destination file before it opens the diff or asks", async () => {
 		const destination = path.join(workspaceRoot, "src", "b.txt")
 		await fs.writeFile(destination, "keep\n")

@@ -328,6 +328,21 @@ const stubModelInfo: ModelInfo = {
 	supportsPromptCache: true,
 }
 
+// The fs/promises mock stubs mkdir, but safeWriteJson and its lock use the real
+// file system. Every save needs a real directory for the fixed task id. A folder
+// left in the shared temp directory by an earlier run must not decide the result.
+const testStoragePath = fsReal.mkdtempSync(path.join(os.tmpdir(), "task-spec-"))
+const testTaskDir = path.join(testStoragePath, "tasks", "00000000-0000-7000-8000-000000000000")
+
+beforeEach(() => {
+	fsReal.rmSync(testTaskDir, { recursive: true, force: true })
+	fsReal.mkdirSync(testTaskDir, { recursive: true })
+})
+
+afterAll(() => {
+	fsReal.rmSync(testStoragePath, { recursive: true, force: true })
+})
+
 describe("Cline", () => {
 	let mockProvider: ClineProvider
 	let mockApiConfig: ProviderSettings
@@ -353,7 +368,7 @@ describe("Cline", () => {
 
 		// Setup mock extension context
 		const storageUri = {
-			fsPath: path.join(os.tmpdir(), "test-storage"),
+			fsPath: testStoragePath,
 		}
 
 		mockExtensionContext = {
@@ -8698,7 +8713,7 @@ describe("Cline", () => {
 			// saveTaskMessages() persists through safeWriteJson, which only mocks the
 			// fs/promises write helpers: its real fs.access gate and lockfile need the
 			// task directory to exist (uuid v7 is mocked to the fixed id below).
-			const taskDir = path.join(os.tmpdir(), "test-storage", "tasks", "00000000-0000-7000-8000-000000000000")
+			const taskDir = testTaskDir
 			fsReal.mkdirSync(taskDir, { recursive: true })
 			// Earlier tests in this file can leave a ui_messages.json for the fixed task id;
 			// merge=true would read it here and fail the first save stage for an unrelated reason.
@@ -8754,7 +8769,7 @@ describe("Cline", () => {
 			// stage: with the real task directory removed, safeWriteJson's fs.access
 			// throws before anything is persisted, saveClineMessages() reports the
 			// failed message write, and the skip guard keeps the webview update off.
-			const taskDir = path.join(os.tmpdir(), "test-storage", "tasks", "00000000-0000-7000-8000-000000000000")
+			const taskDir = testTaskDir
 			const updateSpy = vi
 				.spyOn(getTaskTestAccess(Task.prototype), "updateClineMessage")
 				.mockResolvedValue(undefined)
@@ -8952,7 +8967,7 @@ describe("Cline", () => {
 
 describe("Queued message processing after condense", () => {
 	function createProvider(): ClineProvider {
-		const storageUri = { fsPath: path.join(os.tmpdir(), "test-storage") }
+		const storageUri = { fsPath: testStoragePath }
 		const ctx = {
 			globalState: {
 				get: vi.fn().mockImplementation((_key: keyof GlobalState) => undefined),
@@ -9068,7 +9083,7 @@ describe("Telemetry installments (idle/shutdown flush)", () => {
 
 		captureTaskCompletedSpy = vi.spyOn(TelemetryService.instance, "captureTaskCompleted")
 
-		const storageUri = { fsPath: path.join(os.tmpdir(), "test-storage") }
+		const storageUri = { fsPath: testStoragePath }
 
 		mockExtensionContext = {
 			globalState: {
@@ -9320,7 +9335,7 @@ describe("pushToolResultToUserContent", () => {
 			apiKey: "test-api-key",
 		}
 
-		const storageUri = { fsPath: path.join(os.tmpdir(), "test-storage") }
+		const storageUri = { fsPath: testStoragePath }
 		const mockExtensionContext = {
 			globalState: {
 				get: vi.fn().mockImplementation((_key: keyof GlobalState) => undefined),

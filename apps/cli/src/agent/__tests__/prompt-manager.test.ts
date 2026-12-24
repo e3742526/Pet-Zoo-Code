@@ -14,6 +14,58 @@ function createPromptManager() {
 	return { promptManager, stdin, onAfterPrompt }
 }
 
+describe("PromptManager.promptWithTimeout", () => {
+	const never = 60_000
+
+	it.each([
+		["one chunk", ["my answer\n"]],
+		["one chunk with a carriage return", ["my answer\r\n"]],
+		["single characters", [..."my answer", "\r"]],
+		["a chunk with a deleted character", ["my answers\x7f\n"]],
+	])("resolves with an answer that arrives as %s", async (_label, chunks) => {
+		const { promptManager, stdin, onAfterPrompt } = createPromptManager()
+
+		const result = promptManager.promptWithTimeout("Question: ", never, "default")
+		for (const chunk of chunks) stdin.push(chunk)
+
+		await expect(result).resolves.toEqual({ value: "my answer", timedOut: false, cancelled: false })
+		expect(onAfterPrompt).toHaveBeenCalledTimes(1)
+	})
+
+	it("keeps the text after the first line for the next prompt", async () => {
+		const { promptManager, stdin } = createPromptManager()
+
+		const first = promptManager.promptWithTimeout("First: ", never, "default")
+		stdin.push("one\r\ntwo\n")
+		expect((await first).value).toBe("one")
+
+		expect((await promptManager.promptWithTimeout("Second: ", never, "default")).value).toBe("two")
+	})
+
+	it.each([
+		["the typed text", "partial", { value: "partial", timedOut: false, cancelled: false }],
+		["the default without text", "", { value: "default", timedOut: false, cancelled: true }],
+	])("uses %s when input ends", async (_label, text, expected) => {
+		const { promptManager, stdin } = createPromptManager()
+
+		const result = promptManager.promptWithTimeout("Question: ", never, "default")
+		if (text) stdin.push(text)
+		stdin.push(null)
+
+		await expect(result).resolves.toEqual(expected)
+	})
+
+	it("uses the default after the timeout", async () => {
+		const { promptManager } = createPromptManager()
+
+		await expect(promptManager.promptWithTimeout("Question: ", 5, "default")).resolves.toEqual({
+			value: "default",
+			timedOut: true,
+			cancelled: false,
+		})
+	})
+})
+
 describe("PromptManager.promptForInput", () => {
 	it("resolves with the answer and restores output once", async () => {
 		const { promptManager, stdin, onAfterPrompt } = createPromptManager()

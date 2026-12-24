@@ -1,5 +1,5 @@
-import { t } from "i18next"
-import { FunctionCallingConfigMode } from "@google/genai"
+import i18next, { t } from "i18next"
+import { ApiError, FunctionCallingConfigMode } from "@google/genai"
 
 const mockCaptureException = vi.fn()
 
@@ -12,6 +12,8 @@ vi.mock("@roo-code/telemetry", () => ({
 }))
 
 import { GeminiHandler } from "../gemini"
+import { checkContextWindowExceededError } from "../../../core/context/context-management/context-error-handling"
+import common from "../../../i18n/locales/en/common.json"
 import { makeApiHandlerOptions } from "../../../test-utils/api"
 
 describe("GeminiHandler backend support", () => {
@@ -190,6 +192,41 @@ describe("GeminiHandler backend support", () => {
 				const generator = handler.createMessage("test", [] as any)
 				await generator.next()
 			}).rejects.toThrow(t("common:errors.gemini.generate_stream", { error: "API rate limit exceeded" }))
+		})
+
+		it.each([
+			{
+				name: "a rate limit with RetryInfo",
+				status: 429,
+				body: {
+					message: "Quota exceeded",
+					details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "34.5s" }],
+				},
+				contextExceeded: false,
+			},
+			{
+				name: "a request that is too large",
+				status: 400,
+				body: {
+					message: "The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).",
+				},
+				contextExceeded: true,
+			},
+		])("keeps the status and details of $name", async ({ status, body, contextExceeded }) => {
+			// The task looks for the provider text in the translated message.
+			await i18next.init({ lng: "en", resources: { en: { common } } })
+			const handler = new GeminiHandler(makeApiHandlerOptions())
+			const failure = new ApiError({ status, message: JSON.stringify({ error: { code: status, ...body } }) })
+			vi.spyOn(handler["client"].models, "generateContentStream").mockRejectedValue(failure)
+
+			const error: unknown = await handler
+				.createMessage("test", [])
+				.next()
+				.catch((reason: unknown) => reason)
+
+			expect(error).toMatchObject({ status, cause: failure })
+			expect((error as { errorDetails?: unknown }).errorDetails).toEqual(body.details)
+			expect(checkContextWindowExceededError(error)).toBe(contextExceeded)
 		})
 	})
 

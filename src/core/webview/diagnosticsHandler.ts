@@ -1,10 +1,10 @@
 import * as path from "path"
-import * as os from "os"
 import * as fs from "fs/promises"
 import * as vscode from "vscode"
 
 import { getTaskDirectoryPath } from "../../utils/storage"
 import { fileExistsAtPath } from "../../utils/fs"
+import { writePrivateTempFile } from "../../utils/privateTempFile"
 
 export interface ErrorDiagnosticsValues {
 	timestamp?: string
@@ -71,12 +71,8 @@ export async function generateErrorDiagnostics(params: GenerateDiagnosticsParams
 		const fullContent = headerComment + jsonContent
 
 		// Create a temporary diagnostics file
-		const tmpDir = os.tmpdir()
-		const timestamp = Date.now()
-		const tempFileName = `zoo-diagnostics-${taskId.slice(0, 8)}-${timestamp}.json`
-		const tempFilePath = path.join(tmpDir, tempFileName)
-
-		await fs.writeFile(tempFilePath, fullContent, "utf8")
+		const tempFileName = `zoo-diagnostics-${taskId.slice(0, 8)}-${Date.now()}.json`
+		const tempFilePath = await writePrivateTempFile(tempFileName, fullContent)
 
 		// Open the diagnostics file in VS Code
 		const doc = await vscode.workspace.openTextDocument(tempFilePath)

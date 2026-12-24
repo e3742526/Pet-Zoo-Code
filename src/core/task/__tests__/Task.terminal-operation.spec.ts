@@ -6,8 +6,8 @@ function buildTask() {
 	return task
 }
 
-function stubProcess() {
-	return { continue: vi.fn(), abort: vi.fn() }
+function stubProcess(executionId?: string, isInBackground = false) {
+	return { continue: vi.fn(), abort: vi.fn(), executionId, isInBackground }
 }
 
 describe("Task.handleTerminalOperation", () => {
@@ -27,6 +27,22 @@ describe("Task.handleTerminalOperation", () => {
 		expect(second[operation]).toHaveBeenCalledTimes(1)
 		expect(first[other]).not.toHaveBeenCalled()
 		expect(second[other]).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		["the selected command", "background", [0, 1]],
+		["only the commands that the task waits for", undefined, [1, 0]],
+	] as const)("abort stops %s", async (_name, executionId, [foregroundCalls, backgroundCalls]) => {
+		const task = buildTask()
+		const foreground = stubProcess("foreground")
+		const background = stubProcess("background", true)
+		task.terminalProcesses.set("call_a", foreground as never)
+		task.terminalProcesses.set("call_b", background as never)
+
+		await task.handleTerminalOperation("abort", executionId)
+
+		expect(foreground.abort).toHaveBeenCalledTimes(foregroundCalls)
+		expect(background.abort).toHaveBeenCalledTimes(backgroundCalls)
 	})
 
 	it.each(["continue", "abort"] as const)(

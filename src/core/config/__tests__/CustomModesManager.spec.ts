@@ -2,6 +2,7 @@
 
 import type { Mock } from "vitest"
 
+import * as os from "os"
 import * as path from "path"
 import * as fs from "fs/promises"
 
@@ -285,7 +286,7 @@ describe("CustomModesManager", () => {
 			clearAllMocks()
 
 			// Delete a mode
-			await manager.deleteCustomMode("mode1")
+			await manager.deleteCustomMode("mode1", "global")
 
 			// Mock the updated file content (empty)
 			;(fs.readFile as Mock).mockImplementation(async (path: string) => {
@@ -743,7 +744,7 @@ describe("CustomModesManager", () => {
 				return Promise.resolve()
 			})
 
-			await expect(manager.deleteCustomMode("mode-to-delete")).resolves.toBe(true)
+			await expect(manager.deleteCustomMode("mode-to-delete", "global")).resolves.toBe(true)
 
 			// Verify mode was removed from settings file
 			expect(settingsContent.customModes).toHaveLength(0)
@@ -755,12 +756,57 @@ describe("CustomModesManager", () => {
 			expect(mockOnUpdate).toHaveBeenCalled()
 		})
 
+		describe("when the project and the global settings can have the same slug", () => {
+			const globalRules = path.join(os.homedir(), ".roo", "rules-shared")
+			const projectRules = path.join(mockWorkspacePath, ".roo", "rules-shared")
+			const mode = { slug: "shared", name: "Shared", roleDefinition: "Role", groups: ["read"] }
+			const files = new Map<string, string>()
+
+			const slugsIn = (file: string) =>
+				yaml.parse(files.get(file) ?? "").customModes.map(({ slug }: ModeConfig) => slug)
+
+			beforeEach(() => {
+				files.clear()
+				files.set(mockSettingsPath, yaml.stringify({ customModes: [mode] }))
+				files.set(mockRoomodes, yaml.stringify({ customModes: [mode] }))
+				vi.mocked(fileExistsAtPath).mockResolvedValue(true)
+				;(fs.readFile as Mock).mockImplementation(async (file: string) => files.get(file))
+				;(fs.writeFile as Mock).mockImplementation(async (file: string, content: string) => {
+					files.set(file, content)
+				})
+			})
+
+			it.each([
+				{ source: "project", changed: mockRoomodes, kept: mockSettingsPath, rules: projectRules },
+				{ source: "global", changed: mockSettingsPath, kept: mockRoomodes, rules: globalRules },
+			] as const)("deletes only the $source mode and its rules", async ({ source, changed, kept, rules }) => {
+				await expect(manager.deleteCustomMode("shared", source)).resolves.toBe(true)
+
+				expect(slugsIn(changed)).toEqual([])
+				expect(slugsIn(kept)).toEqual(["shared"])
+				expect(vi.mocked(fs.rm).mock.calls.map(([folder]) => folder)).toEqual([rules])
+			})
+
+			it.each([
+				{ source: "project", empty: mockRoomodes, kept: mockSettingsPath },
+				{ source: "global", empty: mockSettingsPath, kept: mockRoomodes },
+			] as const)("reports an error if the $source settings do not have the mode", async (example) => {
+				files.set(example.empty, yaml.stringify({ customModes: [] }))
+
+				await expect(manager.deleteCustomMode("shared", example.source)).resolves.toBe(false)
+
+				expect(vscode.window.showErrorMessage).toHaveBeenCalledWith("customModes.errors.deleteFailed")
+				expect(slugsIn(example.kept)).toEqual(["shared"])
+				expect(fs.rm).not.toHaveBeenCalled()
+			})
+		})
+
 		it("handles errors gracefully", async () => {
 			const mockShowError = vi.fn()
 			;(vscode.window.showErrorMessage as Mock) = mockShowError
 			;(fs.writeFile as Mock).mockRejectedValue(new Error("Write error"))
 
-			await expect(manager.deleteCustomMode("non-existent-mode")).resolves.toBe(false)
+			await expect(manager.deleteCustomMode("non-existent-mode", "global")).resolves.toBe(false)
 
 			expect(mockShowError).toHaveBeenCalledWith("customModes.errors.deleteFailed")
 		})

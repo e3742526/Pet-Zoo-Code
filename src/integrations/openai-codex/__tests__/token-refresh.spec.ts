@@ -130,6 +130,23 @@ describe("OpenAiCodexOAuthManager token refresh", () => {
 		expect(stored()).toBeUndefined()
 	})
 
+	it("uses a token that has not expired after a temporary refresh failure", async () => {
+		await manager.saveCredentials(credentials("old", Date.now() + 60_000))
+		fetchSpy.mockImplementation(async () => new Response("unavailable", { status: 503 }))
+
+		expect(await manager.getAccessToken()).toBe("old")
+		expect(await manager.forceRefreshAccessToken()).toBeNull()
+		expect(fetchSpy).toHaveBeenCalledTimes(2)
+	})
+
+	it("does not use a token that has not expired after the server revokes the sign-in", async () => {
+		await manager.saveCredentials(credentials("old", Date.now() + 60_000))
+		fetchSpy.mockResolvedValueOnce(invalidGrant())
+
+		expect(await manager.getAccessToken()).toBeNull()
+		expect(stored()).toBeUndefined()
+	})
+
 	it("keeps the credentials after a temporary failure", async () => {
 		fetchSpy.mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
 

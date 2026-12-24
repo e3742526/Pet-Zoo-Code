@@ -1121,12 +1121,12 @@
 	},
 	"services/marketplace/SimpleInstaller.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 7
+			"count": 5
 		}
 	},
 	"services/marketplace/__tests__/SimpleInstaller.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 17
+			"count": 14
 		}
 	},
 	"services/mcp/McpOAuthClientProvider.ts": {

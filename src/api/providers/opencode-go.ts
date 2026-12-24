@@ -605,21 +605,23 @@ export class OpencodeGoHandler extends RouterProvider implements SingleCompletio
 
 					break
 				}
-				case "message_delta":
+				case "message_delta": {
 					// Tells us stop_reason, stop_sequence, and output tokens.
 					// Anthropic streams the cumulative output token count in each
-					// message_delta (the final event carries the total), so
-					// accumulate it into the running total used for cost
-					// calculation — otherwise the final cost only reflects the
-					// (typically zero) message_start output tokens.
-					outputTokens += chunk.usage.output_tokens || 0
+					// message_delta (the final event carries the total), so adopt
+					// it for the cost calculation — otherwise the final cost only
+					// reflects the (typically zero) message_start output tokens.
+					const previousOutputTokens = outputTokens
+					outputTokens = Math.max(outputTokens, chunk.usage.output_tokens || 0)
 					yield {
 						type: "usage",
 						inputTokens: 0,
-						outputTokens: chunk.usage.output_tokens || 0,
+						// The consumer adds all usage chunks, so report only the increase.
+						outputTokens: outputTokens - previousOutputTokens,
 					}
 
 					break
+				}
 				case "message_stop":
 					// No usage data, just an indicator that the message is done.
 					break

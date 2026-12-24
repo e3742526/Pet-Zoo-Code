@@ -515,6 +515,23 @@ describe("TerminalRegistry", () => {
 			expect(terminal.taskId).toBeUndefined()
 		})
 
+		it.each([
+			["vscode", 0],
+			["execa", 1],
+		] as const)("handles a background command in a %s terminal with %i abort calls", (provider, calls) => {
+			const terminal = TerminalRegistry.createTerminal("/test/path", provider)
+			const abort = vi.fn()
+			terminal.taskId = "task-background"
+			terminal.busy = true
+			// TerminalProcess double provides abort() and isInBackground only.
+			terminal.process = { abort, isInBackground: true } as unknown as TerminalProcess
+
+			TerminalRegistry.releaseTerminalsForTask("task-background")
+
+			expect(abort).toHaveBeenCalledTimes(calls)
+			expect(terminal.taskId).toBeUndefined()
+		})
+
 		it("does not abort an idle (not busy) terminal but still disassociates it", () => {
 			const terminal = TerminalRegistry.createTerminal("/test/path", "vscode")
 			const abort = vi.fn()

@@ -13,6 +13,14 @@ export abstract class BaseTerminalProcess extends EventEmitter<RooTerminalProces
 	protected fullOutput: string = ""
 	protected lastRetrievedIndex: number = 0
 
+	/** The chat row that shows this command. */
+	public executionId?: string
+
+	/** The task no longer waits for this command. */
+	public get isInBackground(): boolean {
+		return !this.isListening
+	}
+
 	static interpretExitCode(exitCode: number | undefined): ExitCodeDetails {
 		if (exitCode === undefined) {
 			return { exitCode }

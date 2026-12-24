@@ -824,6 +824,7 @@ export interface WebviewMessage {
 	diagnostics?: WebviewDiagnosticsSnapshot
 	ids?: string[]
 	terminalOperation?: "continue" | "abort"
+	executionId?: string // For terminalOperation
 	messageTs?: number
 	timestamp?: number // For webviewHeartbeat
 	messageId?: string

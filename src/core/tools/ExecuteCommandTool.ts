@@ -628,6 +628,7 @@ export async function executeCommandInTerminal(
 	}
 
 	const process = terminal.runCommand(command, callbacks)
+	process.executionId = executionId
 	registration.process = process
 	if (!completed) {
 		task.terminalProcesses.set(toolCallId, process)

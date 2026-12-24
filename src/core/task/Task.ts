@@ -2736,11 +2736,14 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 	}
 
-	async handleTerminalOperation(terminalOperation: "continue" | "abort") {
-		if (terminalOperation === "continue") {
-			for (const process of this.terminalProcesses.values()) process.continue()
-		} else if (terminalOperation === "abort") {
-			for (const process of this.terminalProcesses.values()) process.abort()
+	/**
+	 * @param executionId - The command to change. Without it, the operation applies to the commands
+	 * that the task waits for, and not to the commands in the background.
+	 */
+	async handleTerminalOperation(terminalOperation: "continue" | "abort", executionId?: string) {
+		for (const process of this.terminalProcesses.values()) {
+			if (executionId === undefined ? process.isInBackground : process.executionId !== executionId) continue
+			process[terminalOperation]()
 		}
 	}
 
@@ -3618,8 +3621,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			{
 				type: "tool_result",
 				tool_use_id: action.actionId,
-				content: formatResponse.toolResult(deniedContent, images),
+				content: deniedContent,
 			},
+			// Most request formats keep only the text of a tool result, so the images are separate blocks.
+			...formatResponse.imageBlocks(images),
 		])
 	}
 

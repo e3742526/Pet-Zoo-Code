@@ -7,6 +7,7 @@ import { prepareApiConversationMessage } from "../../../core/task/apiConversatio
 // npx vitest run api/providers/__tests__/openai.spec.ts
 
 import { OpenAiHandler, getOpenAiModels } from "../openai"
+import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "../utils/request-timeout"
 import { ApiHandlerOptions } from "../../../shared/api"
 import { Anthropic } from "@anthropic-ai/sdk"
 import OpenAI, { AzureOpenAI } from "openai"
@@ -3076,6 +3077,27 @@ describe("getOpenAiModels", () => {
 				}),
 			}),
 		)
+	})
+
+	it("stops the request when the server does not answer", async () => {
+		const deadline = new AbortController()
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal)
+		try {
+			vi.mocked(axios.get).mockImplementationOnce(
+				(_url, config) =>
+					new Promise((_resolve, reject) => {
+						config?.signal?.addEventListener?.("abort", () => reject(new Error("canceled")))
+					}),
+			)
+
+			const result = getOpenAiModels("https://api.example.com/v1", "test-key")
+			deadline.abort()
+
+			expect(await result).toEqual([])
+			expect(timeout).toHaveBeenCalledWith(MODEL_CATALOG_FETCH_TIMEOUT_MS)
+		} finally {
+			timeout.mockRestore()
+		}
 	})
 
 	it("should handle API errors gracefully", async () => {

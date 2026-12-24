@@ -82,7 +82,7 @@ import { RateLimitClock, createRateLimitClock } from "../task/RateLimitClock"
 import { TaskRegistry } from "../task/TaskRegistry"
 import { TaskScheduler } from "../task/TaskScheduler"
 import { linkTaskContinuation } from "../task-persistence/taskLifecycle"
-import { claimAgentCheckout } from "../agent-engines/checkoutWriter"
+import { CheckoutReservedError, claimAgentCheckout } from "../agent-engines/checkoutWriter"
 import { checkoutRoot } from "../agent-engines/process"
 import { NativeAgentController } from "../agent-engines/NativeAgentController"
 import type { AgentEngineId } from "@roo-code/types"
@@ -114,6 +114,7 @@ import WorkspaceTracker from "../../integrations/workspace/WorkspaceTracker"
 
 import { McpHub } from "../../services/mcp/McpHub"
 import { McpServerManager } from "../../services/mcp/McpServerManager"
+import { serversForWebview } from "../../services/mcp/webviewServers"
 import { MarketplaceManager } from "../../services/marketplace"
 import { ShadowCheckpointService } from "../../services/checkpoints/ShadowCheckpointService"
 import { CodeIndexManagerRegistry } from "../../services/code-index/code-index-manager-registry"
@@ -230,6 +231,9 @@ function scheduleTask(
 	}
 	void scheduler.schedule(task, runInCheckout).catch(async (error) => {
 		console.error(`[${source}] taskScheduler.schedule failed:`, error)
+		if (error instanceof CheckoutReservedError) {
+			void vscode.window.showErrorMessage(error.message)
+		}
 		try {
 			await onError?.(error)
 		} catch (cleanupError) {
@@ -3367,7 +3371,7 @@ export class ClineProvider
 			autoApprovalEnabled: autoApprovalEnabled ?? false,
 			customModes,
 			experiments: experiments ?? experimentDefault,
-			mcpServers: this.mcpHub?.getAllServers() ?? [],
+			mcpServers: serversForWebview(this.mcpHub?.getAllServers() ?? []),
 			maxOpenTabsContext: maxOpenTabsContext ?? 20,
 			maxWorkspaceFiles: maxWorkspaceFiles ?? 200,
 			cwd,
@@ -3567,7 +3571,7 @@ export class ClineProvider
 			mode: stateValues.mode ?? defaultModeSlug,
 			language: stateValues.language ?? formatLanguage(vscode.env.language),
 			mcpEnabled: stateValues.mcpEnabled ?? true,
-			mcpServers: this.mcpHub?.getAllServers() ?? [],
+			mcpServers: serversForWebview(this.mcpHub?.getAllServers() ?? []),
 			currentApiConfigName: stateValues.currentApiConfigName ?? "default",
 			nativeAgentView: this.nativeAgentView ?? null,
 			listApiConfigMeta: stateValues.listApiConfigMeta ?? [],

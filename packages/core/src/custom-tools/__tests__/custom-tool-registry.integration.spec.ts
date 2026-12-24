@@ -143,6 +143,28 @@ describe.sequential("CustomToolRegistry integration", () => {
 			])
 		}, 30_000)
 
+		it("keeps only the newest cache entry of each tool", async () => {
+			const registry = new CustomToolRegistry({ cacheDir })
+			const source = (name: string, text: string) =>
+				`export default { name: "${name}", description: "${text}", execute: () => "ok" }`
+			fs.writeFileSync(path.join(tools, "other.ts"), source("other", "Other tool"))
+			await registry.loadFromDirectory(tools)
+			const firstEntries = fs.readdirSync(cacheDir)
+			// An entry of an earlier version, and a folder that the registry did not make.
+			fs.mkdirSync(path.join(cacheDir, "0123456789abcdef"))
+			fs.mkdirSync(path.join(cacheDir, "notes"))
+
+			fs.writeFileSync(path.join(tools, "simple.ts"), source("simple", "Edited tool"))
+			const result = await registry.loadFromDirectoryIfStale(tools)
+
+			expect(result.failed).toEqual([])
+			expect(registry.get("simple")?.description).toBe("Edited tool")
+			const entries = fs.readdirSync(cacheDir).filter((entry) => entry !== "notes")
+			expect(entries).toHaveLength(2)
+			expect(entries.filter((entry) => firstEntries.includes(entry))).toEqual([])
+			expect(fs.existsSync(path.join(cacheDir, "notes"))).toBe(true)
+		}, 30_000)
+
 		it("declines a cache directory accessible to other users", async () => {
 			fs.mkdirSync(cacheDir)
 			fs.chmodSync(cacheDir, 0o755)

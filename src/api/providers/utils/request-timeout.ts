@@ -1,4 +1,11 @@
 /**
+ * Upper bound for a model list request, so that a server that does not answer cannot keep it pending.
+ * The value is the maximum of the 5–15 s bounds that the individual fetchers used before. A fetch
+ * through getModels() has this bound. A provider that calls a fetcher directly must apply it.
+ */
+export const MODEL_CATALOG_FETCH_TIMEOUT_MS = 15_000
+
+/**
  * Returns the value to pass as a client/SDK request timeout option, or undefined.
  *
  * Per the abort-signal series contract, timeoutMs <= 0, non-finite values

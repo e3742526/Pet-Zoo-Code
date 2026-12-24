@@ -8,6 +8,7 @@ import chokidar from "chokidar"
 
 import type { ClineProvider } from "../../../core/webview/ClineProvider"
 import { McpHub } from "../McpHub"
+import { updateMcpSettingsFile } from "../mcpSettingsFile"
 
 const { connect, watchers } = vi.hoisted(() => ({
 	connect: vi.fn(async () => {}),
@@ -187,6 +188,49 @@ describe("McpHub configuration changes", () => {
 			$schema: "https://example.com/mcp.json",
 			mcpServers: { alpha: { command: "node" } },
 		})
+	})
+
+	it("keeps all changes when several writers change the settings at the same time", async () => {
+		await startHub({ alpha: server("alpha"), beta: server("beta") })
+
+		await Promise.all([
+			hub.updateServerTimeout("alpha", 300),
+			hub.toggleToolAlwaysAllow("alpha", "global", "search", true),
+			hub.toggleToolAlwaysAllow("alpha", "global", "fetch", true),
+			hub.updateServerTimeout("beta", 120),
+			updateMcpSettingsFile(settingsPath, ({ mcpServers }) => {
+				mcpServers.gamma = server("gamma")
+			}),
+		])
+
+		expect(await readSettings()).toEqual({
+			mcpServers: {
+				alpha: server("alpha", { timeout: 300, alwaysAllow: expect.arrayContaining(["search", "fetch"]) }),
+				beta: server("beta", { timeout: 120, alwaysAllow: [] }),
+				gamma: server("gamma"),
+			},
+		})
+	})
+
+	it("watches paths after it replaces their variables", async () => {
+		vi.stubEnv("MCP_HUB_TEST_DIRECTORY", "/resolved")
+		await startHub({ alpha: server("alpha", { watchPaths: ["${env:MCP_HUB_TEST_DIRECTORY}/alpha"] }) })
+
+		expect([...watchers.keys()]).toEqual(["/resolved/alpha"])
+	})
+
+	it("sends the timeout of a server to the webview, but no environment values", async () => {
+		vi.stubEnv("MCP_HUB_TEST_TOKEN", "secret-value")
+		await startHub({ alpha: server("alpha", { timeout: 90, env: { TOKEN: "${env:MCP_HUB_TEST_TOKEN}" } }) })
+		postMessageToWebview.mockClear()
+
+		await hub.toggleToolAlwaysAllow("alpha", "global", "search", true)
+
+		const [message] = postMessageToWebview.mock.calls.at(-1) ?? []
+		expect(JSON.stringify(message)).not.toContain("secret-value")
+		expect(message.mcpServers).toEqual([expect.objectContaining({ name: "alpha", config: '{"timeout":90}' })])
+		// The hub needs the full configuration.
+		expect(hub.getAllServers()[0]?.config).toContain("secret-value")
 	})
 
 	it("applies a new timeout to the current connection", async () => {

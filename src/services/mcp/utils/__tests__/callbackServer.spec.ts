@@ -101,7 +101,7 @@ describe("startCallbackServer", () => {
 		expect((await result).code).toBe("test-code")
 	})
 
-	it("should reject invalid state", async () => {
+	it("should refuse an invalid state and continue to wait for the correct one", async () => {
 		const mockServer = createMockServer()
 
 		vi.mocked(http.createServer).mockReturnValue(mockServer as unknown as http.Server)
@@ -120,7 +120,10 @@ describe("startCallbackServer", () => {
 
 		requestHandler(mockReq, mockRes)
 
-		await expect(result).rejects.toThrow("Invalid state parameter")
+		expect(mockServer.close).not.toHaveBeenCalled()
+		requestHandler({ url: "/callback?error=access_denied", method: "GET" }, createMockResponse())
+		requestHandler({ url: "/callback?code=good-code&state=expected-state", method: "GET" }, createMockResponse())
+		await expect(result).resolves.toMatchObject({ code: "good-code", state: "expected-state" })
 		expect(mockRes.writeHead).toHaveBeenCalledWith(
 			400,
 			expect.objectContaining({

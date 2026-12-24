@@ -579,6 +579,39 @@ describe("importExport", () => {
 			})
 		})
 
+		it("imports the other settings when one custom mode cannot be saved", async () => {
+			;(vscode.window.showOpenDialog as Mock).mockResolvedValue([{ fsPath: "/mock/path/settings.json" }])
+			const saved = { slug: "saved", name: "Saved", roleDefinition: "Role", groups: [] }
+			const failed = { slug: "failed", name: "Failed", roleDefinition: "Role", groups: [], source: "project" }
+			;(fs.readFile as Mock).mockResolvedValue(
+				JSON.stringify({
+					providerProfiles: {
+						currentApiConfigName: "test",
+						apiConfigs: { test: { apiProvider: providerIdentifiers.openai, id: "test-id" } },
+					},
+					globalSettings: { mode: "code", customModes: [failed, saved] },
+				}),
+			)
+			mockProviderSettingsManager.export.mockResolvedValue({ currentApiConfigName: "test", apiConfigs: {} })
+			mockProviderSettingsManager.listConfig.mockResolvedValue([])
+			mockCustomModesManager.updateCustomMode.mockImplementation(async (slug) => {
+				if (slug === "failed") throw new Error("No workspace folder")
+			})
+
+			const result = await importSettings({
+				providerSettingsManager: mockProviderSettingsManager,
+				contextProxy: mockContextProxy,
+				customModesManager: mockCustomModesManager,
+			})
+
+			expect(result).toMatchObject({
+				success: true,
+				warnings: [expect.stringContaining('Custom mode "failed" was skipped: No workspace folder')],
+			})
+			expect(mockProviderSettingsManager.import).toHaveBeenCalledOnce()
+			expect(mockContextProxy.setValues).toHaveBeenCalledWith({ mode: "code", customModes: [saved] })
+		})
+
 		it("should import settings from provided file path without showing dialog", async () => {
 			const filePath = "/mock/path/settings.json"
 			const mockFileContent = JSON.stringify({

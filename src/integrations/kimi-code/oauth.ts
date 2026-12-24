@@ -258,6 +258,7 @@ export class KimiCodeOAuthManager {
 		if (!forceRefresh && Date.now() < credentials.expiresAt - TOKEN_EXPIRY_BUFFER_MS) {
 			return credentials.accessToken
 		}
+		const generation = this.credentialsGeneration
 		if (!this.refreshPromise) {
 			this.refreshPromise = this.refreshAndStore(credentials)
 				.catch(() => null)
@@ -265,7 +266,12 @@ export class KimiCodeOAuthManager {
 					this.refreshPromise = null
 				})
 		}
-		return (await this.refreshPromise)?.accessToken ?? null
+		const refreshed = await this.refreshPromise
+		if (refreshed || forceRefresh) return refreshed?.accessToken ?? null
+
+		// The refresh starts before the token expires. After a temporary failure, the token still works.
+		const current = generation === this.credentialsGeneration ? this.credentials : null
+		return current && Date.now() < current.expiresAt ? current.accessToken : null
 	}
 
 	/**

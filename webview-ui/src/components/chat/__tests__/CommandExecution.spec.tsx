@@ -91,6 +91,25 @@ describe("CommandExecution", () => {
 		expect(screen.getByTestId("code-block")).toHaveTextContent("npm install")
 	})
 
+	it("stops only the command of this row", () => {
+		const { container } = render(
+			<ExtensionStateWrapper>
+				<CommandExecution executionId="stop-1" text="npm run dev" />
+			</ExtensionStateWrapper>,
+		)
+		act(() => sendStatusMessage("stop-1", { status: "started", pid: 42, command: "npm run dev" }))
+
+		const stopButton = container.querySelector(".lucide-octagon-x")?.closest("button")
+		if (!stopButton) throw new Error("Expected a stop button")
+		fireEvent.click(stopButton)
+
+		expect(vscode.postMessage).toHaveBeenCalledWith({
+			type: "terminalOperation",
+			terminalOperation: "abort",
+			executionId: "stop-1",
+		})
+	})
+
 	it("should render command with output", () => {
 		render(
 			<ExtensionStateWrapper>

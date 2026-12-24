@@ -5,6 +5,7 @@ import { type ModelInfo, lMStudioDefaultModelInfo, providerIdentifiers } from "@
 
 import { throwIfAborted } from "../utils/abort-signal"
 import { getLoggableOrigin } from "../utils/endpoint-origin"
+import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "../utils/request-timeout"
 
 import type { ApiHandler } from "../../index"
 
@@ -22,7 +23,7 @@ export const forceFullModelDetailsLoad = async (
 	try {
 		// Test the connection to LM Studio first
 		// Crrors will be caught further down.
-		await axios.get(`${baseUrl}/v1/models`)
+		await axios.get(`${baseUrl}/v1/models`, { signal: AbortSignal.timeout(MODEL_CATALOG_FETCH_TIMEOUT_MS) })
 		const lmsUrl = baseUrl.replace(/^http:\/\//, "ws://").replace(/^https:\/\//, "wss://")
 
 		const client = new LMStudioClient({ baseUrl: lmsUrl })

@@ -95,16 +95,14 @@ export function startCallbackServer(
 				const pathname = url.pathname
 
 				if (pathname === callbackPath) {
-					resolved = true
-					clearTimeout(timeout)
-
 					const code = url.searchParams.get("code")
 					const error = url.searchParams.get("error")
 					const errorDescription = url.searchParams.get("error_description")
 					const state = url.searchParams.get("state")
 					const hasError = !!error
 
-					// Verify state for CSRF protection
+					// Verify state for CSRF protection. A request with a different state is not from this
+					// sign-in, so continue to wait for the correct one.
 					if (expectedState && state !== expectedState) {
 						res.writeHead(400, {
 							"Content-Type": HTML_RESPONSE_CONTENT_TYPE,
@@ -123,10 +121,11 @@ export function startCallbackServer(
 						           </body>
 						         </html>
 						       `)
-						rejectResult(new Error("Invalid state parameter"))
-						server.close()
 						return
 					}
+
+					resolved = true
+					clearTimeout(timeout)
 
 					// Send HTML response
 					res.writeHead(200, {

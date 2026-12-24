@@ -493,41 +493,28 @@ export class CustomModesManager {
 		await this.onUpdate()
 	}
 
-	/** Deletes a mode and its rules folder. Shows an error and returns false if it cannot. */
-	public async deleteCustomMode(slug: string, fromMarketplace = false): Promise<boolean> {
+	/**
+	 * Deletes a mode and its rules folder. Shows an error and returns false if it cannot.
+	 * The project and the global settings can each have a mode with this slug. The mode in the other
+	 * settings stays.
+	 */
+	public async deleteCustomMode(
+		slug: string,
+		source: "project" | "global",
+		fromMarketplace = false,
+	): Promise<boolean> {
 		try {
-			const settingsPath = await this.getCustomModesFilePath()
-			const roomodesPath = await this.getWorkspaceRoomodes()
+			const filePath =
+				source === "project" ? await this.getWorkspaceRoomodes() : await this.getCustomModesFilePath()
+			const modes = filePath ? await this.loadModesFromFile(filePath) : []
 
-			const settingsModes = await this.loadModesFromFile(settingsPath)
-			const roomodesModes = roomodesPath ? await this.loadModesFromFile(roomodesPath) : []
-
-			// Find the mode in either file
-			const projectMode = roomodesModes.find((m) => m.slug === slug)
-			const globalMode = settingsModes.find((m) => m.slug === slug)
-
-			if (!projectMode && !globalMode) {
+			if (!filePath || !modes.some((mode) => mode.slug === slug)) {
 				throw new Error(t("common:customModes.errors.modeNotFound"))
 			}
 
-			// Determine which mode to use for rules folder path calculation
-			const modeToDelete = projectMode || globalMode
-
 			await this.queueWrite(async () => {
-				// Delete from project first if it exists there
-				if (projectMode && roomodesPath) {
-					await this.updateModesInFile(roomodesPath, (modes) => modes.filter((m) => m.slug !== slug))
-				}
-
-				// Delete from global settings if it exists there
-				if (globalMode) {
-					await this.updateModesInFile(settingsPath, (modes) => modes.filter((m) => m.slug !== slug))
-				}
-
-				// Delete associated rules folder
-				if (modeToDelete) {
-					await this.deleteRulesFolder(slug, modeToDelete, fromMarketplace)
-				}
+				await this.updateModesInFile(filePath, (modes) => modes.filter((mode) => mode.slug !== slug))
+				await this.deleteRulesFolder(slug, source, fromMarketplace)
 
 				// Clear cache when modes are deleted
 				this.clearCache()
@@ -544,13 +531,14 @@ export class CustomModesManager {
 	/**
 	 * Deletes the rules folder for a specific mode
 	 * @param slug - The mode slug
-	 * @param mode - The mode configuration to determine the scope
+	 * @param scope - The settings that contain the mode
 	 */
-	private async deleteRulesFolder(slug: string, mode: ModeConfig, fromMarketplace = false): Promise<void> {
+	private async deleteRulesFolder(
+		slug: string,
+		scope: "project" | "global",
+		fromMarketplace: boolean,
+	): Promise<void> {
 		try {
-			// Determine the scope based on source (project or global)
-			const scope = mode.source || "global"
-
 			// Determine the rules folder path
 			let rulesFolderPath: string
 			if (scope === "project") {

@@ -130,7 +130,8 @@ describe("ToolRouter with McpHub", () => {
 			const server = addServer()
 			post.mockClear()
 			await expect(hub["notifyWebviewOfServerChanges"]()).resolves.toBeUndefined()
-			expect(post).toHaveBeenCalledWith({ type: "mcpServers", mcpServers: [server] })
+			// The webview does not receive the server command or its environment.
+			expect(post).toHaveBeenCalledWith({ type: "mcpServers", mcpServers: [{ ...server, config: "{}" }] })
 			expect(changed).toHaveBeenCalledTimes(1)
 			expect(log).toHaveBeenCalledWith("[McpHub] Server-list change listener failed:", failure)
 			await expect(hub.dispose()).resolves.toBeUndefined()

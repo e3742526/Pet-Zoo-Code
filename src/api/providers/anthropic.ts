@@ -325,7 +325,8 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 
 					// The API reports the cumulative output token count, so adopt
 					// it rather than adding it to the message_start seed value.
-					outputTokens = chunk.usage.output_tokens || outputTokens
+					const previousOutputTokens = outputTokens
+					outputTokens = Math.max(outputTokens, chunk.usage.output_tokens || 0)
 
 					if (chunk.delta?.stop_reason === "refusal") {
 						refusal = new ModelRefusalError(chunk.delta.stop_details)
@@ -334,7 +335,8 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 					yield {
 						type: "usage",
 						inputTokens: 0,
-						outputTokens: chunk.usage.output_tokens || 0,
+						// The consumer adds all usage chunks, so report only the increase.
+						outputTokens: outputTokens - previousOutputTokens,
 						...(typeof deltaThinkingTokens === "number" ? { reasoningTokens: deltaThinkingTokens } : {}),
 					}
 

@@ -550,9 +550,19 @@ export class OpenAiCodexOAuthManager {
 			return null
 		}
 
-		// Check if token is expired and refresh if needed
-		const credentials = isTokenExpired(this.credentials) ? await this.refresh(this.credentials) : this.credentials
-		return credentials?.access_token ?? null
+		if (!isTokenExpired(this.credentials)) {
+			return this.credentials.access_token
+		}
+
+		const generation = this.generation
+		const refreshed = await this.refresh(this.credentials)
+		if (refreshed) {
+			return refreshed.access_token
+		}
+
+		// The refresh starts before the token expires. After a temporary failure, the token still works.
+		const current = generation === this.generation ? this.credentials : null
+		return current && Date.now() < current.expires ? current.access_token : null
 	}
 
 	/**
@@ -638,6 +648,13 @@ export class OpenAiCodexOAuthManager {
 					const state = url.searchParams.get("state")
 					const error = url.searchParams.get("error")
 
+					// A request with a different state is not from this sign-in. Continue to wait for the correct one.
+					if (!this.pendingAuth || state !== this.pendingAuth.state) {
+						res.writeHead(400, PLAIN_TEXT_HEADERS)
+						res.end("State mismatch - possible CSRF attack")
+						return
+					}
+
 					if (error) {
 						res.writeHead(400, PLAIN_TEXT_HEADERS)
 						res.end(`Authentication failed: ${error}`)
@@ -646,18 +663,10 @@ export class OpenAiCodexOAuthManager {
 						return
 					}
 
-					if (!code || !state) {
-						res.writeHead(400)
-						res.end("Missing code or state parameter")
-						reject(new Error("Missing code or state parameter"))
-						server.close()
-						return
-					}
-
-					if (state !== this.pendingAuth?.state) {
-						res.writeHead(400)
-						res.end("State mismatch - possible CSRF attack")
-						reject(new Error("State mismatch"))
+					if (!code) {
+						res.writeHead(400, PLAIN_TEXT_HEADERS)
+						res.end("Missing code parameter")
+						reject(new Error("Missing code parameter"))
 						server.close()
 						return
 					}

@@ -1,4 +1,5 @@
-import { render, screen } from "@/utils/test-utils"
+import { fireEvent, render, screen } from "@/utils/test-utils"
+import { vscode } from "@src/utils/vscode"
 
 import MarkdownBlock from "../MarkdownBlock"
 
@@ -48,6 +49,25 @@ describe("MarkdownBlock", () => {
 		expect(listItem?.textContent).toContain("~10")
 		expect(listItem?.textContent).toContain("1~3")
 	}, 10000)
+
+	it.each([
+		{ href: "mailto:team@example.com", openFile: undefined },
+		{ href: "https://example.com", openFile: undefined },
+		{ href: "/src/file.ts:12", openFile: { type: "openFile", text: "/src/file.ts", values: { line: 12 } } },
+		{ href: "src/file.ts", openFile: { type: "openFile", text: "./src/file.ts", values: undefined } },
+	])(
+		"opens $href as a file only when it is a path",
+		async ({ href, openFile }) => {
+			vi.mocked(vscode.postMessage).mockClear()
+			render(<MarkdownBlock markdown={`[target](${href})`} />)
+
+			const isDefaultAllowed = fireEvent.click(await screen.findByRole("link", { name: "target" }))
+
+			expect(vi.mocked(vscode.postMessage).mock.calls).toEqual(openFile ? [[openFile]] : [])
+			expect(isDefaultAllowed).toBe(!openFile)
+		},
+		10000,
+	)
 
 	it("should still strikethrough text wrapped in double tildes", async () => {
 		const markdown = "This is ~~struck~~ text."

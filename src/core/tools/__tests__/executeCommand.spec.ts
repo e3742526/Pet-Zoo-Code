@@ -421,6 +421,9 @@ describe("executeCommand", () => {
 
 			expect(mockTask.terminalProcesses.get("call-a")).toBe(processA)
 			expect(mockTask.terminalProcesses.get("call-b")).toBe(processB)
+			// The stop button of a chat row finds its command by this ID.
+			expect(processA).toHaveProperty("executionId", "exec-a")
+			expect(processB).toHaveProperty("executionId", "exec-b")
 
 			await vitest.advanceTimersByTimeAsync(1_000)
 			await executionA

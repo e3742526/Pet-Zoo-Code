@@ -1814,7 +1814,7 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 
 		// The confirmation dialog is now handled in the webview, so we don't expect showInformationMessage to be called
 		expect(vscode.window.showInformationMessage).not.toHaveBeenCalled()
-		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug)
+		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug, "project")
 		expect(fs.rm).toHaveBeenCalledWith(rulesFolderPath, { recursive: true, force: true })
 	})
 
@@ -1839,7 +1839,7 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 
 		// The confirmation dialog is now handled in the webview, so we don't expect showInformationMessage to be called
 		expect(vscode.window.showInformationMessage).not.toHaveBeenCalled()
-		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug)
+		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug, "global")
 		expect(fs.rm).toHaveBeenCalledWith(rulesFolderPath, { recursive: true, force: true })
 	})
 
@@ -1861,7 +1861,7 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 
 		// The confirmation dialog is now handled in the webview, so we don't expect showInformationMessage to be called
 		expect(vscode.window.showInformationMessage).not.toHaveBeenCalled()
-		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug)
+		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug, "project")
 		expect(fs.rm).not.toHaveBeenCalled()
 	})
 
@@ -1904,7 +1904,7 @@ describe("webviewMessageHandler - deleteCustomMode", () => {
 
 		await webviewMessageHandler(mockClineProvider, { type: "deleteCustomMode", slug })
 
-		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug)
+		expect(mockClineProvider.customModesManager.deleteCustomMode).toHaveBeenCalledWith(slug, "project")
 		expect(fs.rm).toHaveBeenCalledWith(rulesFolderPath, { recursive: true, force: true })
 		// Verify error message is shown to the user
 		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(

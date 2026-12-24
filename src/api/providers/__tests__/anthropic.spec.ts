@@ -875,7 +875,8 @@ describe("AnthropicHandler", () => {
 			// message_delta surfaces the final reasoning token count
 			const deltaUsage = usageChunks.find((chunk) => chunk.inputTokens === 0)
 			expect(deltaUsage).toBeDefined()
-			expect(deltaUsage?.outputTokens).toBe(200)
+			// The API count is cumulative, and the consumer adds the chunks.
+			expect((startUsage?.outputTokens ?? 0) + (deltaUsage?.outputTokens ?? 0)).toBe(200)
 			expect(deltaUsage?.reasoningTokens).toBe(150)
 		})
 
@@ -954,7 +955,8 @@ describe("AnthropicHandler", () => {
 			// message_delta without output_tokens_details omits reasoningTokens
 			const deltaUsage = usageChunks.find((chunk) => chunk.inputTokens === 0)
 			expect(deltaUsage).toBeDefined()
-			expect(deltaUsage?.outputTokens).toBe(200)
+			// The API count is cumulative, and the consumer adds the chunks.
+			expect((startUsage?.outputTokens ?? 0) + (deltaUsage?.outputTokens ?? 0)).toBe(200)
 			// Property absence, not just undefined (toEqual ignores undefined values).
 			expect(deltaUsage).not.toHaveProperty("reasoningTokens")
 		})
@@ -1036,7 +1038,8 @@ describe("AnthropicHandler", () => {
 			// message_delta preserves the zero-valued final decomposition
 			const deltaUsage = usageChunks.find((chunk) => chunk.inputTokens === 0)
 			expect(deltaUsage).toBeDefined()
-			expect(deltaUsage?.outputTokens).toBe(200)
+			// The API count is cumulative, and the consumer adds the chunks.
+			expect((startUsage?.outputTokens ?? 0) + (deltaUsage?.outputTokens ?? 0)).toBe(200)
 			expect(deltaUsage?.reasoningTokens).toBe(0)
 		})
 

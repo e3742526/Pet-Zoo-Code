@@ -9,7 +9,7 @@ import { back as nockBack } from "nock"
 
 import { type ModelInfo, OPEN_ROUTER_PROMPT_CACHING_MODELS, OPEN_ROUTER_REASONING_BUDGET_MODELS } from "@roo-code/types"
 
-import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "../modelCache"
+import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "../../utils/request-timeout"
 
 import {
 	applyOpenRouterMoonshotK3Profile,

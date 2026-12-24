@@ -6,7 +6,7 @@ import type { ChatRequest } from "ollama"
 import { NativeOllamaHandler } from "../native-ollama"
 import { ApiHandlerOptions } from "../../../shared/api"
 import { getOllamaModels } from "../fetchers/ollama"
-import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "../fetchers/modelCache"
+import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "../utils/request-timeout"
 
 import { makeCreateMessageMetadata } from "../../../test-utils/api"
 import { clearAllMocks } from "../../../test-utils/reset"

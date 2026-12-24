@@ -2069,7 +2069,7 @@ describe("VertexHandler", () => {
 
 			expect(chunks).toEqual([
 				expect.objectContaining({ type: "usage", inputTokens: 10 }),
-				expect.objectContaining({ type: "usage", outputTokens: 3 }),
+				expect.objectContaining({ type: "usage", outputTokens: 2 }),
 			])
 		})
 
@@ -2124,7 +2124,7 @@ describe("VertexHandler", () => {
 				{
 					type: "usage",
 					inputTokens: 0,
-					outputTokens: 200,
+					outputTokens: 190,
 					reasoningTokens: 150,
 				},
 			])
@@ -2174,7 +2174,7 @@ describe("VertexHandler", () => {
 				{
 					type: "usage",
 					inputTokens: 0,
-					outputTokens: 200,
+					outputTokens: 190,
 				},
 			])
 			// Property absence, not just undefined: toEqual ignores own properties whose
@@ -2238,7 +2238,7 @@ describe("VertexHandler", () => {
 				{
 					type: "usage",
 					inputTokens: 0,
-					outputTokens: 200,
+					outputTokens: 190,
 					reasoningTokens: 0,
 				},
 			])

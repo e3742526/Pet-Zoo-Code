@@ -50,6 +50,7 @@ import { TaskHistoryStore } from "../../task-persistence/TaskHistoryStore"
 import { safeWriteJson } from "../../../utils/safeWriteJson"
 import { OrganizationAllowListViolationError } from "../../../utils/errors"
 
+import { CheckoutReservedError } from "../../agent-engines/checkoutWriter"
 import { ClineProvider } from "../ClineProvider"
 import { webviewMessageHandler } from "../webviewMessageHandler"
 import { Terminal } from "../../../integrations/terminal/Terminal"
@@ -3505,6 +3506,24 @@ describe("ClineProvider", () => {
 		).resolves.toBeDefined()
 	})
 
+	test.each([
+		{
+			error: new CheckoutReservedError("/tmp/reservation"),
+			messages: [[expect.stringMatching(/: \/tmp\/reservation$/)]],
+		},
+		{ error: new Error("internal failure"), messages: [] },
+	])("shows a start failure only if the user must delete a reservation: $error.name", async ({ error, messages }) => {
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+		vi.spyOn(provider["taskScheduler"], "schedule").mockRejectedValue(error)
+		vi.mocked(vscode.window.showErrorMessage).mockClear()
+
+		await provider.createTask("Start")
+
+		await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining("schedule failed"), error))
+		expect(vi.mocked(vscode.window.showErrorMessage).mock.calls).toEqual(messages)
+		logged.mockRestore()
+	})
+
 	test("postStateToWebviewWithoutTaskHistory waits for the webview post boundary", async () => {
 		let releasePost!: () => void
 		const pendingPost = new Promise<void>((resolve) => {
@@ -6669,14 +6688,18 @@ describe("webviewMessageHandler no-floating-promises coverage", () => {
 		}
 		const provider = createProvider({ getCurrentTask: vi.fn().mockReturnValue(task) })
 
-		await webviewMessageHandler(provider, { type: "terminalOperation", terminalOperation: "continue" })
+		await webviewMessageHandler(provider, {
+			type: "terminalOperation",
+			terminalOperation: "continue",
+			executionId: "command-1",
+		})
 		await webviewMessageHandler(provider, { type: "exportCurrentTask" })
 		await webviewMessageHandler(provider, { type: "showTaskWithId", text: "task-2" })
 		await webviewMessageHandler(provider, { type: "condenseTaskContextRequest", text: "task-2" })
 		await webviewMessageHandler(provider, { type: "deleteTaskWithId", text: "task-2" })
 		await webviewMessageHandler(provider, { type: "exportTaskWithId", text: "task-2" })
 
-		expect(task.handleTerminalOperation).toHaveBeenCalledWith("continue")
+		expect(task.handleTerminalOperation).toHaveBeenCalledWith("continue", "command-1")
 		expect(provider.exportTaskWithId).toHaveBeenCalledTimes(2)
 		expect(provider.showTaskWithId).toHaveBeenCalledWith("task-2")
 		expect(provider.condenseTaskContext).toHaveBeenCalledWith("task-2")

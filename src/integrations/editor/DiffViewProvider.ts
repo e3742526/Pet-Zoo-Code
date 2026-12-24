@@ -174,7 +174,15 @@ export class DiffViewProvider {
 		// diff evicts them (VS Code reuses the group's single preview slot).
 		this.snapshotPreviewTabs = this.captureUnrelatedPreviewTabs(absolutePath)
 
-		this.activeDiffEditor = await this.openDiffEditor()
+		try {
+			this.activeDiffEditor = await this.openDiffEditor()
+		} catch (error) {
+			// Without a diff editor, revertChanges() has nothing to revert.
+			if (!fileExists) {
+				await this.removeEmptyNewFile(absolutePath)
+			}
+			throw error
+		}
 		this.fadedOverlayController = new DecorationController("fadedOverlay", this.activeDiffEditor)
 		this.activeLineController = new DecorationController("activeLine", this.activeDiffEditor)
 		// Apply faded overlay to all lines initially.
@@ -557,15 +565,7 @@ export class DiffViewProvider {
 			await this.closeFileTab(absolutePath)
 			await fs.unlink(absolutePath)
 
-			// Remove only the directories we created, in reverse order.
-			try {
-				for (let i = createdDirs.length - 1; i >= 0; i--) {
-					await fs.rmdir(createdDirs[i])
-				}
-			} catch (error) {
-				// Something else now uses the folder. Keep it, and finish the cleanup below.
-				console.warn(`Kept a folder that is in use after the edit was denied: ${error}`)
-			}
+			await this.removeCreatedDirs(createdDirs)
 		} else {
 			// Revert document.
 			const edit = new vscode.WorkspaceEdit()
@@ -866,6 +866,32 @@ export class DiffViewProvider {
 			}
 		}
 		this.snapshotPreviewTabs = []
+	}
+
+	/** Remove only the directories we created, in reverse order. */
+	private async removeCreatedDirs(createdDirs: string[]): Promise<void> {
+		try {
+			for (const directory of [...createdDirs].reverse()) {
+				await fs.rmdir(directory)
+			}
+		} catch (error) {
+			// Something else now uses the folder. Keep it, and let the caller finish its cleanup.
+			console.warn(`Kept a folder that is in use after the edit was denied: ${error}`)
+		}
+	}
+
+	/** Removes the file that open() made for a new file. Content from another program stays. */
+	private async removeEmptyNewFile(absolutePath: string): Promise<void> {
+		const createdDirs = this.createdDirs
+		try {
+			await this.closeAllDiffViews()
+			await this.closeFileTab(absolutePath)
+			if ((await fs.readFile(absolutePath, "utf-8")) !== "") return
+			await fs.unlink(absolutePath)
+			await this.removeCreatedDirs(createdDirs)
+		} catch (error) {
+			console.error(`Failed to remove the empty file ${absolutePath}:`, error)
+		}
 	}
 
 	// Close the plain (non-diff) editor tab for the target file. Used when the

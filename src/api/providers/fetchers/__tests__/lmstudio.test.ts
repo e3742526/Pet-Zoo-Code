@@ -69,7 +69,9 @@ describe("LMStudio Fetcher", () => {
 
 			await forceFullModelDetailsLoad(baseUrl, modelId, handler)
 
-			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/v1/models`)
+			expect(mockedAxios.get).toHaveBeenCalledWith(`${baseUrl}/v1/models`, {
+				signal: expect.any(AbortSignal),
+			})
 			expect(MockedLMStudioClientConstructor).toHaveBeenCalledWith({ baseUrl: "wss://securehost:4321" })
 			expect(mockLoadModel).toHaveBeenCalledWith(modelId)
 			expect(mockFlushModels).toHaveBeenCalledWith(

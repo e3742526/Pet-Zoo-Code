@@ -35,6 +35,8 @@ import { McpOAuthClientProvider } from "./McpOAuthClientProvider"
 import { arePathsEqual, getWorkspacePath } from "../../utils/path"
 import { injectVariables } from "../../utils/config"
 import { safeWriteJson } from "../../utils/safeWriteJson"
+import { updateMcpSettingsFile } from "./mcpSettingsFile"
+import { serversForWebview } from "./webviewServers"
 import { sanitizeMcpName, toolNamesMatch } from "../../utils/mcp-name"
 import { ToolRouter } from "../tools/ToolRouter"
 
@@ -603,9 +605,6 @@ export class McpHub {
 			return
 		}
 
-		// Set up file watchers for enabled servers
-		this.setupFileWatcher(name, config, source)
-
 		let pendingAuthProvider: McpOAuthClientProvider | undefined
 		try {
 			const client = new Client(
@@ -623,6 +622,9 @@ export class McpHub {
 
 			// Inject variables to the config (environment, magic variables,...)
 			const configInjected = await this.injectConfigVariables(config)
+
+			// A watched path can also contain variables.
+			this.setupFileWatcher(name, configInjected, source)
 
 			if (configInjected.type === "stdio") {
 				transport = createStdioTransport(configInjected)
@@ -1392,7 +1394,7 @@ export class McpHub {
 
 			const message = {
 				type: "mcpServers" as const,
-				mcpServers: serversToSend,
+				mcpServers: serversForWebview(serversToSend),
 			}
 
 			try {
@@ -1547,43 +1549,16 @@ export class McpHub {
 			throw new Error("Settings file not accessible")
 		}
 
-		// Read and parse the config file
-		const content = await fs.readFile(configPath, "utf-8")
-		const config = JSON.parse(content)
-
-		// Validate the config structure
-		if (!config || typeof config !== "object") {
-			throw new Error("Invalid config structure")
-		}
-
-		if (!config.mcpServers || typeof config.mcpServers !== "object") {
-			config.mcpServers = {}
-		}
-
-		if (!config.mcpServers[serverName]) {
-			config.mcpServers[serverName] = {}
-		}
-
-		// Create a new server config object to ensure clean structure
-		const serverConfig = {
-			...config.mcpServers[serverName],
-			...configUpdate,
-		}
-
-		// Ensure required fields exist
-		if (!serverConfig.alwaysAllow) {
-			serverConfig.alwaysAllow = []
-		}
-
-		config.mcpServers[serverName] = serverConfig
-
 		// Set flag to prevent file watcher from triggering server restart
 		if (this.flagResetTimer) {
 			clearTimeout(this.flagResetTimer)
 		}
 		this.isProgrammaticUpdate = true
 		try {
-			await safeWriteJson(configPath, config, { prettyPrint: true })
+			await updateMcpSettingsFile(configPath, ({ mcpServers }) => {
+				const serverConfig = { ...mcpServers[serverName], ...configUpdate }
+				mcpServers[serverName] = { ...serverConfig, alwaysAllow: serverConfig.alwaysAllow || [] }
+			})
 		} finally {
 			// Reset flag after watcher debounce period (non-blocking)
 			this.flagResetTimer = setTimeout(() => {
@@ -1649,26 +1624,17 @@ export class McpHub {
 				throw new Error("Settings file not accessible")
 			}
 
-			const content = await fs.readFile(configPath, "utf-8")
-			const config = JSON.parse(content)
-
-			// Validate the config structure
-			if (!config || typeof config !== "object") {
-				throw new Error("Invalid config structure")
-			}
-
-			if (!config.mcpServers || typeof config.mcpServers !== "object") {
-				config.mcpServers = {}
-			}
-
 			// Remove the server from the settings
-			if (config.mcpServers[serverName]) {
-				delete config.mcpServers[serverName]
+			let isRemoved = false
+			const { mcpServers } = await updateMcpSettingsFile(configPath, ({ mcpServers }) => {
+				isRemoved = !!mcpServers[serverName]
+				delete mcpServers[serverName]
+				return isRemoved
+			})
 
-				await safeWriteJson(configPath, config, { prettyPrint: true })
-
+			if (isRemoved) {
 				// Update server connections with the correct source
-				await this.updateServerConnections(config.mcpServers, serverSource)
+				await this.updateServerConnections(mcpServers, serverSource)
 
 				vscode.window.showInformationMessage(t("mcp:info.server_deleted", { serverName }))
 			} else {
@@ -1839,34 +1805,7 @@ export class McpHub {
 		// Use a consistent path format for both reading and writing
 		const normalizedPath = process.platform === "win32" ? configPath.replace(/\\/g, "/") : configPath
 
-		// Read the appropriate config file
-		const content = await fs.readFile(normalizedPath, "utf-8")
-		const config = JSON.parse(content)
-
-		if (!config.mcpServers) {
-			config.mcpServers = {}
-		}
-
-		if (!config.mcpServers[serverName]) {
-			config.mcpServers[serverName] = {
-				type: "stdio",
-				command: "node",
-				args: [], // Default to an empty array; can be set later if needed
-			}
-		}
-
-		if (!config.mcpServers[serverName][listName]) {
-			config.mcpServers[serverName][listName] = []
-		}
-
-		const targetList = config.mcpServers[serverName][listName]
-		const toolIndex = targetList.indexOf(toolName)
-
-		if (addTool && toolIndex === -1) {
-			targetList.push(toolName)
-		} else if (!addTool && toolIndex !== -1) {
-			targetList.splice(toolIndex, 1)
-		}
+		let targetList: string[] = []
 
 		// Set flag to prevent file watcher from triggering server restart
 		if (this.flagResetTimer) {
@@ -1874,7 +1813,15 @@ export class McpHub {
 		}
 		this.isProgrammaticUpdate = true
 		try {
-			await safeWriteJson(normalizedPath, config, { prettyPrint: true })
+			await updateMcpSettingsFile(normalizedPath, ({ mcpServers }) => {
+				const serverConfig = (mcpServers[serverName] ||= { type: "stdio", command: "node", args: [] })
+				const current = serverConfig[listName]
+				const tools = new Set<string>(Array.isArray(current) ? current : [])
+				if (addTool) tools.add(toolName)
+				else tools.delete(toolName)
+				targetList = [...tools]
+				serverConfig[listName] = targetList
+			})
 		} finally {
 			// Reset flag after watcher debounce period (non-blocking)
 			this.flagResetTimer = setTimeout(() => {

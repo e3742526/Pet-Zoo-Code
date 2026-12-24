@@ -474,6 +474,21 @@ describe("MiniMaxHandler", () => {
 			expect(firstChunk.value).toEqual({ type: "usage", inputTokens: 10, outputTokens: 20 })
 		})
 
+		it("createMessage reports each output token once when the stream repeats the cumulative count", async () => {
+			mockCreate.mockResolvedValueOnce(
+				asyncStreamFrom([
+					{ type: "message_start", message: { usage: { input_tokens: 10, output_tokens: 20 } } },
+					{ type: "message_delta", delta: {}, usage: { output_tokens: 50 } },
+					{ type: "message_delta", delta: {}, usage: { output_tokens: 90 } },
+				]),
+			)
+
+			const chunks = await collectStream(handler.createMessage("system prompt", []))
+
+			const outputTokens = chunks.map((chunk) => (chunk.type === "usage" ? chunk.outputTokens : 0))
+			expect(outputTokens.reduce((total, count) => total + count, 0)).toBe(90)
+		})
+
 		it("createMessage should surface the 1h cache-write split from cache_creation", async () => {
 			mockCreate.mockResolvedValueOnce(
 				asyncStreamFrom([

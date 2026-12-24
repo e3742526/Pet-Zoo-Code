@@ -17,6 +17,7 @@ import { getCacheDirectoryPath, getCustomStoragePath } from "../../../utils/stor
 import type { RouterName } from "../../../shared/api"
 
 import { createAbortError, mergeAbortSignals, rejectOnAbort, throwIfAborted } from "../utils/abort-signal"
+import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "../utils/request-timeout"
 
 import { GetModelsOptions } from "../../../shared/api"
 
@@ -35,15 +36,6 @@ const modelRecordSchema = z.record(z.string(), modelInfoSchema)
 // Keyed on the compound cache key (see getCacheKey) so that two different URL-scoped servers never
 // deduplicate each other's in-flight refreshes.
 const inFlightRefresh = new Map<string, FlightRecord>()
-
-// Upper bound for any fetch started through the single-flight, so a hung endpoint can never keep
-// an in-flight entry pending indefinitely. The value is the maximum of the 5–15 s bounds the
-// individual fetchers it subsumes used to apply, relaxing rather than tightening endpoints that
-// already had a bound.
-//
-// Exported so providers that call a fetcher outside getModels() (e.g. the native Ollama
-// pre-warm, which bypasses the single-flight) can apply the same bound.
-export const MODEL_CATALOG_FETCH_TIMEOUT_MS = 15_000
 
 /**
  * State of one shared (single-flight) provider fetch.

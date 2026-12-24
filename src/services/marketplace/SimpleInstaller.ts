@@ -6,6 +6,7 @@ import type { MarketplaceItem, InstallMarketplaceItemOptions, McpMarketplaceItem
 import { GlobalFileNames } from "../../shared/globalFileNames"
 import { ensureSettingsDirectoryExists } from "../../utils/globalContext"
 import type { CustomModesManager } from "../../core/config/CustomModesManager"
+import { updateMcpSettingsFile, type McpSettingsFile } from "../mcp/mcpSettingsFile"
 
 export interface InstallOptions extends InstallMarketplaceItemOptions {
 	target: "project" | "global"
@@ -184,54 +185,22 @@ export class SimpleInstaller {
 		})
 
 		const filePath = await this.getMcpFilePath(target)
-
-		// Read existing file or create new structure
-		let existingData: any = { mcpServers: {} }
-		try {
-			const existing = await fs.readFile(filePath, "utf-8")
-			existingData = JSON.parse(existing) || { mcpServers: {} }
-		} catch (error: any) {
-			if (error.code === "ENOENT") {
-				// File doesn't exist, use default structure
-				existingData = { mcpServers: {} }
-			} else if (error instanceof SyntaxError) {
-				// JSON parsing error - don't overwrite the file!
-				const fileName = target === "project" ? ".roo/mcp.json" : "mcp-settings.json"
-				throw new Error(
-					`Cannot install MCP server: The ${fileName} file contains invalid JSON. ` +
-						`Please fix the syntax errors in the file before installing new servers.`,
-				)
-			} else {
-				// Other unexpected errors - re-throw
-				throw error
-			}
-		}
-
-		// Ensure mcpServers object exists
-		if (!existingData.mcpServers) {
-			existingData.mcpServers = {}
-		}
-
-		// Use the item id as the server name
 		const serverName = item.id
 
-		// Add or update the single server
-		existingData.mcpServers[serverName] = mcpData
+		await this.updateMcpSettings(target, filePath, "install", ({ mcpServers }) => {
+			mcpServers[serverName] = mcpData as Record<string, unknown>
+		})
 
-		// Write back to file
-		await fs.mkdir(path.dirname(filePath), { recursive: true })
-		const jsonContent = JSON.stringify(existingData, null, 2)
-		await fs.writeFile(filePath, jsonContent, "utf-8")
-
-		// Calculate approximate line number where the new server was added
+		// Find the approximate line of the new server
 		let line: number | undefined
-		if (serverName) {
-			const lines = jsonContent.split("\n")
-			// Find the line containing the server name
+		try {
+			const lines = (await fs.readFile(filePath, "utf-8")).split("\n")
 			const serverLineIndex = lines.findIndex((l) => l.includes(`"${serverName}"`))
 			if (serverLineIndex >= 0) {
 				line = serverLineIndex + 1 // Convert to 1-based line number
 			}
+		} catch {
+			// The server is installed. Only the line is not known.
 		}
 
 		return { filePath, line }
@@ -252,7 +221,7 @@ export class SimpleInstaller {
 		}
 	}
 
-	private async removeMode(item: MarketplaceItem, _target: "project" | "global"): Promise<void> {
+	private async removeMode(item: MarketplaceItem, target: "project" | "global"): Promise<void> {
 		if (!this.customModesManager) {
 			throw new Error("CustomModesManager is not available")
 		}
@@ -280,7 +249,7 @@ export class SimpleInstaller {
 
 		// Use CustomModesManager to delete the mode configuration
 		// This also handles rules folder deletion
-		if (!(await this.customModesManager.deleteCustomMode(modeSlug, true))) {
+		if (!(await this.customModesManager.deleteCustomMode(modeSlug, target, true))) {
 			throw new Error(`Could not remove the mode ${modeSlug}`)
 		}
 	}
@@ -289,21 +258,34 @@ export class SimpleInstaller {
 		const filePath = await this.getMcpFilePath(target)
 
 		try {
-			const existing = await fs.readFile(filePath, "utf-8")
-			const existingData = JSON.parse(existing)
-
-			if (existingData?.mcpServers) {
-				const serverName = item.id
-				delete existingData.mcpServers[serverName]
-
-				// Always write back the file, even if empty
-				await fs.writeFile(filePath, JSON.stringify(existingData, null, 2), "utf-8")
-			}
+			await this.updateMcpSettings(target, filePath, "remove", ({ mcpServers }) => {
+				const isInstalled = Object.hasOwn(mcpServers, item.id)
+				delete mcpServers[item.id]
+				return isInstalled
+			})
 		} catch (error) {
 			// Without the file, there is nothing to remove. Any other error keeps the server.
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
 				throw error
 			}
+		}
+	}
+
+	private async updateMcpSettings(
+		target: "project" | "global",
+		filePath: string,
+		action: "install" | "remove",
+		change: (settings: McpSettingsFile) => boolean | void,
+	): Promise<void> {
+		try {
+			await updateMcpSettingsFile(filePath, change, { create: action === "install" })
+		} catch (error) {
+			if (!(error instanceof SyntaxError)) throw error
+			const fileName = target === "project" ? ".roo/mcp.json" : "mcp-settings.json"
+			throw new Error(
+				`Cannot ${action} MCP server: The ${fileName} file contains invalid JSON. ` +
+					`Please fix the syntax errors in the file and try again.`,
+			)
 		}
 	}
 

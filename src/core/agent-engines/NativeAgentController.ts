@@ -25,11 +25,18 @@ import { safeWriteJson } from "../../utils/safeWriteJson"
 import { beginNativeTurn, settleNativeTurn } from "../task-persistence/taskLifecycle"
 import type { TaskScheduler } from "../task/TaskScheduler"
 import type { ClineProvider } from "../webview/ClineProvider"
-import { claimAgentCheckout } from "./checkoutWriter"
+import { CheckoutReservedError, claimAgentCheckout } from "./checkoutWriter"
 import { openCodex } from "./codex"
 import { openClaude, supportedClaudeImage } from "./claude"
 import { engineForProvider, resolveAgentConnection } from "./eligibility"
-import { executionHost, fingerprint, NativeDisconnectedError, NativeShutdownError, workspaceIdentity } from "./process"
+import {
+	executionHost,
+	fingerprint,
+	isExecutionHost,
+	NativeDisconnectedError,
+	NativeShutdownError,
+	workspaceIdentity,
+} from "./process"
 import { captureRecoveryPoint, exportRecoveryPoint, reviewWorkspace } from "./workspaceRecovery"
 import { captureHandoffState } from "./handoffState"
 import { commandObservationSchema, formatCommandHistory } from "../commandObservation"
@@ -60,6 +67,8 @@ const rowsSchema = z.array(
 
 function engineMessage(error: unknown) {
 	if (error instanceof z.ZodError) return "The native runtime returned an incompatible response."
+	// The path at the end must stay complete.
+	if (error instanceof CheckoutReservedError) return error.message
 	return error instanceof Error && !("code" in error)
 		? redactSecrets(error.message.slice(0, 300))
 		: "The native agent could not complete this operation."
@@ -307,7 +316,7 @@ export class NativeAgentController {
 			existing &&
 			(existing.engine !== route.engine ||
 				existing.route !== route.route ||
-				existing.host !== executionHost ||
+				!isExecutionHost(existing.host) ||
 				existing.cwd !== workspace.cwd ||
 				existing.checkout !== workspace.checkout)
 		) {
@@ -466,7 +475,8 @@ export class NativeAgentController {
 					},
 					async (nativeId) => {
 						if (run.abort) throw new Error("The native start was canceled.")
-						task.session = { ...session, nativeId }
+						// An earlier version can have saved an ID that changes with the network name.
+						task.session = { ...session, nativeId, host: executionHost }
 						const descriptor = task.session
 						await this.provider.taskHistoryStore.atomicReadAndUpdate(task.taskId, (record) => {
 							item = beginNativeTurn({ ...record, nativeSession: descriptor })
@@ -534,7 +544,8 @@ export class NativeAgentController {
 		run.promise = scheduled
 			.catch((error) => {
 				if (!run.cleanupUncertain && this.run === run) this.run = undefined
-				accepted.reject(new Error(engineMessage(error)))
+				// The caller formats this error. A second pass would cut the path of a reservation.
+				accepted.reject(error)
 			})
 			.finally(() => {
 				accepted.reject(new Error("The native start was canceled."))

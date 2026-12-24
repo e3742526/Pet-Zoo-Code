@@ -177,18 +177,21 @@ export class MiniMaxHandler extends BaseProvider implements SingleCompletionHand
 
 					break
 				}
-				case "message_delta":
+				case "message_delta": {
 					// Tells us stop_reason, stop_sequence, and output tokens
 					// The API reports the cumulative output token count, so adopt
 					// it rather than adding it to the message_start seed value.
-					outputTokens = chunk.usage.output_tokens || outputTokens
+					const previousOutputTokens = outputTokens
+					outputTokens = Math.max(outputTokens, chunk.usage.output_tokens || 0)
 					yield {
 						type: "usage",
 						inputTokens: 0,
-						outputTokens: chunk.usage.output_tokens || 0,
+						// The consumer adds all usage chunks, so report only the increase.
+						outputTokens: outputTokens - previousOutputTokens,
 					}
 
 					break
+				}
 				case "message_stop": {
 					if (hasUnsupportedBlock || completedBlockIndices.size !== assistantContent.size) {
 						break

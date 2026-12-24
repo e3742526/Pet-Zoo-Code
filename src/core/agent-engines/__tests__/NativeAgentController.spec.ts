@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { homedir, hostname, tmpdir } from "node:os"
 import path from "node:path"
 import { expect, it, vi } from "vitest"
-import { providerIdentifiers, type ExtensionMessage, type HistoryItem } from "@roo-code/types"
+import { providerIdentifiers, type ExtensionMessage, type HistoryItem, type NativeAgentSession } from "@roo-code/types"
 
+import { claimAgentCheckout } from "../checkoutWriter"
 import { NativeAgentController } from "../NativeAgentController"
+import { executionHost, fingerprint, workspaceIdentity } from "../process"
 import type { NativeRuntime } from "../runtime"
 import { TaskScheduler } from "../../task/TaskScheduler"
 import type { ClineProvider } from "../../webview/ClineProvider"
@@ -27,6 +29,37 @@ const profile = {
 	agentEngine: "codex",
 } as const
 
+/** The host ID that sessions had before the network name was removed from it. */
+const earlierHostId = (name: string) => fingerprint(name, process.platform, process.arch, homedir())
+
+const makeProvider = (directory: string, history: Map<string, HistoryItem>, outbox: ExtensionMessage[]) => ({
+	cwd: directory,
+	context: { globalStorageUri: { fsPath: directory } },
+	getState: async () => ({
+		currentApiConfigName: profile.name,
+		apiConfiguration: profile,
+		organizationAllowList: { allowAll: true, providers: {} },
+	}),
+	getCurrentTask: () => undefined,
+	providerSettingsManager: { getProfile: async () => profile },
+	taskHistoryStore: {
+		get: (id: string) => history.get(id),
+		atomicReadAndUpdate: async (id: string, update: (item: HistoryItem) => HistoryItem) => {
+			const item = history.get(id)
+			if (item) history.set(id, update(item))
+		},
+	},
+	updateTaskHistory: async (item: HistoryItem) => {
+		history.set(item.id, item)
+	},
+	postMessageToWebview: async (message: ExtensionMessage) => {
+		outbox.push(message)
+	},
+	postStateToWebviewWithoutTaskHistory: async () => {},
+	getMode: async () => "code",
+	createTask: vi.fn(),
+})
+
 it("rejects stale connections, preserves native ownership, and denies pending approvals on Stop", async () => {
 	const directory = await mkdtemp(path.join(tmpdir(), "dory-native-controller-"))
 	execFileSync("git", ["init", "-q", directory])
@@ -46,35 +79,7 @@ it("rejects stale connections, preserves native ownership, and denies pending ap
 		answer(await events.approval("Run command", input))
 		return "interrupted"
 	}
-	const logToWebview = (message: ExtensionMessage) => {
-		outbox.push(message)
-		return Promise.resolve()
-	}
-	const provider = {
-		cwd: directory,
-		context: { globalStorageUri: { fsPath: directory } },
-		getState: async () => ({
-			currentApiConfigName: profile.name,
-			apiConfiguration: profile,
-			organizationAllowList: { allowAll: true, providers: {} },
-		}),
-		getCurrentTask: () => undefined,
-		providerSettingsManager: { getProfile: async () => profile },
-		taskHistoryStore: {
-			get: (id: string) => history.get(id),
-			atomicReadAndUpdate: async (id: string, update: (item: HistoryItem) => HistoryItem) => {
-				const item = history.get(id)
-				if (item) history.set(id, update(item))
-			},
-		},
-		updateTaskHistory: async (item: HistoryItem) => {
-			history.set(item.id, item)
-		},
-		postMessageToWebview: logToWebview,
-		postStateToWebviewWithoutTaskHistory: async () => {},
-		getMode: async () => "code",
-		createTask: vi.fn(),
-	}
+	const provider = makeProvider(directory, history, outbox)
 	// Supplies the controller's profile, task-history, scheduling, and webview boundaries.
 	const controller = new NativeAgentController(provider as unknown as ClineProvider, new TaskScheduler())
 	const stop = vi.fn(async () => {})
@@ -107,6 +112,14 @@ it("rejects stale connections, preserves native ownership, and denies pending ap
 		expect(outbox.at(-1)?.nativeAgentResult?.error).toMatch(/changed/)
 		expect(history.size).toBe(0)
 
+		// The user deletes the folder at the end of this message, so a long path must stay complete.
+		vi.stubEnv("TMPDIR", path.join(directory, ".git", "long-temporary-directory-name".repeat(4)))
+		const release = await claimAgentCheckout((await workspaceIdentity(directory)).root)
+		await controller.handle({ ...submission, selection }, "reserved")
+		expect(outbox.at(-1)?.nativeAgentResult?.error).toMatch(/delete this folder.*[0-9a-f]{64}$/)
+		expect(history.size).toBe(0)
+		await release()
+
 		await controller.handle({ ...submission, selection }, "start")
 		await vi.waitFor(() => expect(controller.view?.status).toBe("approval"))
 		const taskId = controller.view?.taskId
@@ -132,6 +145,85 @@ it("rejects stale connections, preserves native ownership, and denies pending ap
 		await controller.handle({ kind: "approve", taskId, approvalId, allow: true }, "replayed-approval")
 		expect(answer).toHaveBeenCalledTimes(1)
 		expect(provider.createTask).not.toHaveBeenCalled()
+	} finally {
+		vi.unstubAllEnvs()
+		await controller.clear()
+		await rm(directory, { recursive: true, force: true })
+	}
+})
+
+it.each([
+	{ saved: "the current host ID", host: executionHost, resumes: true },
+	{ saved: "the earlier host ID", host: earlierHostId(hostname()), resumes: true },
+	{ saved: "the earlier host ID of another computer", host: earlierHostId("another-computer"), resumes: false },
+])("resumes a session with $saved: $resumes", async ({ host, resumes }) => {
+	const directory = await mkdtemp(path.join(tmpdir(), "dory-native-resume-"))
+	execFileSync("git", ["init", "-q", directory])
+	const outbox: ExtensionMessage[] = []
+	const { cwd, checkout } = await workspaceIdentity(directory)
+	const item: HistoryItem = {
+		id: "saved",
+		number: 1,
+		ts: 1,
+		task: "Check the repository",
+		tokensIn: 0,
+		tokensOut: 0,
+		totalCost: 0,
+		engine: "codex",
+		nativeTurnState: "turn-completed",
+		nativeSession: {
+			version: 1,
+			engine: "codex",
+			nativeId: "native-thread",
+			profileId: profile.id,
+			connection: profile.name,
+			accountScope: "account",
+			route: profile.nativeAgentAuth,
+			model: profile.apiModelId,
+			cwd,
+			checkout,
+			host,
+			runtime: "0.159.0",
+			createdAt: 1,
+		} satisfies NativeAgentSession,
+	}
+	const history = new Map([[item.id, item]])
+	// Supplies the controller's profile, task-history, scheduling, and webview boundaries.
+	const controller = new NativeAgentController(
+		makeProvider(directory, history, outbox) as unknown as ClineProvider,
+		new TaskScheduler(),
+	)
+	const run = vi.fn<NativeRuntime["run"]>(async (nativeId, _input, _images, events, bind) => {
+		await bind(nativeId ?? "new-thread")
+		await events.started()
+		return "completed"
+	})
+	openCodex.mockReset().mockResolvedValue({
+		identity: { accountScope: "account", version: "0.159.0", images: true },
+		run,
+		stop: async () => {},
+		close: async () => {},
+	} satisfies NativeRuntime)
+	try {
+		await controller.show(item)
+		await controller.handle(
+			{ kind: "send", taskId: item.id, text: "Continue", images: [], hasAttachments: false },
+			"resume",
+		)
+
+		if (resumes) {
+			expect(outbox.at(-1)?.nativeAgentResult?.error).toBeUndefined()
+			await vi.waitFor(() => expect(history.get(item.id)?.nativeTurnState).toBe("turn-completed"))
+			expect(run).toHaveBeenCalledOnce()
+		} else {
+			expect(outbox.at(-1)?.nativeAgentResult?.error).toMatch(/different connection, host, or checkout/)
+			expect(run).not.toHaveBeenCalled()
+		}
+		// After a turn, the saved ID does not change with the network name.
+		expect(history.get(item.id)?.nativeSession).toMatchObject({
+			nativeId: "native-thread",
+			host: resumes ? executionHost : host,
+		})
 	} finally {
 		await controller.clear()
 		await rm(directory, { recursive: true, force: true })

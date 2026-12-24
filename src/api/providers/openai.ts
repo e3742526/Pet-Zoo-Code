@@ -25,6 +25,7 @@ import { sanitizeSurrogates } from "../transform/sanitize-surrogates"
 import { convertToR1Format } from "../transform/r1-format"
 import { isDatabricksEndpoint } from "./utils/databricks-endpoint"
 import { isOSeriesModelId } from "./utils/is-o-series-model"
+import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "./utils/request-timeout"
 import { buildResponsesRequest } from "./utils/openai-compatible-responses"
 import { processResponsesApiStream, createUsageNormalizer } from "../transform/responses-api-stream"
 import { ApiStream, ApiStreamChunk, ApiStreamUsageChunk } from "../transform/stream"
@@ -770,7 +771,7 @@ export async function getOpenAiModels(baseUrl?: string, apiKey?: string, openAiH
 			return []
 		}
 
-		const config: Record<string, any> = {}
+		const config: Record<string, any> = { signal: AbortSignal.timeout(MODEL_CATALOG_FETCH_TIMEOUT_MS) }
 		const headers: Record<string, string> = {
 			...DEFAULT_HEADERS,
 			...(openAiHeaders || {}),

@@ -953,7 +953,7 @@ describe("OpencodeGoHandler", () => {
 			expect(callArgs.max_tokens).toBe(65_536)
 		})
 
-		it("accumulates output tokens across message_delta events into the final cost", async () => {
+		it("uses the cumulative output tokens of the last message_delta event for the usage and the final cost", async () => {
 			mockAnthropicCreate.mockImplementationOnce(async () =>
 				asyncStreamFrom([
 					{ type: "message_start", message: { usage: { input_tokens: 10, output_tokens: 0 } } },
@@ -974,11 +974,11 @@ describe("OpencodeGoHandler", () => {
 			if (!costChunk || costChunk.type !== "usage") {
 				throw new Error("Expected usage chunk with cost")
 			}
-			// qwen3.7-max: input $2.5/M, output $7.5/M. Accumulated output
-			// tokens (4 + 6 = 10) must feed the cost calc — without the
-			// accumulation fix this would only reflect the 10 input tokens
-			// (0.000025) instead of input + output (0.0001).
-			expect(costChunk.totalCost).toBeCloseTo((10 * 2.5 + 10 * 7.5) / 1_000_000, 10)
+			// qwen3.7-max: input $2.5/M, output $7.5/M. Each message_delta has the
+			// total up to that point, so the message has 6 output tokens.
+			expect(costChunk.totalCost).toBeCloseTo((10 * 2.5 + 6 * 7.5) / 1_000_000, 10)
+			const outputTokens = chunks.map((c) => (c.type === "usage" ? c.outputTokens : 0))
+			expect(outputTokens.reduce((total, count) => total + count, 0)).toBe(6)
 		})
 
 		it("does not yield a cost chunk when the stream reports no token usage", async () => {

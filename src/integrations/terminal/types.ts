@@ -46,6 +46,8 @@ export class ShellIntegrationError extends Error {
 export interface RooTerminalProcess extends EventEmitter<RooTerminalProcessEvents> {
 	command: string
 	isHot: boolean
+	executionId?: string
+	readonly isInBackground: boolean
 	run: (command: string) => Promise<void>
 	continue: () => void
 	abort: () => void

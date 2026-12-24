@@ -309,8 +309,12 @@ const MarkdownBlock = memo(({ markdown, partial = false }: MarkdownBlockProps) =
 			},
 			a: ({ href, children, ...props }: any) => {
 				const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-					// Only process file:// protocol or local file paths
-					const isLocalPath = href?.startsWith("file://") || href?.startsWith("/") || !href?.includes("://")
+					// Only process file:// protocol or local file paths. A path such as `file.ts:12` also has a
+					// colon, so exclude mail links by name.
+					const isLocalPath =
+						href?.startsWith("file://") ||
+						href?.startsWith("/") ||
+						(!href?.includes("://") && !/^mailto:/i.test(href ?? ""))
 
 					if (!isLocalPath) {
 						return

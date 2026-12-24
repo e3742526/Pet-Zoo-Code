@@ -538,6 +538,38 @@ describe("OpenRouterHandler", () => {
 			)
 		})
 
+		it.each([
+			{ modelId: "mistralai/devstral-medium", roles: ["system", "user", "assistant", "tool"] },
+			{ modelId: "openai/gpt-4o", roles: ["system", "user", "assistant", "tool", "user"] },
+		])("sends the roles $roles for text after a tool result to $modelId", async ({ modelId, roles }) => {
+			const handler = new OpenRouterHandler(makeApiHandlerOptions({ ...mockOptions, openRouterModelId: modelId }))
+			const create = vitest.fn().mockResolvedValue(asyncStreamFrom([]))
+			Object.assign(OpenAI.prototype, { chat: { completions: { create } } })
+
+			await collectStream(
+				handler.createMessage("system", [
+					{ role: "user", content: "Read the file" },
+					{
+						role: "assistant",
+						content: [{ type: "tool_use", id: "call_1", name: "read_file", input: { path: "a.ts" } }],
+					},
+					{
+						role: "user",
+						content: [
+							{ type: "tool_result", tool_use_id: "call_1", content: "file text" },
+							{ type: "text", text: "environment details" },
+						],
+					},
+				]),
+			)
+
+			const { messages } = create.mock.calls[0][0] as OpenAI.Chat.ChatCompletionCreateParams
+			expect(messages.map(({ role }) => role)).toEqual(roles)
+			const text = JSON.stringify(messages)
+			expect(text).toContain("file text")
+			expect(text).toContain("environment details")
+		})
+
 		it("adds cache control for supported models", async () => {
 			const handler = new OpenRouterHandler(
 				makeApiHandlerOptions({

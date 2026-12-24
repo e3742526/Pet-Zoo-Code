@@ -218,11 +218,22 @@ export async function importSettingsFromPath(
 		const { sanitizedGlobalSettings, warnings: globalSettingsWarnings } = sanitizeGlobalSettings(rawGlobalSettings)
 		warnings.push(...globalSettingsWarnings)
 
-		await Promise.all(
-			(sanitizedGlobalSettings.customModes ?? []).map((mode) =>
-				customModesManager.updateCustomMode(mode.slug, mode),
-			),
-		)
+		if (sanitizedGlobalSettings.customModes) {
+			const importedModes = await Promise.all(
+				sanitizedGlobalSettings.customModes.map(async (mode) => {
+					try {
+						await customModesManager.updateCustomMode(mode.slug, mode)
+						return [mode]
+					} catch (error) {
+						// For example, a project mode without an open workspace. The other settings are still valid.
+						const reason = error instanceof Error ? error.message : String(error)
+						warnings.push(`Custom mode "${mode.slug}" was skipped: ${reason}`)
+						return []
+					}
+				}),
+			)
+			sanitizedGlobalSettings.customModes = importedModes.flat()
+		}
 
 		// OpenAI Compatible settings are now correctly stored in codebaseIndexConfig
 		// They will be imported automatically with the config - no special handling needed

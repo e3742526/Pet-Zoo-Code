@@ -1,5 +1,6 @@
 import { engineForProvider } from "../agent-engines/eligibility"
 import { safeWriteJson } from "../../utils/safeWriteJson"
+import { serversForWebview } from "../../services/mcp/webviewServers"
 import * as path from "path"
 import * as os from "os"
 import * as fs from "fs/promises"
@@ -615,7 +616,10 @@ export const webviewMessageHandler = async (
 			const mcpHub = provider.getMcpHub()
 
 			if (mcpHub) {
-				await provider.postMessageToWebview({ type: "mcpServers", mcpServers: mcpHub.getAllServers() })
+				await provider.postMessageToWebview({
+					type: "mcpServers",
+					mcpServers: serversForWebview(mcpHub.getAllServers()),
+				})
 			}
 
 			provider.providerSettingsManager
@@ -991,7 +995,7 @@ export const webviewMessageHandler = async (
 
 		case "terminalOperation":
 			if (message.terminalOperation) {
-				await provider.getCurrentTask()?.handleTerminalOperation(message.terminalOperation)
+				await provider.getCurrentTask()?.handleTerminalOperation(message.terminalOperation, message.executionId)
 			}
 			break
 		case "clearTask":
@@ -2778,7 +2782,7 @@ export const webviewMessageHandler = async (
 				}
 
 				// Delete the mode
-				if (!(await provider.customModesManager.deleteCustomMode(message.slug))) {
+				if (!(await provider.customModesManager.deleteCustomMode(message.slug, scope))) {
 					// The manager showed the error. The mode still exists and needs its rules.
 					break
 				}

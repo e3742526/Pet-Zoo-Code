@@ -21,6 +21,11 @@ import type { StoredCustomTool, LoadResult } from "./types.js"
 import { serializeCustomTool } from "./serialize.js"
 import { runEsbuild, NODE_BUILTIN_MODULES, COMMONJS_REQUIRE_BANNER } from "./esbuild-runner.js"
 
+/** `<hash of the tool path>-<hash of the tool files>`. Earlier versions used only one hash. */
+const CACHE_ENTRY_PATTERN = /^[a-f0-9]{16}(?:-[a-f0-9]{16})?$/
+
+const shortHash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16)
+
 function assertPrivateCacheEntry(filePath: string, stat: fs.Stats, kind: "directory" | "file"): void {
 	const userId = process.getuid?.()
 	const validType = kind === "directory" ? stat.isDirectory() : stat.isFile() && stat.nlink === 1
@@ -306,7 +311,7 @@ export class CustomToolRegistry {
 			if (!cacheDir) return
 
 			for (const entry of fs.readdirSync(cacheDir, { withFileTypes: true })) {
-				if (/^[a-f0-9]{16}$/.test(entry.name)) {
+				if (CACHE_ENTRY_PATTERN.test(entry.name)) {
 					fs.rmSync(path.join(cacheDir, entry.name), { recursive: true, force: true })
 				}
 			}
@@ -336,7 +341,7 @@ export class CustomToolRegistry {
 		if (ext === ".js" || ext === ".mjs") {
 			// Node caches a module by its URL. A new query loads the edited file.
 			const url = pathToFileURL(absolutePath)
-			url.searchParams.set("version", createHash("sha256").update(cacheKey).digest("hex").slice(0, 16))
+			url.searchParams.set("version", shortHash(cacheKey))
 			// Node also keeps a CommonJS module by its real path.
 			delete createRequire(url).cache[fs.realpathSync(absolutePath)]
 			return import(url.href)
@@ -347,8 +352,9 @@ export class CustomToolRegistry {
 			throw new Error(`Custom tool cache is unavailable: ${this.cacheDir}`)
 		}
 
-		const hash = createHash("sha256").update(cacheKey).digest("hex").slice(0, 16)
-		const toolCacheDir = path.join(cacheDir, hash)
+		const pathHash = shortHash(absolutePath)
+		const entryName = `${pathHash}-${shortHash(cacheKey)}`
+		const toolCacheDir = path.join(cacheDir, entryName)
 		const cachedBundle = getCachedBundle(toolCacheDir)
 		if (cachedBundle) {
 			return import(pathToFileURL(cachedBundle).href)
@@ -394,9 +400,27 @@ export class CustomToolRegistry {
 
 			const bundle = getCachedBundle(toolCacheDir)
 			if (!bundle) throw new Error(`Custom tool bundle is unavailable: ${toolCacheDir}`)
+			this.removeOldCacheEntries(cacheDir, pathHash, entryName)
 			return import(pathToFileURL(bundle).href)
 		} finally {
 			fs.rmSync(stagingDir, { recursive: true, force: true })
+		}
+	}
+
+	/** Each edit makes a new entry with a copy of the .env files. Keep only the newest entry of the tool. */
+	private removeOldCacheEntries(cacheDir: string, pathHash: string, entryName: string): void {
+		try {
+			for (const name of fs.readdirSync(cacheDir)) {
+				// Entries of earlier versions have no path hash, and no tool uses them now.
+				const isOld = name.startsWith(`${pathHash}-`) || !name.includes("-")
+				if (isOld && name !== entryName && CACHE_ENTRY_PATTERN.test(name)) {
+					fs.rmSync(path.join(cacheDir, name), { recursive: true, force: true })
+				}
+			}
+		} catch (error) {
+			console.error(
+				`[CustomToolRegistry] failed to remove old cache entries: ${error instanceof Error ? error.message : String(error)}`,
+			)
 		}
 	}
 

@@ -828,10 +828,11 @@ describe("TerminalProcess", () => {
 		})
 
 		it("sends a single Ctrl+C immediately and nothing else when the process exits (#266)", async () => {
-			// Process exits right away: terminal is no longer busy.
-			mockTerminalInfo.busy = false
+			mockTerminalInfo.busy = true
 
 			terminalProcess.abort()
+			// Process exits right away: terminal is no longer busy.
+			mockTerminalInfo.busy = false
 
 			// Immediate Ctrl+C.
 			expect(mockTerminal.sendText).toHaveBeenCalledTimes(1)
@@ -894,8 +895,23 @@ describe("TerminalProcess", () => {
 			expect(mockTerminal.sendText).toHaveBeenCalledTimes(2)
 		})
 
-		it("does nothing when the process is no longer listening (#266)", async () => {
-			terminalProcess["isListening"] = false
+		it("stops a command that continues in the background", async () => {
+			mockTerminalInfo.busy = true
+			terminalProcess.continue()
+
+			terminalProcess.abort()
+			await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS * MAX_ATTEMPTS)
+
+			expect(terminalProcess.isInBackground).toBe(true)
+			expect(mockTerminal.sendText).toHaveBeenCalledTimes(MAX_ATTEMPTS)
+		})
+
+		it.each([
+			["has exited", () => (mockTerminalInfo.busy = false)],
+			["was replaced", () => (mockTerminalInfo.process = new TestTerminalProcess(mockTerminalInfo))],
+		])("does not send Ctrl+C when the command %s", async (_name, change) => {
+			mockTerminalInfo.busy = true
+			change()
 
 			terminalProcess.abort()
 			await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS * MAX_ATTEMPTS)

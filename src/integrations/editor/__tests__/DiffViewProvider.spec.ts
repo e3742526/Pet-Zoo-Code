@@ -4,8 +4,10 @@ import type { Task } from "../../../core/task/Task"
 import type { Mock } from "vitest"
 import * as vscode from "vscode"
 import delay from "delay"
-import { rmdir, unlink } from "fs/promises"
+import { readFile, rmdir, unlink } from "fs/promises"
 import { DEFAULT_WRITE_DELAY_MS } from "@roo-code/types"
+
+import { createDirectoriesForFile } from "../../../utils/fs"
 
 import { makePosition, makeRange, makeTextDocument, makeTextEditor, makeUri } from "../../../test-utils/vscode"
 
@@ -349,6 +351,23 @@ describe("DiffViewProvider", () => {
 				expect(disposeVisibleEditors).toHaveBeenCalledOnce()
 			},
 		)
+
+		it.each([
+			{ name: "removes an empty new file", editType: "create", content: "", isRemoved: true },
+			{ name: "keeps a new file with content", editType: "create", content: "text", isRemoved: false },
+			{ name: "keeps an existing file", editType: "modify", content: "", isRemoved: false },
+		] as const)("$name when the diff editor does not open", async ({ editType, content, isRemoved }) => {
+			vi.mocked(vscode.window.showTextDocument).mockRejectedValue(new Error("Cannot open file"))
+			vi.mocked(createDirectoriesForFile).mockResolvedValueOnce(["/mock/a", "/mock/a/b"])
+			vi.mocked(readFile).mockResolvedValueOnce(content)
+			diffViewProvider["closeAllDiffViews"] = vi.fn().mockResolvedValue(undefined)
+			diffViewProvider.editType = editType
+
+			await expect(diffViewProvider.open("test.md")).rejects.toThrow("Cannot open file")
+
+			expect(vi.mocked(unlink).mock.calls).toEqual(isRemoved ? [[`${mockCwd}/test.md`]] : [])
+			expect(vi.mocked(rmdir).mock.calls).toEqual(isRemoved ? [["/mock/a/b"], ["/mock/a"]] : [])
+		})
 
 		it("records the pin state of an already-open pinned tab", async () => {
 			const mockEditor = makeTextEditor({

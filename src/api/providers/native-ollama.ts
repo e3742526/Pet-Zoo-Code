@@ -6,7 +6,7 @@ import { ApiStream } from "../transform/stream"
 import { BaseProvider } from "./base-provider"
 import type { ApiHandlerOptions, GetModelsOptions } from "../../shared/api"
 import { getOllamaModels, isSecureOllamaEndpoint } from "./fetchers/ollama"
-import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "./fetchers/modelCache"
+import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "./utils/request-timeout"
 import {
 	createAbortError,
 	hasUsableTimeout,

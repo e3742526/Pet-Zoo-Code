@@ -5,6 +5,17 @@ import path from "node:path"
 
 import { executionHost, fingerprint } from "./process"
 
+/** The user must remove a stale reservation. The message has only fixed text and its path. */
+export class CheckoutReservedError extends Error {
+	constructor(reservation: string) {
+		super(
+			"Another agent may still be active in this checkout. Check its task or running processes. " +
+				`If no agent is active, delete this folder and try again: ${reservation}`,
+		)
+		this.name = "CheckoutReservedError"
+	}
+}
+
 /**
  * Native runtimes can outlive an extension host crash. A reservation has no
  * automatic expiry. Remove it only after the adapter verifies shutdown.
@@ -17,7 +28,7 @@ export async function claimAgentCheckout(root: string): Promise<() => Promise<vo
 		await mkdir(reservation, { mode: 0o700 })
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-		throw new Error("Another agent may still be active in this checkout. Check its task or running processes.")
+		throw new CheckoutReservedError(reservation)
 	}
 	const owner = randomUUID()
 	const ownerFile = path.join(reservation, "owner.json")

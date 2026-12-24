@@ -193,6 +193,24 @@ describe("Task pending action replay", () => {
 		expect(task.say).toHaveBeenCalledWith("user_feedback", "No", undefined)
 	})
 
+	it("sends the images of a denial next to the tool result", async () => {
+		const task = createTask({})
+		const images = ["data:image/png;base64,AA"]
+		task.ask = vi.fn().mockResolvedValue({ response: "messageResponse", text: "Like this", images })
+		const initiateTaskLoop = (task as unknown as { initiateTaskLoop: ReturnType<typeof vi.fn> }).initiateTaskLoop
+
+		await getPendingActionAccess(task).resumePendingTaskAction(createAction)
+
+		expect(initiateTaskLoop).toHaveBeenCalledWith([
+			{
+				type: "tool_result",
+				tool_use_id: "create-action",
+				content: expect.stringContaining("Like this"),
+			},
+			{ type: "image", source: { type: "base64", media_type: "image/png", data: "AA" } },
+		])
+	})
+
 	it("continues with a textless denial when the user clicks the deny button", async () => {
 		const provider = {
 			delegateParentAndOpenChild: vi.fn(),

@@ -420,6 +420,24 @@ describe("KimiCodeOAuthManager", () => {
 		expect(values.has("kimi-code-oauth-credentials")).toBe(true)
 	})
 
+	it("uses a token that has not expired after a temporary refresh failure", async () => {
+		const { context, values } = createContext()
+		const expiresAt = Date.now() + 1_000
+		values.set(
+			"kimi-code-oauth-credentials",
+			JSON.stringify({ type: "kimi-code", accessToken: "old", refreshToken: "refresh", expiresAt }),
+		)
+		const manager = new KimiCodeOAuthManager()
+		manager.initialize(context)
+		vi.useFakeTimers({ now: expiresAt - 1_000 })
+		vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("unavailable", { status: 503 }))
+
+		expect(await manager.getAccessToken()).toBe("old")
+		expect(await manager.getAccessToken(true)).toBeNull()
+		vi.setSystemTime(expiresAt)
+		expect(await manager.getAccessToken()).toBeNull()
+	})
+
 	it("forces refresh even when token is not expired", async () => {
 		const { context, values } = createContext()
 		const futureExpiry = Date.now() + 3600_000

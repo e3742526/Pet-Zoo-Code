@@ -15,7 +15,7 @@ import { parseApiPrice } from "../../../shared/cost"
 
 import { hasUsableTimeout, mergeAbortSignalAndTimeout, throwIfAborted, toSdkTimeoutMs } from "../utils/abort-signal"
 
-import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "./modelCache"
+import { MODEL_CATALOG_FETCH_TIMEOUT_MS } from "../utils/request-timeout"
 
 const MAX_ENDPOINTS_BODY_BYTES = 1024 * 1024
 const MAX_CUSTOM_CATALOG_BODY_BYTES = 10 * 1024 * 1024

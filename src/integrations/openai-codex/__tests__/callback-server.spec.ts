@@ -18,10 +18,10 @@ describe("OpenAI Codex OAuth callback server", () => {
 		nock.disableNetConnect()
 	})
 
-	it("listens on loopback only and returns echoed errors as plain text", async () => {
+	const startServer = async () => {
 		const manager = new OpenAiCodexOAuthManager()
-		manager.startAuthorizationFlow()
-		const rejection = expect(manager.waitForCallback()).rejects.toThrow("OAuth error")
+		const authorizationUrl = new URL(manager.startAuthorizationFlow())
+		const outcome = manager.waitForCallback().catch((error: unknown) => error)
 
 		const server = await vi.waitFor(() => {
 			const current = manager["pendingAuth"]?.server
@@ -29,14 +29,39 @@ describe("OpenAI Codex OAuth callback server", () => {
 			return current
 		})
 		const { address, port } = server.address() as AddressInfo
+		const host = address === "::1" ? "[::1]" : address
+		return {
+			address,
+			outcome,
+			state: authorizationUrl.searchParams.get("state") ?? "",
+			request: (parameters: Record<string, string>) =>
+				fetch(`http://${host}:${port}/auth/callback?${new URLSearchParams(parameters)}`),
+		}
+	}
+
+	it("listens on loopback only and returns echoed errors as plain text", async () => {
+		const { address, outcome, request, state } = await startServer()
 		expect(["127.0.0.1", "::1"]).toContain(address)
 
-		const host = address === "::1" ? "[::1]" : address
-		const response = await fetch(`http://${host}:${port}/auth/callback?error=%3Cscript%3E1%3C%2Fscript%3E`)
+		const response = await request({ error: "<script>1</script>", state })
 
 		expect(response.status).toBe(400)
 		expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8")
 		expect(response.headers.get("x-content-type-options")).toBe("nosniff")
-		await rejection
+		expect(await outcome).toEqual(new Error("OAuth error: <script>1</script>"))
+	})
+
+	it.each([
+		["an error without a state", { error: "access_denied" }],
+		["a code with a different state", { code: "code", state: "other" }],
+	])("refuses %s and continues to wait for the correct callback", async (_name, parameters) => {
+		const { outcome, request, state } = await startServer()
+
+		const refused = await request(parameters)
+		expect(refused.status).toBe(400)
+		expect(await refused.text()).toContain("State mismatch")
+
+		await request({ error: "from-the-server", state })
+		expect(await outcome).toEqual(new Error("OAuth error: from-the-server"))
 	})
 })

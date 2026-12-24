@@ -145,10 +145,13 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 				Object.keys(requestOptions).length > 0 ? requestOptions : undefined,
 			)
 
+			let outputTokens = 0
+
 			for await (const chunk of stream) {
 				switch (chunk.type) {
 					case "message_start": {
 						const usage = chunk.message.usage
+						outputTokens = usage.output_tokens || 0
 
 						// Per-TTL breakdown of the write total; absent when the provider
 						// does not report it, leaving the split at 0.
@@ -160,7 +163,7 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 						yield {
 							type: "usage",
 							inputTokens: usage.input_tokens || 0,
-							outputTokens: usage.output_tokens || 0,
+							outputTokens,
 							cacheWriteTokens: usage.cache_creation_input_tokens || undefined,
 							cacheWrite1hTokens: cacheWrite1hTokens || undefined,
 							cacheReadTokens: usage.cache_read_input_tokens || undefined,
@@ -174,10 +177,15 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 					case "message_delta": {
 						const deltaThinkingTokens = chunk.usage.output_tokens_details?.thinking_tokens
 
+						// The API reports the cumulative output token count. The consumer adds all
+						// usage chunks, so report only the increase.
+						const previousOutputTokens = outputTokens
+						outputTokens = Math.max(outputTokens, chunk.usage.output_tokens || 0)
+
 						yield {
 							type: "usage",
 							inputTokens: 0,
-							outputTokens: chunk.usage.output_tokens || 0,
+							outputTokens: outputTokens - previousOutputTokens,
 							...(typeof deltaThinkingTokens === "number"
 								? { reasoningTokens: deltaThinkingTokens }
 								: {}),

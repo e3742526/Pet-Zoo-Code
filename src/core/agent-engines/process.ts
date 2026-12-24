@@ -13,7 +13,16 @@ export function fingerprint(...values: string[]): string {
 	return createHash("sha256").update(JSON.stringify(values)).digest("hex")
 }
 
-export const executionHost = fingerprint(hostname(), process.platform, process.arch, homedir())
+/**
+ * The home directory of this user, for checkout reservations and saved sessions. Do not add the
+ * network name or the processor type: they can be different for two extension hosts on one computer.
+ */
+export const executionHost = fingerprint(homedir())
+
+/** Also accepts the ID that earlier versions saved, while the network name is the same. */
+export function isExecutionHost(saved: string): boolean {
+	return saved === executionHost || saved === fingerprint(hostname(), process.platform, process.arch, homedir())
+}
 
 export function nativeEnvironment(): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {}

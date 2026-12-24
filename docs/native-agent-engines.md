@@ -35,7 +35,7 @@ The native engine can wait after the last checkout check and before its first re
 
 Use **Review changes** to check the original and current checkout status and tracked Git changes. Where the checkpoint service can capture a snapshot, **Export recovery files** saves a ZIP of the pre-task files outside the checkout. Review the files and copy back only what you need. Then use a linked continuation with an updated handoff so the next agent has the corrected file state. The archive follows Dory's checkpoint exclusions. It contains file contents and does not record index staging.
 
-If a process stops while a command might still be running, Dory keeps a checkout reservation. Stop the remaining process and check the checkout before starting another task there. On macOS or Linux, the reservation directory is in the extension host's temporary directory under `dory-agent-writers-*`. Each reservation's `owner.json` identifies the checkout. Remove a stale reservation only after you confirm the old task and its child processes have stopped.
+If a process stops while a command might still be running, Dory keeps a checkout reservation. Stop the remaining process and check the checkout before starting another task there. On macOS or Linux, the reservation directory is in the extension host's temporary directory under `dory-agent-writers-*`. Each reservation's `owner.json` identifies the checkout. The error message shows the path of the reservation folder. Remove a stale reservation only after you confirm the old task and its child processes have stopped.
 
 ## Native controls
 

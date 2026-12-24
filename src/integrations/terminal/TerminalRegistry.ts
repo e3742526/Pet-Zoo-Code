@@ -360,8 +360,11 @@ export class TerminalRegistry {
 				// down (user pressed cancel ✕, or the task was switched/removed), abort the
 				// process. Otherwise the command keeps running orphaned and the terminal stays
 				// stuck "busy" — the cancel-doesn't-terminate bug. abort() is safe when idle
-				// (Ctrl+C is gated on an active stream; Execa abort is idempotent).
-				if (terminal.busy) {
+				// (Ctrl+C goes only to a running command; Execa abort is idempotent).
+				// A command that was moved to the background in a VS Code terminal, such as a
+				// development server, stays visible to the user there. It continues to run.
+				const continuesInTerminal = terminal instanceof Terminal && terminal.process?.isInBackground
+				if (terminal.busy && !continuesInTerminal) {
 					try {
 						terminal.process?.abort()
 					} catch (error) {

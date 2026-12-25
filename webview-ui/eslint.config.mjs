@@ -66,6 +66,7 @@ export default [
 		files: ["playwright/run-docker.mjs"],
 		languageOptions: {
 			globals: {
+				console: "readonly",
 				process: "readonly",
 			},
 		},

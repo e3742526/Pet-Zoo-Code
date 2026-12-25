@@ -68,7 +68,8 @@ Skip a visual test when the change is behavior-only (state transitions, handler 
 - Keep gallery-wide production CSS, theme fixtures, image setup, aliases, and mocks in `playwright/gallery/main.tsx` and `playwright/vite.config.ts` rather than duplicating setup in specs.
 - Use `playwright/vscode-messages.ts` to inspect outbound `vscode.postMessage` payloads. The gallery resets captured messages before every mount; do not parse the browser console for host messages.
 - Use `playwright/layout-contracts.ts` for bounded-layout checks. Critical real stories should cover WCAG text spacing at the 320px reflow width, horizontal overflow, clipped text and controls, action-row containment, and focused-control visibility without adding snapshots for that geometry matrix.
-- Run visual comparisons with `pnpm test:visual:docker` from `webview-ui/`.
+- Run visual comparisons with `pnpm test:visual:docker` from `webview-ui/`. Docker must be running. To run only some tests, add a file name, for example `pnpm test:visual:docker LiteLLM`.
+- The Docker commands test a copy of your working tree, with uncommitted changes. Linux dependencies stay in a Docker volume, so the first run is slow and your `node_modules` does not change.
 - Update intentional baselines with `pnpm test:visual:docker:update` and commit the resulting `__screenshots__` files with the UI change.
 - Use the Docker commands when creating or reviewing baselines; host-rendered screenshots are not the source of truth.
 - If Docker is unavailable, `pnpm test:visual` can help diagnose test code, but do not create or update committed baselines from the host rendering environment.

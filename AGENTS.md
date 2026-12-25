@@ -108,3 +108,17 @@ Prefer the narrowest test layer that proves the behavior. This follows standard 
 - Keep provider-specific payloads, failure streams, and assertions inline when they explain the behavior under test.
 - Prefer shared helpers for mechanical duplication; use fixtures only when setup is reusable, typed, and independently disposable.
 - New helpers must preserve failure clarity, return fresh objects, and avoid `as any`; keep unavoidable VS Code structural casts inside the helper with a brief explanation.
+
+## Sensitive data, PII, and `.gitignore`
+
+- Whenever sensitive data or personally identifiable information (PII) is
+  involved — including real names, personal or family emails, phone numbers,
+  addresses, credentials, signing profiles or certificates, device IDs, local
+  machine paths, private logs, exports, or audit reports — keep it out of
+  tracked files.
+- Ensure repository-owned `.gitignore` rules cover those paths **before**
+  creating, writing, or staging any such file, and verify both ignore
+  matching (`git check-ignore -q --no-index -- <path>`) and index absence
+  (`git ls-files -ci --exclude-standard` returns nothing unintended).
+- Use synthetic examples (`example.com`, `555-01xx`, `192.0.2.x`) in tracked
+  code, tests, fixtures, and documentation.

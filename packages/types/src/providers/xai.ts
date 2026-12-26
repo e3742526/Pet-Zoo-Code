@@ -1,3 +1,4 @@
+import { withCatalog } from "./catalog-defaults.js"
 import { z } from "zod"
 
 import { type ModelInfo } from "../model.js"
@@ -14,7 +15,7 @@ export type XAIModelId = keyof typeof xaiModels
 
 export const xaiDefaultModelId: XAIModelId = "grok-4.5"
 
-export const xaiModels = {
+export const xaiModels = withCatalog("xai", {
 	"grok-4.7": {
 		maxTokens: 65_536,
 		contextWindow: 500_000,
@@ -295,7 +296,7 @@ export const xaiModels = {
 		includedTools: ["search_replace"],
 		excludedTools: ["apply_diff"],
 	},
-} as const satisfies Record<string, ModelInfo>
+} as const satisfies Record<string, ModelInfo>)
 
 export const xaiProviderDefinition = createProviderDefinition({
 	apiProvider: providerIdentifiers.xai,

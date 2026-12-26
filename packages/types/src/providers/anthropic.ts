@@ -1,3 +1,4 @@
+import { withCatalog } from "./catalog-defaults.js"
 import { z } from "zod"
 
 import { type ModelInfo } from "../model.js"
@@ -14,7 +15,7 @@ export type AnthropicModelId = keyof typeof anthropicModels
 export const anthropicDefaultModelId: AnthropicModelId = "claude-sonnet-5-6"
 export const ANTHROPIC_API_PROTOCOL = "anthropic"
 
-export const anthropicModels = {
+export const anthropicModels = withCatalog("anthropic", {
 	"claude-sonnet-4-6": {
 		deprecated: true,
 		maxTokens: 64_000, // Overridden to 8k if `enableReasoningEffort` is false.
@@ -542,7 +543,7 @@ export const anthropicModels = {
 		description:
 			"Claude Haiku 4.5 delivers near-frontier intelligence at lightning speeds with extended thinking, vision, and multilingual support.",
 	},
-} as const satisfies Record<string, ModelInfo>
+} as const satisfies Record<string, ModelInfo>)
 
 export const ANTHROPIC_DEFAULT_MAX_TOKENS = 8192
 

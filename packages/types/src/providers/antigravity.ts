@@ -1,3 +1,4 @@
+import { withCatalog } from "./catalog-defaults.js"
 import { z } from "zod"
 
 import { type ModelInfo } from "../model.js"
@@ -38,7 +39,7 @@ const claude = (description: string): ModelInfo => ({
 	description,
 })
 
-export const antigravityModels = {
+export const antigravityModels = withCatalog("antigravity", {
 	"gemini-4-neon-low": gemini("Gemini 4 Neon (Low effort) via Antigravity."),
 	"gemini-4-neon-medium": gemini("Gemini 4 Neon (Medium effort) via Antigravity."),
 	"gemini-4-neon-high": gemini("Gemini 4 Neon (High effort) via Antigravity."),
@@ -74,7 +75,7 @@ export const antigravityModels = {
 		contextWindow: 131_072,
 		description: "GPT-OSS 120B (Medium effort) via Antigravity.",
 	},
-} as const satisfies Record<string, ModelInfo>
+} as const satisfies Record<string, ModelInfo>)
 
 export type AntigravityModelId = keyof typeof antigravityModels
 

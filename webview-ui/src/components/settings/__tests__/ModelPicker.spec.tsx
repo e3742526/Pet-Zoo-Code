@@ -34,7 +34,7 @@ const createRouterModelsResult = (data: Partial<RouterModels>): ReturnType<typeo
 
 vi.mock("@src/context/ExtensionStateContext", () => ({
 	ExtensionStateContextProvider: ({ children }: { children: ReactNode }) => children,
-	useExtensionState: vi.fn(),
+	useExtensionState: vi.fn(() => ({ localModelCatalog: "" })),
 }))
 
 vi.mock("@src/components/ui/hooks/useRouterModels")

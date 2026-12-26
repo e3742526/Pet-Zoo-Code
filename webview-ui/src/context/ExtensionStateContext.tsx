@@ -1,4 +1,4 @@
-import { isRetiredProvider, providerIdentifiers } from "@roo-code/types"
+import { applyLocalModels, isRetiredProvider, providerIdentifiers } from "@roo-code/types"
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import deepEqual from "fast-deep-equal"
 
@@ -489,6 +489,9 @@ export const ExtensionStateContextProvider: React.FC<{
 			switch (message.type) {
 				case "state": {
 					const newState = message.state ?? {}
+					if (typeof newState.localModelCatalog === "string") {
+						applyLocalModels(newState.localModelCatalog)
+					}
 
 					const staleMessages = messagesAreStale(newState, clineMessagesSeqRef.current)
 					recordDiagnosticsStateSequence(

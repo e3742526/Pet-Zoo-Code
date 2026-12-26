@@ -1,4 +1,4 @@
-import { providerIdentifiers } from "@roo-code/types"
+import { providerIdentifiers, openAiCodexModels, applyLocalModels } from "@roo-code/types"
 import { render, renderHook, screen, act } from "@/utils/test-utils"
 import React from "react"
 
@@ -149,6 +149,20 @@ const InitialStateTestComponent = () => {
 }
 
 describe("ExtensionStateContext", () => {
+	it("refreshes the picker registry from host state without editing the saved config", () => {
+		const row = { id: "gpt-9-test", adapter: "codex", context: 800, window: 400 }
+		const localModelCatalog = JSON.stringify({ schema: 1, models: [row] })
+		try {
+			render(<ExtensionStateContextProvider><TestComponent /></ExtensionStateContextProvider>)
+			act(() => {
+				window.dispatchEvent(new MessageEvent("message", { data: { type: "state", state: { localModelCatalog } } }))
+			})
+			expect(openAiCodexModels).toHaveProperty([row.id, "contextWindow"], 400)
+		} finally {
+			applyLocalModels("")
+		}
+	})
+
 	afterEach(() => vi.restoreAllMocks())
 
 	it("requests the initial state once after listening for the reply", () => {

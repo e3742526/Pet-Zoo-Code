@@ -1,3 +1,4 @@
+import { useExtensionState } from "../../context/ExtensionStateContext"
 import { useMemo, useState, useCallback, useEffect, useRef } from "react"
 import { VSCodeLink } from "@vscode/webview-ui-toolkit/react"
 import { Trans } from "react-i18next"
@@ -121,6 +122,7 @@ export const ModelPicker = ({
 			: apiConfiguration.apiProvider
 
 	const selectionDay = new Date().toISOString().slice(0, 10)
+	const { localModelCatalog } = useExtensionState()
 	const modelIds = useMemo(() => {
 		const filteredModels = filterModels(models, activeProvider, organizationAllowList)
 		const now = new Date(selectionDay)
@@ -133,7 +135,7 @@ export const ModelPicker = ({
 			)
 			.map(([modelId]) => modelId)
 			.sort((a, b) => a.localeCompare(b))
-	}, [models, activeProvider, organizationAllowList, selectedModelId, selectionDay])
+	}, [models, activeProvider, organizationAllowList, selectedModelId, selectionDay, localModelCatalog])
 
 	const [searchValue, setSearchValue] = useState("")
 

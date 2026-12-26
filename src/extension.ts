@@ -1,3 +1,4 @@
+import { watchLocalModels } from "./services/runtime-catalog"
 import * as vscode from "vscode"
 import * as dotenv from "dotenv"
 import * as fs from "fs"
@@ -120,6 +121,13 @@ export async function activate(context: vscode.ExtensionContext) {
 	extensionContext = context
 	outputChannel = vscode.window.createOutputChannel(Package.outputChannel)
 	context.subscriptions.push(outputChannel)
+	context.subscriptions.push(
+		watchLocalModels((localModelCatalog) => {
+			for (const view of ClineProvider.getAllInstances()) {
+				void view.postMessageToWebview({ type: "state", state: { localModelCatalog } })
+			}
+		}),
+	)
 	// Mirror persistence trace lines (task ID + process ID) into the output
 	// channel and the console, so a restart-persistence investigation can
 	// order UI-message writer activity across extension-host restarts.

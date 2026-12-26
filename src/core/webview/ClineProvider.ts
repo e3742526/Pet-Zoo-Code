@@ -1,3 +1,4 @@
+import { currentLocalModels } from "../../services/runtime-catalog"
 import os from "os"
 import * as path from "path"
 import fs from "fs/promises"
@@ -3323,6 +3324,7 @@ export class ClineProvider
 		const currentTaskApiConfiguration = currentTask?.apiConfiguration
 		return {
 			version: this.context.extension?.packageJSON?.version ?? "",
+			localModelCatalog: currentLocalModels(),
 			apiConfiguration: currentTaskApiConfiguration ?? apiConfiguration,
 			customInstructions,
 			alwaysAllowReadOnly: alwaysAllowReadOnly ?? false,

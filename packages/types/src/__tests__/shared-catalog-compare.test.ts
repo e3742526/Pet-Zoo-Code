@@ -18,6 +18,7 @@
 import { readFileSync } from "node:fs"
 
 import type { ModelInfo } from "../model.js"
+import { withCatalog } from "../providers/catalog-defaults.js"
 import { providerIdentifiers } from "../provider-identifiers.js"
 import {
 	anthropicModels,
@@ -93,6 +94,15 @@ function compareCatalog(providers: Record<string, Provider>, records: CatalogRec
 }
 
 describe("shared catalog comparison", () => {
+	it("fills missing wire IDs without replacing a native budget or default ordering", () => {
+		const native = { contextWindow: 300, supportsPromptCache: true }
+		const merged = withCatalog("anthropic", { "claude-opus-5-6": native })
+		expect(Object.keys(merged)[0]).toBe("claude-opus-5-6")
+		expect(merged["claude-opus-5-6"]).toBe(native)
+		expect(merged["claude-sonnet-5-6"].contextWindow).toBeGreaterThan(0)
+	})
+
+
 	it("compares each provider with the contract for its own route", () => {
 		const record = (id: string, extra: Partial<CatalogRecord> = {}): CatalogRecord => ({
 			id,

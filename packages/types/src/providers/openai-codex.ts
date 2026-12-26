@@ -1,3 +1,4 @@
+import { withCatalog } from "./catalog-defaults.js"
 import { openAiCodexServiceTierSchema, type ModelInfo } from "../model.js"
 import { providerIdentifiers } from "../provider-identifiers.js"
 import {
@@ -47,7 +48,7 @@ const gpt62CodexModelInfo = {
  * These models are accessible to ChatGPT Plus/Pro subscribers.
  * Costs are 0 as they are covered by the subscription.
  */
-export const openAiCodexModels = {
+export const openAiCodexModels = withCatalog("openAiCodex", {
 	// https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json
 	"gpt-6.3-astra": {
 		...gpt62CodexModelInfo,
@@ -423,7 +424,7 @@ export const openAiCodexModels = {
 		supportsTemperature: false,
 		description: "GPT-5.2: Latest GPT model via ChatGPT subscription",
 	},
-} as const satisfies Record<string, ModelInfo>
+} as const satisfies Record<string, ModelInfo>)
 
 export const OPEN_AI_CODEX_SERVICE_TIER_KEY = "openAiCodexServiceTier"
 

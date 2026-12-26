@@ -1,4 +1,5 @@
 export * from "./anthropic.js"
+export { applyLocalModels } from "./runtime-catalog.js"
 export * from "./antigravity.js"
 export * from "./baseten.js"
 export * from "./bedrock.js"

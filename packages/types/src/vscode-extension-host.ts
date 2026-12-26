@@ -413,6 +413,7 @@ export type ExtensionState = Pick<
 	| "showWorktreesInHomeScreen"
 	| "disabledTools"
 > & {
+	localModelCatalog?: string
 	nativeAgentView?: NativeAgentView | null
 	repoPromptShortcuts?: PromptShortcut[]
 	lockApiConfigAcrossModes?: boolean

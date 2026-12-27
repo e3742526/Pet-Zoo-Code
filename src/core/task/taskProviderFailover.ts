@@ -60,6 +60,7 @@ export function portableFailoverHistory(
 		const {
 			id: _id,
 			assistantContentProvider: _provider,
+			reasoningProvider: _reasoningProvider,
 			reasoning_details: _details,
 			reasoning_content: _reasoning,
 			...portable

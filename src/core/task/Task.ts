@@ -152,7 +152,13 @@ import { MessageManager } from "../message-manager"
 import { validateAndFixToolResultIds } from "./validateToolResultIds"
 import { mergeConsecutiveApiMessages } from "./mergeConsecutiveApiMessages"
 import { getMcpToolNameForHistory, normalizeMcpToolUseNames } from "./normalizeMcpToolUseNames"
-import { getContentForProvider, orderToolResultsFirst, prepareApiConversationMessage } from "./apiConversationHistory"
+import {
+	canReplayEncryptedReasoning,
+	getContentForProvider,
+	orderToolResultsFirst,
+	ownsReasoning,
+	prepareApiConversationMessage,
+} from "./apiConversationHistory"
 import { shouldAddUserMessageToHistory } from "./messageCounting"
 import { canCommitTaskProviderFallback, type TaskExecutionContext } from "./providerHandoff"
 import { isTaskProviderFailure, portableFailoverHistory } from "./taskProviderFailover"
@@ -6498,11 +6504,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		}
 
 		const cleanConversationHistory: (Anthropic.Messages.MessageParam | ReasoningItemForRequest)[] = []
+		const { apiProvider } = this.apiConfiguration
 
 		for (const msg of messages) {
 			// Standalone reasoning: send encrypted, skip plain text
 			if (msg.type === "reasoning") {
-				if (msg.encrypted_content) {
+				if (msg.encrypted_content && canReplayEncryptedReasoning(msg, apiProvider)) {
 					cleanConversationHistory.push({
 						type: "reasoning",
 						summary: msg.summary,
@@ -6513,7 +6520,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				continue
 			}
 
-			const messageContent = getContentForProvider(msg, this.apiConfiguration.apiProvider)
+			const messageContent = getContentForProvider(msg, apiProvider)
 			// Preferred path: assistant message with embedded reasoning as first content block
 			if (msg.role === "assistant") {
 				const rawContent = messageContent
@@ -6530,7 +6537,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 				// Check if this message has reasoning_details (OpenRouter format for Gemini 3, etc.)
 				const msgWithDetails = msg
-				if (msgWithDetails.reasoning_details && Array.isArray(msgWithDetails.reasoning_details)) {
+				if (
+					msgWithDetails.reasoning_details &&
+					Array.isArray(msgWithDetails.reasoning_details) &&
+					ownsReasoning(msg, apiProvider)
+				) {
 					// Build the assistant message with reasoning_details
 					let assistantContent: Anthropic.Messages.MessageParam["content"]
 
@@ -6553,10 +6564,13 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				}
 
 				// Embedded reasoning: encrypted (send) or plain text (skip)
-				const hasEncryptedReasoning =
+				const isEncryptedReasoning =
 					first && (first as any).type === "reasoning" && typeof (first as any).encrypted_content === "string"
-				const hasPlainTextReasoning =
+				const hasEncryptedReasoning = isEncryptedReasoning && canReplayEncryptedReasoning(msg, apiProvider)
+				const isPlainTextReasoning =
 					first && (first as any).type === "reasoning" && typeof (first as any).text === "string"
+				// Encrypted reasoning without text has nothing that this provider can read.
+				const hasPlainTextReasoning = isPlainTextReasoning || isEncryptedReasoning
 
 				if (hasEncryptedReasoning) {
 					const reasoningBlock = first as any
@@ -6593,7 +6607,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					// so a mid-request metadata refresh cannot change what this request sends.
 					// If true, include the reasoning block in API requests
 					// If false/undefined, strip it out (stored for history only, not sent back to API)
-					const shouldPreserveForApi = requestModelInfo.preserveReasoning === true
+					const shouldPreserveForApi = isPlainTextReasoning && requestModelInfo.preserveReasoning === true
 					let assistantContent: Anthropic.Messages.MessageParam["content"]
 
 					if (shouldPreserveForApi) {

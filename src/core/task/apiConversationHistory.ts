@@ -82,6 +82,26 @@ export function getContentForProvider(
 	return content
 }
 
+/** The providers that read an encrypted reasoning item from the request history. */
+const encryptedReasoningProviders = new Set<ProviderSettings["apiProvider"]>([
+	providerIdentifiers.openaiNative,
+	providerIdentifiers.openaiCodex,
+])
+
+/**
+ * Whether the request can include the encrypted reasoning of this message. Another provider cannot
+ * decrypt it and rejects the request, for example after the task changes its provider profile.
+ * Messages saved before Dory recorded the provider have no owner. They keep the earlier behavior.
+ */
+export function canReplayEncryptedReasoning(message: ApiMessage, provider: ProviderSettings["apiProvider"]): boolean {
+	return encryptedReasoningProviders.has(provider) && ownsReasoning(message, provider)
+}
+
+/** Whether the provider reasoning data of this message can come from this provider. */
+export function ownsReasoning(message: ApiMessage, provider: ProviderSettings["apiProvider"]): boolean {
+	return message.reasoningProvider === undefined || message.reasoningProvider === provider
+}
+
 function restoreAssistantContent(
 	savedContent: Anthropic.MessageParam["content"],
 	providerContent: ApiStreamAssistantContentChunk["content"],
@@ -141,6 +161,9 @@ function prepareAssistantMessage(
 
 	if (reasoningDetails) {
 		messageWithTs.reasoning_details = reasoningDetails
+	}
+	if (apiProvider && (reasoningDetails || reasoningData?.encrypted_content)) {
+		messageWithTs.reasoningProvider = apiProvider
 	}
 
 	if (isAnthropicProtocol && reasoning && thoughtSignature && !reasoningDetails) {

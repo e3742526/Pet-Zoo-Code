@@ -8051,6 +8051,80 @@ describe("Cline", () => {
 
 			expect(history).toEqual([{ role: "assistant", content: "answer" }])
 		})
+
+		describe("after the task changes its provider", () => {
+			const plainModel: ModelInfo = { contextWindow: 1_000, supportsPromptCache: false }
+			const call: Anthropic.ToolUseBlockParam = { type: "tool_use", id: "call-1", name: "read_file", input: {} }
+			const encryptedItem = { type: "reasoning", summary: [], encrypted_content: "opaque", id: "rs_1" }
+
+			function requestHistory(apiConfiguration: ProviderSettings, message: ApiMessage, model = plainModel) {
+				const task = new Task({
+					provider: mockProvider,
+					apiConfiguration,
+					task: "test task",
+					startTask: false,
+				})
+				return getTaskTestAccess(task).buildCleanConversationHistory([message], model)
+			}
+
+			/** An assistant message with encrypted reasoning, as Dory saves it. */
+			function savedMessage(reasoningProvider?: ApiMessage["reasoningProvider"], text?: string): ApiMessage {
+				const reasoning = { ...encryptedItem, ...(text ? { text } : {}) }
+				return {
+					role: "assistant",
+					// The saved history adds a reasoning block that the Anthropic types do not include.
+					content: [reasoning as unknown as Anthropic.ContentBlockParam, call],
+					...(reasoningProvider ? { reasoningProvider } : {}),
+				}
+			}
+
+			it.each([
+				[providerIdentifiers.openaiNative, providerIdentifiers.openaiNative],
+				[providerIdentifiers.openaiCodex, providerIdentifiers.openaiCodex],
+				// Messages from earlier versions do not record the provider.
+				[providerIdentifiers.openaiNative, undefined],
+			])("keeps encrypted reasoning for %s when the message came from %s", (apiProvider, saved) => {
+				expect(requestHistory({ apiProvider }, savedMessage(saved))).toEqual([
+					encryptedItem,
+					{ role: "assistant", content: [call] },
+				])
+			})
+
+			it.each([
+				[providerIdentifiers.openaiNative, providerIdentifiers.openaiCodex],
+				[providerIdentifiers.openaiCodex, providerIdentifiers.openaiNative],
+				[providerIdentifiers.xai, providerIdentifiers.openaiNative],
+				[providerIdentifiers.xai, undefined],
+			])("removes encrypted reasoning for %s when the message came from %s", (apiProvider, saved) => {
+				const expected = [{ role: "assistant", content: [call] }]
+				expect(requestHistory({ apiProvider }, savedMessage(saved))).toEqual(expected)
+				expect(requestHistory({ apiProvider }, savedMessage(saved, "visible"))).toEqual(expected)
+			})
+
+			it("removes a standalone encrypted item for a provider that cannot read it", () => {
+				// The saved history can hold a reasoning item that is not a message.
+				const item = { ...encryptedItem, role: "assistant", content: [] } as unknown as ApiMessage
+				expect(requestHistory({ apiProvider: providerIdentifiers.openaiNative }, item)).toEqual([encryptedItem])
+				expect(requestHistory({ apiProvider: providerIdentifiers.xai }, item)).toEqual([])
+			})
+
+			it.each([
+				[providerIdentifiers.openrouter, true],
+				[undefined, true],
+				[providerIdentifiers.openai, false],
+			])("sends reasoning details from %s to OpenRouter: %s", (saved, sent) => {
+				const details = [{ type: "reasoning.text", text: "detail" }]
+				const message: ApiMessage = {
+					role: "assistant",
+					content: [call],
+					reasoning_details: details,
+					...(saved ? { reasoningProvider: saved } : {}),
+				}
+				expect(requestHistory({ apiProvider: providerIdentifiers.openrouter }, message)).toEqual([
+					{ role: "assistant", content: [call], ...(sent ? { reasoning_details: details } : {}) },
+				])
+			})
+		})
 	})
 
 	describe("startTask", () => {

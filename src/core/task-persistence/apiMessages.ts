@@ -2,6 +2,7 @@ import * as path from "path"
 import * as fs from "fs/promises"
 
 import { Anthropic } from "@anthropic-ai/sdk"
+import type { ProviderSettings } from "@roo-code/types"
 
 import { safeWriteJson } from "../../utils/safeWriteJson"
 import { GlobalFileNames } from "../../shared/globalFileNames"
@@ -15,6 +16,8 @@ export type ApiMessage = Anthropic.MessageParam & {
 	ts?: number
 	// Signed thinking in this assistant message belongs to the provider that returned it.
 	assistantContentProvider?: "minimax"
+	// Encrypted reasoning and reasoning_details in this message belong to the provider that returned them.
+	reasoningProvider?: ProviderSettings["apiProvider"]
 	isSummary?: boolean
 	id?: string
 	// For reasoning items stored in API history

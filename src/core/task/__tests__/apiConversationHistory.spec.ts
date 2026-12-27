@@ -82,6 +82,7 @@ describe("prepareApiConversationMessage", () => {
 			{ type: "reasoning", summary: [], encrypted_content: "encrypted", id: "reasoning-1" },
 			{ type: "text", text: "answer" },
 		])
+		expect(result.reasoningProvider).toBe(providerIdentifiers.openrouter)
 	})
 
 	it.each(["reasoning-1", undefined])("preserves encrypted reasoning alongside its visible text (id: %s)", (id) => {

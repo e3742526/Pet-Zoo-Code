@@ -64,6 +64,14 @@ describe("Condense", () => {
 	})
 
 	describe("extractCommandBlocks", () => {
+		it.each(["file", "folder"])("keeps a %s example separate from an invoked workflow", (source) => {
+			const command = '<command name="sample">Run checks</command>'
+			const example = { type: "text" as const, text: "[read_file for " + source + " 'example']\n" + command }
+			expect(extractCommandBlocks({ role: "user", content: [example] })).toBe("")
+			expect(extractCommandBlocks({ role: "user", content: [example, { type: "text", text: command }] })).toBe(
+				command,
+			)
+		})
 		it("should extract command blocks from string content", () => {
 			const message: ApiMessage = {
 				role: "user",

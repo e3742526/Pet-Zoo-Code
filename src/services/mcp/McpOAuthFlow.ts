@@ -29,7 +29,7 @@ type McpOAuthOperations = {
 		name: string,
 		source: ConnectionSource,
 		cancellationToken: vscode.CancellationToken,
-	) => Promise<void>
+	) => Promise<"reconnected" | undefined>
 }
 
 export class McpOAuthFlow {
@@ -63,7 +63,7 @@ export class McpOAuthFlow {
 		authProvider: McpOAuthClientProvider,
 		transport: StreamableHTTPClientTransport,
 		connection: ConnectedMcpConnection,
-	): Promise<void> {
+	): Promise<"reconnected" | undefined> {
 		const serverUrl = "url" in config ? config.url : undefined
 		const oauthClientId = config.type === "streamable-http" ? config.oauth?.clientId : undefined
 		if (!serverUrl || !this.secretStorage) {
@@ -109,12 +109,12 @@ export class McpOAuthFlow {
 			await this.operations.deleteConnection(name, source)
 			await this.operations.connectToServer(name, config, source)
 			await this.operations.notifyWebviewOfServerChanges()
-			return
+			return "reconnected"
 		}
 
 		// Persistent progress notification gives the user a visible Cancel button
 		// for the duration of the flow (even if they switch away from VS Code).
-		await vscode.window.withProgress(
+		return vscode.window.withProgress(
 			{
 				location: vscode.ProgressLocation.Notification,
 				title: t("mcp:oauth.flow.authenticating", { name }),
@@ -147,7 +147,7 @@ export class McpOAuthFlow {
 		progress: vscode.Progress<{ message?: string; increment?: number }>,
 		cancellationToken: vscode.CancellationToken,
 		oauthClientId?: string,
-	): Promise<void> {
+	): Promise<"reconnected" | undefined> {
 		const watcherKey = `${name}:${source}`
 
 		// Cancel any existing watcher for this connection before starting a new one
@@ -158,7 +158,7 @@ export class McpOAuthFlow {
 			this.watchers.delete(watcherKey)
 		}
 
-		return new Promise<void>((resolve) => {
+		return new Promise<"reconnected" | undefined>((resolve) => {
 			let disposed = false
 
 			const cleanup = (disposable?: vscode.Disposable) => {
@@ -192,7 +192,7 @@ export class McpOAuthFlow {
 						const validatedConfig = this.operations.validateServerConfig(config, name)
 						await this.operations.connectToServer(name, validatedConfig, source)
 						await this.operations.notifyWebviewOfServerChanges()
-						resolve()
+						resolve("reconnected")
 					}
 				} catch (err) {
 					console.error(`[McpHub] OAuth token watcher failed for "${name}":`, err)
@@ -218,7 +218,7 @@ export class McpOAuthFlow {
 					this.operations.appendErrorMessage(conn, t("mcp:oauth.flow.timedOut"))
 					void this.operations.notifyWebviewOfServerChanges()
 				}
-				resolve()
+				resolve(undefined)
 			}, OAUTH_FLOW_TIMEOUT_MS)
 
 			// Register the watcher so the hub can clean it up on disconnect or disposal.
@@ -247,7 +247,7 @@ export class McpOAuthFlow {
 					this.operations.appendErrorMessage(conn, t("mcp:oauth.flow.cancelled"))
 					void this.operations.notifyWebviewOfServerChanges()
 				}
-				resolve()
+				resolve(undefined)
 			})
 
 			// In test mode, skip user interaction and proceed directly to complete the OAuth flow.
@@ -255,7 +255,7 @@ export class McpOAuthFlow {
 				void (async () => {
 					cleanup(cancellationDisposable)
 					try {
-						await this.operations.complete(
+						const outcome = await this.operations.complete(
 							authProvider,
 							transport,
 							connection,
@@ -263,10 +263,10 @@ export class McpOAuthFlow {
 							source,
 							cancellationToken,
 						)
+						resolve(cancellationToken.isCancellationRequested ? undefined : outcome)
 					} catch {
-						// complete handles its own error state
+						resolve(undefined)
 					}
-					resolve()
 				})()
 				return
 			}
@@ -297,7 +297,7 @@ export class McpOAuthFlow {
 					const validatedFastPathConfig = this.operations.validateServerConfig(config, name)
 					await this.operations.connectToServer(name, validatedFastPathConfig, source)
 					await this.operations.notifyWebviewOfServerChanges()
-					resolve()
+					resolve("reconnected")
 					return
 				}
 
@@ -306,11 +306,18 @@ export class McpOAuthFlow {
 				// fires onDidChange during token exchange inside complete.
 				cleanup(cancellationDisposable)
 				try {
-					await this.operations.complete(authProvider, transport, connection, name, source, cancellationToken)
+					const outcome = await this.operations.complete(
+						authProvider,
+						transport,
+						connection,
+						name,
+						source,
+						cancellationToken,
+					)
+					resolve(cancellationToken.isCancellationRequested ? undefined : outcome)
 				} catch {
-					// complete handles its own error state
+					resolve(undefined)
 				}
-				resolve()
 			})()
 		})
 	}
@@ -322,7 +329,7 @@ export class McpOAuthFlow {
 		name: string,
 		source: ConnectionSource,
 		cancellationToken: vscode.CancellationToken,
-	): Promise<void> {
+	): Promise<"reconnected" | undefined> {
 		const config = JSON.parse(connection.server.config)
 
 		// Build a promise that rejects when the progress bar Cancel is pressed,
@@ -364,6 +371,7 @@ export class McpOAuthFlow {
 
 			await this.operations.notifyWebviewOfServerChanges()
 			void vscode.window.showInformationMessage(t("mcp:oauth.flow.connected", { name }))
+			return "reconnected"
 		} catch (error) {
 			await authProvider.close()
 			const conn = this.operations.findConnection(name, source)
@@ -372,6 +380,7 @@ export class McpOAuthFlow {
 				this.operations.appendErrorMessage(conn, error instanceof Error ? error.message : `${error}`)
 			}
 			await this.operations.notifyWebviewOfServerChanges()
+			return undefined
 		} finally {
 			cancelListener?.dispose()
 		}

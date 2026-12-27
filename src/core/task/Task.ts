@@ -1523,6 +1523,17 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		assistantContent?: ApiStreamAssistantContentChunk,
 		source?: { api: ApiHandler; apiConfiguration: ProviderSettings },
 	): Promise<void> {
+		await this.appendApiTurn(message, false, reasoning, assistantContent, source)
+	}
+
+	/** Recovery must acknowledge the same entry that passed the bounded persistence retry. */
+	private async appendApiTurn(
+		message: Anthropic.MessageParam,
+		requireDurableSave: boolean,
+		reasoning?: string,
+		assistantContent?: ApiStreamAssistantContentChunk,
+		source?: { api: ApiHandler; apiConfiguration: ProviderSettings },
+	): Promise<boolean> {
 		const resolvesPendingAction =
 			this.pendingAction &&
 			message.role === "user" &&
@@ -1542,7 +1553,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		)
 
 		let saved = await this.saveApiConversationHistory()
-		if (!saved && resolvesPendingAction) {
+		if (!saved && (requireDurableSave || resolvesPendingAction)) {
 			saved = await this.retrySaveApiConversationHistory()
 		}
 		if (saved && resolvesPendingAction && this.pendingAction) {
@@ -1559,6 +1570,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			this.assistantMessageSavedToHistory = saved
 			this.resolveAssistantMessagePersistence(saved)
 		}
+		return saved
 	}
 
 	/** Cancels the current persistence generation before creating the next assistant-turn boundary. */
@@ -4085,7 +4097,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 		// Switch mode if specified in a slash command's frontmatter
 		if (mode && provider && getModeBySlug(mode, state?.customModes)) {
-			await provider.handleModeSwitch(mode, null)
+			// Pending child setup must never switch the parent that still owns the view.
+			await provider.handleModeSwitch(mode, provider.getCurrentTask() === this ? this : null)
 		}
 
 		return content
@@ -4555,15 +4568,16 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 										// results are matched by tool_use_id, so a second entry with the same ID
 										// would be orphaned. The compound-key check above already rejects an
 										// identical (id, name) start in this stream, so reject any remaining start
-										// that reuses an ID, regardless of the entry's displayed name: alias
+										// that reuses a normalized ID, regardless of the entry's displayed name: alias
 										// resolution renames a streaming entry to its canonical tool (the streamed
 										// name is kept in originalName), which would otherwise let a same-ID start
 										// under the canonical name slip past a name comparison. The first call wins.
 										const idAlreadyUsed = this.assistantMessageContent.some(
 											(entry) =>
-												// Stryker disable next-line ConditionalExpression: equivalent mutant, only tool_use and mcp_tool_use entries carry an id, so the type check cannot change entry.id === event.id
+												// Stryker disable next-line ConditionalExpression: equivalent mutant, only tool_use and mcp_tool_use entries carry an id, so the type check cannot change the protocol ID comparison
 												(entry.type === "tool_use" || entry.type === "mcp_tool_use") &&
-												(entry as { id?: string }).id === event.id,
+												entry.id !== undefined &&
+												sanitizeToolUseId(entry.id) === sanitizeToolUseId(event.id),
 										)
 										if (idAlreadyUsed) {
 											console.warn(
@@ -4666,7 +4680,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 								const idAlreadyUsed = this.assistantMessageContent.some(
 									(entry) =>
 										(entry.type === "tool_use" || entry.type === "mcp_tool_use") &&
-										entry.id === chunk.id,
+										entry.id !== undefined &&
+										sanitizeToolUseId(entry.id) === sanitizeToolUseId(chunk.id),
 								)
 								if (idAlreadyUsed) {
 									console.warn(
@@ -4694,13 +4709,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 								const toolUse = parsedToolUse ?? {
 									type: "tool_use" as const,
 									name: chunk.name as ToolName,
+									parseFailed: true as const,
 									params: {},
 									partial: false,
 									id: chunk.id,
-								}
-
-								if (!parsedToolUse) {
-									console.error(`Failed to parse tool call for task ${this.taskId}:`, chunk)
 								}
 
 								// Store the tool call ID on the ToolUse object for later reference
@@ -5185,6 +5197,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 							const existingToolUse = this.assistantMessageContent[toolUseIndex]
 							if (existingToolUse && existingToolUse.type === "tool_use") {
 								existingToolUse.partial = false
+								existingToolUse.parseFailed = true
 								existingToolUse.nativeArgs = undefined
 								existingToolUse.params = {}
 								// Ensure it has the ID for native protocol
@@ -5207,7 +5220,15 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				// IMPORTANT: Capture partialBlocks AFTER finalizeRawChunks() to avoid double-presentation.
 				// Tools finalized above are already presented, so we only want blocks still partial after finalization.
 				const partialBlocks = this.assistantMessageContent.filter((block) => block.partial)
-				partialBlocks.forEach((block) => (block.partial = false))
+				for (const block of partialBlocks) {
+					// A preview that never received a successful final parse is display-only.
+					if (block.type === "tool_use") {
+						block.parseFailed = true
+						block.params = {}
+						block.nativeArgs = undefined
+					}
+					block.partial = false
+				}
 
 				// Can't just do this b/c a tool could be in the middle of executing.
 				// this.assistantMessageContent.forEach((e) => (e.partial = false))
@@ -5637,13 +5658,24 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					})
 				}
 			}
-			await this.addToApiConversationHistory({ role: "user", content: [...this.userMessageContent] })
+			const saved = await this.appendApiTurn({ role: "user", content: [...this.userMessageContent] }, true)
 			this.messageCounts.user++
+			if (!saved) {
+				await this.say("error", t("common:errors.tool_turn_save_failed"))
+				return undefined
+			}
 		}
 		this.userMessageContent = []
 
 		await this.say("error", t("common:errors.tool_turn_failed"))
-		const { response, text, images, segments } = await this.ask("resume_task")
+		// Only a direct answer can acknowledge the warning. Protect both queue drains.
+		const { response, text, images, segments } = await this.ask(
+			"resume_task",
+			undefined,
+			undefined,
+			undefined,
+			true,
+		)
 		if (response === "noButtonClicked") return undefined
 
 		if (!text && !images?.length) {

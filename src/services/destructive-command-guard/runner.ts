@@ -1,17 +1,18 @@
 import { spawn } from "child_process"
+import { z } from "zod"
 
 import { DCG_MAX_OUTPUT_BYTES, DCG_RUN_TIMEOUT_MS } from "./constants"
 
 export type DcgDecision = { decision: "allow" } | { decision: "deny"; reason?: string; ruleId?: string }
 
-type DcgJsonOutput = {
-	schema_version?: number | string
-	decision?: string
-	reason?: string
-	rule_id?: string
-	pattern_name?: string
-	pack_id?: string
-}
+const dcgResponse = z.object({
+	schema_version: z.union([z.literal(1), z.literal(2), z.literal("1"), z.literal("2")]),
+	decision: z.enum(["allow", "deny"]),
+	reason: z.string().optional(),
+	rule_id: z.string().optional(),
+	pattern_name: z.string().optional(),
+	pack_id: z.string().optional(),
+})
 
 const DCG_ENV_KEYS = ["HOME", "PATH", "TEMP", "TMPDIR", "TMP", "USERPROFILE", "SystemRoot", "WINDIR"] as const
 
@@ -69,19 +70,20 @@ export function runDcg(binaryPath: string, command: string, cwd: string): Promis
 				return
 			}
 
-			let payload: DcgJsonOutput
+			let decoded: unknown
 			try {
-				payload = JSON.parse(stdout.toString("utf8")) as DcgJsonOutput
+				decoded = JSON.parse(stdout.toString("utf8"))
 			} catch {
 				fail(new Error("DCG returned invalid JSON"), false)
 				return
 			}
 
-			const schemaVersion = Number(payload.schema_version)
-			if (![1, 2].includes(schemaVersion)) {
+			const result = dcgResponse.safeParse(decoded)
+			if (!result.success) {
 				fail(new Error("DCG returned an unsupported response schema"), false)
 				return
 			}
+			const payload = result.data
 			if (payload.decision === "allow" && code === 0) {
 				settled = true
 				clearTimeout(timer)

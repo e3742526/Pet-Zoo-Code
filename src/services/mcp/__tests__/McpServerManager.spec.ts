@@ -45,6 +45,23 @@ describe("McpServerManager", () => {
 		readiness.wait = () => Promise.resolve()
 	})
 
+	it("publishes to both views and forgets a disposed view", async () => {
+		const manager = await loadManager()
+		const first = vi.fn()
+		const second = vi.fn()
+		// The manager needs only the post method of each provider.
+		const views = [first, second].map(
+			(postMessageToWebview) => ({ postMessageToWebview }) as unknown as ClineProvider,
+		)
+		for (const view of views) await manager.getInstance(context, view)
+		const message = { type: "mcpServers" as const, mcpServers: [] }
+		await manager.notifyProviders(message)
+		manager.unregisterProvider(views[0]!)
+		await manager.notifyProviders(message)
+		expect(first).toHaveBeenCalledOnce()
+		expect(second).toHaveBeenCalledTimes(2)
+	})
+
 	it("reuses a live hub", async () => {
 		const McpServerManager = await loadManager()
 

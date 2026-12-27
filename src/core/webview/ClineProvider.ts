@@ -588,6 +588,7 @@ export class ClineProvider
 		this.captureInitialModeConfigIds()
 
 		this.customModesManager = new CustomModesManager(this.context, async () => {
+			await this.skillsManager?.refreshSkills()
 			await this.postStateToWebviewWithoutClineMessages()
 		})
 

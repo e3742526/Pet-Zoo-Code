@@ -3,6 +3,8 @@
  * Only name and description are required for now
  */
 export interface SkillMetadata {
+	/** Host snapshot of the discovered file. Used only for settings actions. */
+	skillId?: string
 	name: string // Required: skill identifier
 	description: string // Required: when to use this skill
 	path: string // Absolute path to SKILL.md

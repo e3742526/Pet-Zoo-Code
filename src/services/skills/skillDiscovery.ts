@@ -1,6 +1,7 @@
 // Scan skill directories and construct a discovery snapshot in precedence order.
 // Extracted from SkillsManager.ts.
 
+import { createHash } from "node:crypto"
 import * as fs from "fs/promises"
 import * as path from "path"
 import { parseFrontmatter } from "../../utils/safeFrontmatter"
@@ -270,6 +271,7 @@ async function loadSkillMetadata(
 		const skillKey = getSkillKey(effectiveSkillName, source, primaryMode)
 
 		pass.skills.set(skillKey, {
+			skillId: skillRevision(skillMdPath, fileContent),
 			name: effectiveSkillName,
 			description,
 			path: skillMdPath,
@@ -282,6 +284,11 @@ async function loadSkillMetadata(
 		console.error(`Failed to load skill at ${skillDir}:`, error)
 		return undefined
 	}
+}
+
+/** The view returns this opaque value. File operations always use the discovered path. */
+export function skillRevision(filePath: string, content: string): string {
+	return createHash("sha256").update(filePath).update("\0").update(content).digest("hex")
 }
 
 export function getSkillKey(name: string, source: string, mode?: string): string {

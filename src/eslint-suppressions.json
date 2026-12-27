@@ -1129,11 +1129,6 @@
 			"count": 2
 		}
 	},
-	"services/mcp/McpServerManager.ts": {
-		"@typescript-eslint/no-explicit-any": {
-			"count": 1
-		}
-	},
 	"services/mcp/__tests__/McpHub.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
 			"count": 150

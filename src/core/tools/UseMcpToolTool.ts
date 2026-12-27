@@ -1,5 +1,6 @@
 import type { ClineAskUseMcpServer, McpExecutionStatus, McpResourceLink } from "@roo-code/types"
 
+import { resolveMcpServer } from "../auto-approval/mcp"
 import { Task } from "../task/Task"
 import { formatResponse } from "../prompts/responses"
 import { t } from "../../i18n"
@@ -74,7 +75,7 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 
 			// Use the resolved tool name (original name from the server) for MCP calls
 			// This handles cases where models mangle hyphens to underscores
-			const resolvedToolName = toolValidation.resolvedToolName ?? toolName
+			const resolvedToolName = toolValidation.resolvedToolName
 
 			// Reset mistake count on successful validation
 			task.consecutiveMistakeCount = 0
@@ -104,6 +105,7 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 				serverName,
 				resolvedToolName,
 				parsedArguments,
+				toolValidation,
 				executionId,
 				pushToolResult,
 			)
@@ -183,112 +185,107 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 		serverName: string,
 		toolName: string,
 		pushToolResult: (content: string) => void,
-	): Promise<{ isValid: boolean; availableTools?: string[]; resolvedToolName?: string }> {
-		try {
-			// Get the MCP hub to access server information
-			const provider = task.providerRef.deref()
-			const mcpHub = provider?.getMcpHub()
+	): Promise<
+		| { isValid: false; availableTools?: string[] }
+		| {
+				isValid: true
+				availableTools: string[]
+				resolvedToolName: string
+				source?: "global" | "project"
+				config: string
+		  }
+	> {
+		const servers = task.providerRef.deref()?.getMcpHub()?.getAllServers() ?? []
+		const server = resolveMcpServer(servers, serverName)
 
-			if (!mcpHub) {
-				// If we can't get the MCP hub, we can't validate, so proceed with caution
-				return { isValid: true }
-			}
+		if (!server || server.disabled) {
+			// Fail fast when server is unknown
+			const availableServersArray = servers.map((s) => s.name)
+			const availableServers =
+				availableServersArray.length > 0 ? availableServersArray.join(", ") : "No servers available"
 
-			// Get all servers to find the specific one
-			const servers = mcpHub.getAllServers()
-			const server =
-				servers.find((s) => s.name === serverName && s.source === "project") ??
-				servers.find((s) => s.name === serverName)
+			task.consecutiveMistakeCount++
+			task.recordToolError("use_mcp_tool")
+			await task.say("error", t("mcp:errors.serverNotFound", { serverName, availableServers }))
+			task.didToolFailInCurrentTurn = true
 
-			if (!server) {
-				// Fail fast when server is unknown
-				const availableServersArray = servers.map((s) => s.name)
-				const availableServers =
-					availableServersArray.length > 0 ? availableServersArray.join(", ") : "No servers available"
+			pushToolResult(formatResponse.unknownMcpServerError(serverName, availableServersArray))
+			return { isValid: false, availableTools: [] }
+		}
 
-				task.consecutiveMistakeCount++
-				task.recordToolError("use_mcp_tool")
-				await task.say("error", t("mcp:errors.serverNotFound", { serverName, availableServers }))
-				task.didToolFailInCurrentTurn = true
+		// Check if the server has tools defined
+		if (!server.tools || server.tools.length === 0) {
+			// No tools available on this server
+			task.consecutiveMistakeCount++
+			task.recordToolError("use_mcp_tool")
+			await task.say(
+				"error",
+				t("mcp:errors.toolNotFound", {
+					toolName,
+					serverName,
+					availableTools: "No tools available",
+				}),
+			)
+			task.didToolFailInCurrentTurn = true
 
-				pushToolResult(formatResponse.unknownMcpServerError(serverName, availableServersArray))
-				return { isValid: false, availableTools: [] }
-			}
+			pushToolResult(formatResponse.unknownMcpToolError(serverName, toolName, []))
+			return { isValid: false, availableTools: [] }
+		}
 
-			// Check if the server has tools defined
-			if (!server.tools || server.tools.length === 0) {
-				// No tools available on this server
-				task.consecutiveMistakeCount++
-				task.recordToolError("use_mcp_tool")
-				await task.say(
-					"error",
-					t("mcp:errors.toolNotFound", {
-						toolName,
-						serverName,
-						availableTools: "No tools available",
-					}),
-				)
-				task.didToolFailInCurrentTurn = true
+		// An exact name takes precedence when multiple tools differ only by separators.
+		const tool =
+			server.tools.find((t) => t.name === toolName) ?? server.tools.find((t) => toolNamesMatch(t.name, toolName))
 
-				pushToolResult(formatResponse.unknownMcpToolError(serverName, toolName, []))
-				return { isValid: false, availableTools: [] }
-			}
+		if (!tool) {
+			// Tool not found - provide list of available tools
+			const availableToolNames = server.tools.map((tool) => tool.name)
 
-			// An exact name takes precedence when multiple tools differ only by separators.
-			const tool =
-				server.tools.find((t) => t.name === toolName) ??
-				server.tools.find((t) => toolNamesMatch(t.name, toolName))
+			task.consecutiveMistakeCount++
+			task.recordToolError("use_mcp_tool")
+			await task.say(
+				"error",
+				t("mcp:errors.toolNotFound", {
+					toolName,
+					serverName,
+					availableTools: availableToolNames.join(", "),
+				}),
+			)
+			task.didToolFailInCurrentTurn = true
 
-			if (!tool) {
-				// Tool not found - provide list of available tools
-				const availableToolNames = server.tools.map((tool) => tool.name)
+			pushToolResult(formatResponse.unknownMcpToolError(serverName, toolName, availableToolNames))
+			return { isValid: false, availableTools: availableToolNames }
+		}
 
-				task.consecutiveMistakeCount++
-				task.recordToolError("use_mcp_tool")
-				await task.say(
-					"error",
-					t("mcp:errors.toolNotFound", {
-						toolName,
-						serverName,
-						availableTools: availableToolNames.join(", "),
-					}),
-				)
-				task.didToolFailInCurrentTurn = true
+		// Check if the tool is disabled (enabledForPrompt is false)
+		if (tool.enabledForPrompt === false) {
+			// Tool is disabled - only show enabled tools
+			const enabledTools = server.tools.filter((t) => t.enabledForPrompt !== false)
+			const enabledToolNames = enabledTools.map((t) => t.name)
 
-				pushToolResult(formatResponse.unknownMcpToolError(serverName, toolName, availableToolNames))
-				return { isValid: false, availableTools: availableToolNames }
-			}
+			task.consecutiveMistakeCount++
+			task.recordToolError("use_mcp_tool")
+			await task.say(
+				"error",
+				t("mcp:errors.toolDisabled", {
+					toolName,
+					serverName,
+					availableTools:
+						enabledToolNames.length > 0 ? enabledToolNames.join(", ") : "No enabled tools available",
+				}),
+			)
+			task.didToolFailInCurrentTurn = true
 
-			// Check if the tool is disabled (enabledForPrompt is false)
-			if (tool.enabledForPrompt === false) {
-				// Tool is disabled - only show enabled tools
-				const enabledTools = server.tools.filter((t) => t.enabledForPrompt !== false)
-				const enabledToolNames = enabledTools.map((t) => t.name)
+			pushToolResult(formatResponse.unknownMcpToolError(serverName, toolName, enabledToolNames))
+			return { isValid: false, availableTools: enabledToolNames }
+		}
 
-				task.consecutiveMistakeCount++
-				task.recordToolError("use_mcp_tool")
-				await task.say(
-					"error",
-					t("mcp:errors.toolDisabled", {
-						toolName,
-						serverName,
-						availableTools:
-							enabledToolNames.length > 0 ? enabledToolNames.join(", ") : "No enabled tools available",
-					}),
-				)
-				task.didToolFailInCurrentTurn = true
-
-				pushToolResult(formatResponse.unknownMcpToolError(serverName, toolName, enabledToolNames))
-				return { isValid: false, availableTools: enabledToolNames }
-			}
-
-			// Tool exists and is enabled - return the original tool name for use with the MCP server
-			return { isValid: true, availableTools: server.tools.map((t) => t.name), resolvedToolName: tool.name }
-		} catch (error) {
-			// If there's an error during validation, log it but don't block the tool execution
-			// The actual tool call might still fail with a proper error
-			console.error("Error validating MCP tool existence:", error)
-			return { isValid: true }
+		// Tool exists and is enabled - return the original tool name for use with the MCP server
+		return {
+			isValid: true,
+			availableTools: server.tools.map((t) => t.name),
+			resolvedToolName: tool.name,
+			source: server.source,
+			config: server.config,
 		}
 	}
 
@@ -345,6 +342,7 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 		serverName: string,
 		toolName: string,
 		parsedArguments: Record<string, unknown> | undefined,
+		approved: { source?: "global" | "project"; config: string },
 		executionId: string,
 		pushToolResult: (content: string | Array<any>) => void,
 	): Promise<void> {
@@ -358,7 +356,20 @@ export class UseMcpToolTool extends BaseTool<"use_mcp_tool"> {
 			toolName,
 		})
 
-		const toolResult = await task.providerRef.deref()?.getMcpHub()?.callTool(serverName, toolName, parsedArguments)
+		// The connection can change while the approval dialog is open. Never send its configuration to the view.
+		const hub = task.providerRef.deref()?.getMcpHub()
+		const current = hub && resolveMcpServer(hub.getAllServers(), serverName)
+		if (
+			!hub ||
+			!current ||
+			current.disabled ||
+			current.source !== approved.source ||
+			current.config !== approved.config ||
+			!current.tools?.some((tool) => tool.name === toolName && tool.enabledForPrompt !== false)
+		) {
+			throw new Error("The MCP tool changed during approval. Request approval again.")
+		}
+		const toolResult = await hub.callTool(serverName, toolName, parsedArguments)
 
 		let toolResultPretty = "(No response)"
 		let images: string[] = []

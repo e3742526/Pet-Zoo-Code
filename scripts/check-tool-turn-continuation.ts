@@ -34,6 +34,8 @@ interface ModelState {
 	request: Request // the request wait and the next API request
 	failedTurn: boolean // the turn ended without all its results
 	resumed: boolean // the user answered the resume prompt
+	resultSaveFailed: boolean
+	queuedBeforeWarning: boolean
 }
 
 interface Policy {
@@ -79,6 +81,8 @@ const expectedActions = [
 	"poll",
 	"post-wait",
 	"settle-failure",
+	"save-failed",
+	"settle-with-queue",
 	"resume",
 ] as const
 
@@ -140,6 +144,8 @@ function initialState(): ModelState {
 		request: "waiting",
 		failedTurn: false,
 		resumed: false,
+		resultSaveFailed: false,
+		queuedBeforeWarning: false,
 	}
 }
 
@@ -212,7 +218,16 @@ function transitions(state: ModelState, policy: Policy): Step[] {
 				kinds[index] === "tool" && phase !== "absent" && phase !== "resulted" ? "marked-failed" : phase,
 			)
 		}
-		return [{ action: "settle-failure()", state: next }]
+		const unsaved = clone(next)
+		unsaved.resultSaveFailed = true
+		unsaved.request = "aborted"
+		const queued = clone(next)
+		queued.queuedBeforeWarning = true
+		return [
+			{ action: "settle-failure()", state: next },
+			{ action: "save-failed()", state: unsaved },
+			{ action: "settle-with-queue()", state: queued },
+		]
 	}
 
 	if (state.request === "paused") {
@@ -373,7 +388,7 @@ function invariantViolations(state: ModelState): Array<{ invariant: string; mess
 				message: "next request started while a tool block has no result",
 			})
 		}
-		if (state.failedTurn && !state.resumed) {
+		if (state.failedTurn && (!state.resumed || state.resultSaveFailed)) {
 			violations.push({
 				invariant: "unattended-continue",
 				message: "next request started after a failed turn before the user resumed",
@@ -426,6 +441,8 @@ const landmarkPredicates: Record<string, (state: ModelState) => boolean> = {
 	"missing-tool-result-stops": (state) => state.request === "paused" && state.threw,
 	"failed-turn-keeps-finished-result": (state) =>
 		state.request === "started" && state.phase[0] === "resulted" && state.phase[1] === "marked-failed",
+	"failed-turn-save-error-stops": (state) => state.resultSaveFailed && state.request === "aborted",
+	"failed-turn-queue-waits": (state) => state.queuedBeforeWarning && state.request === "paused" && !state.resumed,
 	"failed-turn-resumes": (state) => state.request === "started" && state.failedTurn && state.resumed,
 	"failed-turn-cancelled": (state) => state.request === "aborted" && state.failedTurn,
 	"abort-stops-ready-turn": (state) =>

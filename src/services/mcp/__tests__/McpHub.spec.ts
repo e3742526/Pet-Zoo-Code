@@ -1,5 +1,7 @@
 import * as fs from "fs/promises"
 import * as path from "path"
+import delay from "delay"
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js"
 
 import type { Mock } from "vitest"
 import type { ExtensionContext, Uri } from "vscode"
@@ -242,6 +244,32 @@ describe("McpHub", () => {
 		if (originalPlatform) {
 			Object.defineProperty(process, "platform", originalPlatform)
 		}
+	})
+
+	it.each([true, false])("checks the current connection after the restart delay (disabled %s)", async (disabled) => {
+		const server = {
+			name: "sample",
+			source: "global" as const,
+			status: "disconnected" as const,
+			config: JSON.stringify({ command: "node", args: [] }),
+			disabled: false,
+		}
+		// Only the server state is read before the mocked transport replacement.
+		mcpHub.connections = [{ type: "disconnected", server } as DisconnectedMcpConnection]
+		mcpHub["notifyWebviewOfServerChanges"] = vi.fn()
+		mcpHub["isMcpEnabled"] = async () => true
+		mcpHub.deleteConnection = vi.fn()
+		const connect = vi.fn()
+		mcpHub["connectToServer"] = connect
+		mcpHub["updateServerConfig"] = vi.fn()
+		mcpHub["readServerConfigFromFile"] = async () =>
+			ServerConfigSchema.parse({ command: "node", args: [], disabled })
+		vi.mocked(delay).mockImplementationOnce(async () => {
+			if (disabled) await mcpHub.toggleServerDisabled("sample", true, "global")
+		})
+		await mcpHub.restartConnection("sample", "global")
+		expect(connect).toHaveBeenCalledOnce()
+		expect(connect.mock.calls[0]![1].disabled ?? false).toBe(disabled)
 	})
 
 	it("should log settings watcher startup failures", async () => {
@@ -1255,20 +1283,20 @@ describe("McpHub", () => {
 			expect(writtenConfig.mcpServers["test-server"].alwaysAllow).toContain("new-tool")
 		})
 
-		it("should remove tool from always allow list when disabling", async () => {
+		it.each([true, false])("removes a grant with wildcard %s", async (wildcard) => {
 			const mockConfig = {
 				mcpServers: {
 					"test-server": {
 						type: "stdio",
 						command: "node",
 						args: ["test.js"],
-						alwaysAllow: ["existing-tool"],
+						alwaysAllow: wildcard ? ["*"] : ["existing-tool"],
 					},
 				},
 			}
 
 			// Mock reading initial config
-			vi.mocked(fs.readFile).mockResolvedValueOnce(JSON.stringify(mockConfig))
+			vi.mocked(fs.readFile).mockResolvedValue(JSON.stringify(mockConfig))
 
 			// Set up mock connection
 			const mockConnection: ConnectedMcpConnection = {
@@ -1278,7 +1306,7 @@ describe("McpHub", () => {
 					type: "stdio",
 					command: "node",
 					args: ["test.js"],
-					alwaysAllow: ["existing-tool"],
+					tools: [{ name: "existing-tool" }, { name: "other" }],
 					source: "global",
 				} as any,
 				client: {} as any,
@@ -1303,6 +1331,7 @@ describe("McpHub", () => {
 			expect(writtenConfig.mcpServers["test-server"]).toBeDefined()
 			expect(Array.isArray(writtenConfig.mcpServers["test-server"].alwaysAllow)).toBe(true)
 			expect(writtenConfig.mcpServers["test-server"].alwaysAllow).not.toContain("existing-tool")
+			expect(writtenConfig.mcpServers["test-server"].alwaysAllow).toEqual(wildcard ? ["other"] : [])
 		})
 
 		it("should initialize alwaysAllow if it does not exist", async () => {
@@ -3030,6 +3059,32 @@ describe("McpHub", () => {
 			expect(mockAuthProvider.close).toHaveBeenCalled()
 			expect((mcpHub as any).deleteConnection).toHaveBeenCalledWith(serverName, source)
 			expect((mcpHub as any).connectToServer).toHaveBeenCalled()
+		})
+
+		it.each([true, false])("retries only on a fresh authorized connection (reconnected %s)", async (success) => {
+			const first = vi.fn().mockRejectedValue(new UnauthorizedError())
+			const retry = vi.fn().mockResolvedValue({ content: [] })
+			Object.assign(mockConnection, {
+				type: "connected",
+				authProvider: mockAuthProvider,
+				client: { request: first },
+			})
+			mockConnection.server.status = "connected"
+			mcpHub["_initiateOAuthFlow"] = async () => {
+				mockConnection.server.status = "disconnected"
+				if (success)
+					vi.mocked(mcpHub["findConnection"]).mockReturnValue({
+						...mockConnection,
+						server: { ...mockConnection.server, status: "connected" },
+						client: { request: retry },
+					})
+				return success ? "reconnected" : undefined
+			}
+			const call = mcpHub.callTool(serverName, "read", {})
+			if (success) await expect(call).resolves.toEqual({ content: [] })
+			else await expect(call).rejects.toThrow("Failed to reconnect")
+			expect(first).toHaveBeenCalledOnce()
+			expect(retry).toHaveBeenCalledTimes(success ? 1 : 0)
 		})
 
 		it("should disconnect and flag error when user cancels the OAuth flow", async () => {

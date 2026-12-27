@@ -26,6 +26,12 @@ nonzero exit codes and specific findings for unused exports, unused types,
 duplicate exports, unlisted dependencies, and production files referenced only by
 tests. A workflow test verifies that CI runs both modes without allowing failure.
 
+## Local pre-push checks
+
+The hook checks types on each push. To run tests too, set `RUN_TESTS_ON_PUSH=true` in `.env.local`.
+If the file is absent, the hook reads the shell variable. An absent or empty option or `false` skips the tests.
+Use plain Node.js environment file syntax. The hook stops if it cannot read the file, the option is invalid, or the tests fail.
+
 ## Handling findings
 
 First look for an existing implementation and real callers. Remove unused code or

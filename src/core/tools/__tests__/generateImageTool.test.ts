@@ -28,6 +28,7 @@ describe("generateImageTool", () => {
 
 		// Setup mock Cline instance
 		mockCline = {
+			getTaskMode: vi.fn().mockResolvedValue("code"),
 			cwd: "/test/workspace",
 			consecutiveMistakeCount: 0,
 			recordToolError: vi.fn(),
@@ -127,6 +128,32 @@ describe("generateImageTool", () => {
 			expect(mockPushToolResult).not.toHaveBeenCalled()
 			expect(mockCline.say).not.toHaveBeenCalled()
 			expect(fs.readFile).not.toHaveBeenCalled()
+		})
+
+		it.each(["architect", "code"])("checks the final image suffix in %s mode", async (mode) => {
+			mockCline.getTaskMode.mockResolvedValue(mode)
+			const generate = vi.fn().mockResolvedValue({ success: true, imageData: "data:image/png;base64,AAAA" })
+			// Only the generateImage method is called on this provider.
+			vi.mocked(OpenRouterHandler).mockImplementation(function () {
+				return { generateImage: generate } as unknown as OpenRouterHandler
+			})
+			await generateImageTool.execute({ path: "plan.md", prompt: "sample" }, mockCline, {
+				askApproval: mockAskApproval,
+				handleError: mockHandleError,
+				pushToolResult: mockPushToolResult,
+				toolCallId: "sample",
+			})
+			if (mode === "architect") {
+				expect(mockHandleError).toHaveBeenCalledWith(
+					"generating image",
+					expect.objectContaining({ message: expect.stringMatching(/can only edit/i) }),
+				)
+				expect(fs.writeFile).not.toHaveBeenCalled()
+			} else {
+				expect(mockAskApproval).toHaveBeenCalledTimes(2)
+				expect(mockAskApproval.mock.calls[1][1]).toContain("plan.md.png")
+				expect(fs.writeFile).toHaveBeenCalledWith(expect.stringContaining("plan.md.png"), expect.any(Buffer))
+			}
 		})
 
 		it("should process when block is not partial", async () => {

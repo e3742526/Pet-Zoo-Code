@@ -163,6 +163,85 @@ describe("SkillsManager", () => {
 		await skillsManager.dispose()
 	})
 
+	describe("skill settings selections", () => {
+		const body = "---\nname: example\ndescription: Example skill\n---\nInstructions"
+		const codeDir = p(projectRooDir, "skills-code")
+		const files = new Map<string, string>()
+		beforeEach(() => {
+			files.clear()
+			mockDirectoryExists.mockImplementation(async (dir: string) => files.has(p(dir, "example", "SKILL.md")))
+			mockRealpath.mockImplementation(async (value: string) => value)
+			mockReaddir.mockResolvedValue(["example"])
+			mockStat.mockResolvedValue({ isDirectory: () => true })
+			mockFileExists.mockResolvedValue(true)
+			mockReadFile.mockImplementation(async (file: string) => files.get(file))
+		})
+		afterEach(() => {
+			vi.unstubAllEnvs()
+			mockWriteFile.mockReset()
+		})
+
+		it("refuses a replacement skill under an old delete confirmation", async () => {
+			const override = p(projectSkillsDir, "example", "SKILL.md")
+			files.set(override, body)
+			files.set(p(projectAgentsSkillsDir, "example", "SKILL.md"), body)
+			await skillsManager.discoverSkills()
+			const selected = skillsManager.getSkillsMetadata()[0]!
+			expect(selected.path).toBe(override)
+			expect(selected.skillId).toBeDefined()
+			files.delete(override)
+			await skillsManager.discoverSkills()
+			const replacement = skillsManager.getSkillsMetadata()[0]!
+			expect(replacement.path).not.toBe(selected.path)
+			await expect(skillsManager.deleteSkill("example", "project", undefined, selected.skillId)).rejects.toThrow()
+			expect(mockRm).not.toHaveBeenCalled()
+			await skillsManager.deleteSkill("example", "project", undefined, replacement.skillId)
+			expect(mockRm).toHaveBeenCalledWith(path.dirname(replacement.path), { recursive: true, force: true })
+		})
+
+		it("updates exactly the selected variant and preserves Any mode on the next scan", async () => {
+			const generic = p(projectSkillsDir, "example", "SKILL.md")
+			const specific = p(codeDir, "example", "SKILL.md")
+			files.set(generic, body)
+			files.set(specific, body)
+			mockWriteFile.mockImplementation(async (file: string, content: string) => {
+				files.set(file, content)
+			})
+			await skillsManager.discoverSkills()
+			const selected = skillsManager.getSkill("example", "project", "code")!
+			expect(skillsManager.findSkillByNameAndSource("example", "project")).toBeUndefined()
+			expect(skillsManager.findSkillByNameAndSource("example", "project", selected.skillId)?.path).toBe(specific)
+			await skillsManager.updateSkillModes("example", "project", undefined, selected.skillId)
+			expect(files.get(generic)).toBe(body)
+			expect(files.get(specific)).toContain("modeSlugs: []")
+			for (const mode of ["code", "ask"]) expect(skillsManager.getSkillsForMode(mode)[0]?.path).toBe(specific)
+			await expect(
+				skillsManager.updateSkillModes("example", "project", ["code"], selected.skillId),
+			).rejects.toThrow()
+			expect(mockWriteFile).toHaveBeenCalledOnce()
+		})
+
+		it("adds and disposes the root watcher when a mode changes", async () => {
+			vi.stubEnv("NODE_ENV", "development")
+			await skillsManager.initialize()
+			const root = p(projectRooDir, "skills-sample")
+			const modes = vi.mocked(mockProvider.customModesManager!.getCustomModes)
+			modes.mockResolvedValue([{ slug: "sample", name: "Sample", roleDefinition: "Test role", groups: ["read"] }])
+			files.set(p(root, "example", "SKILL.md"), body)
+			await skillsManager.refreshSkills()
+			await skillsManager.refreshSkills()
+			const calls = vi.mocked(vscode.RelativePattern).mock.calls
+			expect(calls.filter(([dir]) => dir === root)).toHaveLength(1)
+			const index = calls.findIndex(([dir]) => dir === root)
+			const watcher = vi.mocked(vscode.workspace.createFileSystemWatcher).mock.results[index]!.value
+			expect(skillsManager.getSkillsForMode("sample")).toHaveLength(1)
+			modes.mockResolvedValue([])
+			await skillsManager.refreshSkills()
+			expect(watcher.dispose).toHaveBeenCalledOnce()
+			expect(skillsManager.getSkillsForMode("sample")).toHaveLength(0)
+		})
+	})
+
 	it.each(["javascript", "js", "JS"])("blocks executable %s metadata in skill operations", async (language) => {
 		const skillDir = p(projectSkillsDir, "example")
 		mockDirectoryExists.mockImplementation(async (dir: string) => dir === projectSkillsDir)

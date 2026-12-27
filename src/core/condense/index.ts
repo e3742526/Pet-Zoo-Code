@@ -214,29 +214,16 @@ export function injectSyntheticToolResults(messages: ApiMessage[]): ApiMessage[]
  */
 export function extractCommandBlocks(message: ApiMessage): string {
 	const content = message.content
-	let text: string
-
-	if (typeof content === "string") {
-		text = content
-	} else if (Array.isArray(content)) {
-		// Concatenate all text blocks
-		text = content
-			.filter((block): block is Anthropic.Messages.TextBlockParam => block.type === "text")
-			.map((block) => block.text)
-			.join("\n")
-	} else {
-		return ""
-	}
-
-	// Match all <command> blocks including their content
-	const commandRegex = /<command[^>]*>[\s\S]*?<\/command>/g
-	const matches = text.match(commandRegex)
-
-	if (!matches || matches.length === 0) {
-		return ""
-	}
-
-	return matches.join("\n")
+	// File and folder mentions are separate read_file blocks. Never interpret examples in
+	// them as workflows, or join a tag in one block to a closing tag in another.
+	const texts =
+		typeof content === "string"
+			? [content]
+			: content.flatMap((block) => (block.type === "text" ? [block.text] : []))
+	return texts
+		.filter((text) => !text.startsWith("[read_file for "))
+		.flatMap((text) => text.match(/<command\b[^>]*>[\s\S]*?<\/command>/g) ?? [])
+		.join("\n")
 }
 
 export type SummarizeResponse = {

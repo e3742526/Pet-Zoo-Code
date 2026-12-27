@@ -85,6 +85,7 @@ export class NativeToolCallParser {
 				// Track whether the provider sent a name, including an empty name.
 				nameSeen: boolean
 				hasStarted: boolean
+				conflictingId?: boolean
 				deltaBuffer: string[]
 			}
 		>
@@ -165,6 +166,11 @@ export class NativeToolCallParser {
 		}
 
 		// Record id and name as they arrive (they may come in separate chunks).
+		if (tracked.hasStarted && id && id !== tracked.id) {
+			// Keep the original key for the error result. Even a valid prefix cannot be executed.
+			tracked.conflictingId = true
+		}
+		if (tracked.conflictingId) return events
 		if (id) {
 			tracked.id = id
 		}
@@ -228,6 +234,11 @@ export class NativeToolCallParser {
 		if (rawChunkTracker) {
 			for (const [, tracked] of rawChunkTracker.entries()) {
 				if (tracked.hasStarted && tracked.id) {
+					if (tracked.conflictingId) {
+						this.streamingToolCallsByScope
+							.get(scope)
+							?.delete(this.makeStreamingKey(tracked.id, tracked.name))
+					}
 					events.push({
 						type: "tool_call_end",
 						id: tracked.id,
@@ -789,6 +800,7 @@ export class NativeToolCallParser {
 		try {
 			// Parse the arguments JSON string
 			const args = toolCall.arguments === "" ? {} : JSON.parse(toolCall.arguments)
+			if (!args || typeof args !== "object" || Array.isArray(args)) return null
 
 			// Build stringified params for display/logging.
 			// Tool execution MUST use nativeArgs (typed) and does not support legacy fallbacks.
@@ -797,7 +809,7 @@ export class NativeToolCallParser {
 			for (const [key, value] of Object.entries(args)) {
 				// Validate parameter name
 				if (!toolParamNames.includes(key as ToolParamName) && !customToolRegistry.has(resolvedName)) {
-					console.warn(`Unknown parameter '${key}' for tool '${resolvedName}'`)
+					console.warn("Unknown tool parameter")
 					console.warn(`Valid param names:`, toolParamNames)
 					continue
 				}
@@ -1112,11 +1124,7 @@ export class NativeToolCallParser {
 			// Native-only: core tools must always have typed nativeArgs.
 			// If we couldn't construct it, the model produced an invalid tool call payload.
 			if (!nativeArgs && !customToolRegistry.has(resolvedName)) {
-				throw new Error(
-					`[NativeToolCallParser] Invalid arguments for tool '${resolvedName}'. ` +
-						`Native tool calls require a valid JSON payload matching the tool schema. ` +
-						`Received: ${JSON.stringify(args)}`,
-				)
+				throw new Error("Missing required tool arguments")
 			}
 
 			const result: ToolUse<TName> = {
@@ -1138,12 +1146,9 @@ export class NativeToolCallParser {
 			}
 
 			return result
-		} catch (error) {
-			console.error(
-				`Failed to parse tool call arguments: ${error instanceof Error ? error.message : String(error)}`,
-			)
-
-			console.error(`Tool call: ${JSON.stringify(toolCall, null, 2)}`)
+		} catch {
+			// JSON errors can include fragments of the submitted file or command.
+			console.error("Failed to parse tool call arguments", { length: toolCall.arguments.length })
 			return null
 		}
 	}
@@ -1184,8 +1189,8 @@ export class NativeToolCallParser {
 			}
 
 			return result
-		} catch (error) {
-			console.error(`Failed to parse dynamic MCP tool:`, error)
+		} catch {
+			console.error("Failed to parse dynamic MCP tool", { length: toolCall.arguments.length })
 			return null
 		}
 	}

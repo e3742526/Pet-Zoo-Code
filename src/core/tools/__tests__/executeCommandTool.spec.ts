@@ -1091,6 +1091,7 @@ describe("executeCommandTool", () => {
 			// Mirror real terminal behavior: continue() resolves the wait early
 			// while the command keeps running in the background.
 			state.proc = Object.assign(processPromise, {
+				once: vitest.fn(),
 				continue: vitest.fn(() => state.resolveProcess()),
 				abort: vitest.fn(),
 			})

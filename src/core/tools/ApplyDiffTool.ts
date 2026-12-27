@@ -40,6 +40,7 @@ export class ApplyDiffTool extends BaseTool<"apply_diff"> {
 
 		try {
 			if (!relPath) {
+				task.didToolFailInCurrentTurn = true
 				task.consecutiveMistakeCount++
 				task.recordToolError("apply_diff")
 				pushToolResult(await task.sayAndCreateMissingParamError("apply_diff", "path"))
@@ -47,6 +48,7 @@ export class ApplyDiffTool extends BaseTool<"apply_diff"> {
 			}
 
 			if (!diffContent) {
+				task.didToolFailInCurrentTurn = true
 				task.consecutiveMistakeCount++
 				task.recordToolError("apply_diff")
 				pushToolResult(await task.sayAndCreateMissingParamError("apply_diff", "diff"))
@@ -56,6 +58,7 @@ export class ApplyDiffTool extends BaseTool<"apply_diff"> {
 			const accessAllowed = task.rooIgnoreController?.validateAccess(relPath)
 
 			if (!accessAllowed) {
+				task.didToolFailInCurrentTurn = true
 				await task.say("rooignore_error", relPath)
 				pushToolResult(formatResponse.rooIgnoreError(relPath))
 				return
@@ -87,6 +90,7 @@ export class ApplyDiffTool extends BaseTool<"apply_diff"> {
 			}
 
 			if (!diffResult.success) {
+				task.didToolFailInCurrentTurn = true
 				task.consecutiveMistakeCount++
 				const currentCount = (task.consecutiveMistakeCountForApplyDiff.get(relPath) || 0) + 1
 				task.consecutiveMistakeCountForApplyDiff.set(relPath, currentCount)
@@ -243,6 +247,7 @@ export class ApplyDiffTool extends BaseTool<"apply_diff"> {
 			let partFailHint = ""
 
 			if (unappliedParts.length > 0) {
+				task.didToolFailInCurrentTurn = true
 				const appliedBlocks = Math.max(0, searchBlocks - unappliedParts.length)
 				partFailHint =
 					`Applied ${appliedBlocks} of ${searchBlocks} diff blocks to ${absolutePath}. ` +
@@ -275,6 +280,7 @@ export class ApplyDiffTool extends BaseTool<"apply_diff"> {
 
 			return
 		} catch (error) {
+			task.didToolFailInCurrentTurn = true
 			await handleError("applying diff", error as Error)
 			await task.diffViewProvider.reset()
 			this.resetPartialState()

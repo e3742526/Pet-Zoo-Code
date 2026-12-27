@@ -121,6 +121,19 @@ describe("presentAssistantMessage - Custom Tool Recording", () => {
 	})
 
 	describe("Custom tool usage recording", () => {
+		it("rejects a failed parse before a zero-argument custom tool can run", async () => {
+			const execute = vi.fn()
+			vi.mocked(customToolRegistry.has).mockReturnValue(true)
+			vi.mocked(customToolRegistry.get).mockReturnValue({ name: "sample", description: "test", execute })
+			mockTask.assistantMessageContent = [
+				{ type: "tool_use", id: "sample-call", name: "sample", params: {}, partial: false, parseFailed: true },
+			]
+			await presentAssistantMessage(mockTask, baseSnapshot)
+			expect(execute).not.toHaveBeenCalled()
+			expect(mockTask.pushToolResultToUserContent).toHaveBeenCalledWith(
+				expect.objectContaining({ tool_use_id: "sample-call", is_error: true }),
+			)
+		})
 		it("should record custom tool usage as 'custom_tool' when experiment is enabled", async () => {
 			const toolCallId = "tool_call_custom_123"
 			mockTask.assistantMessageContent = [

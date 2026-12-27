@@ -66,6 +66,7 @@ type TaskTestAccess = {
 	backoffAndAnnounce: (retryAttempt: number, error: unknown) => Promise<void>
 	requestPolicySnapshot?: RequestPolicySnapshot
 	getFilesReadByRooSafely: (context: string) => Promise<string[] | undefined>
+	saveApiConversationHistory: () => Promise<boolean>
 	addToApiConversationHistory: (message: unknown, reasoning?: string) => Promise<void>
 	resetAssistantMessagePersistence: () => void
 	buildCleanConversationHistory: (
@@ -1411,6 +1412,20 @@ describe("Cline", () => {
 					return asyncStreamFrom<ApiStreamChunk>([
 						{ type: "tool_call_partial", index: 0, id: "call_read_first", name: "read_file" },
 						{ type: "tool_call_partial", index: 0, arguments: '{"path":"README.md"}' },
+						// Neither complete nor streaming aliases of the first protocol ID can run again.
+						{
+							type: "tool_call",
+							id: "call.read.first",
+							name: "read_file",
+							arguments: '{"path":"duplicate.md"}',
+						},
+						{
+							type: "tool_call_partial",
+							index: 2,
+							id: "call:read:first",
+							name: "read_file",
+							arguments: '{"path":"duplicate.md"}',
+						},
 						{ type: "tool_call_partial", index: 1, id: "call_read_second", name: "read_file" },
 						{ type: "tool_call_partial", index: 1, arguments: '{"path":"package.json"}' },
 						{ type: "text", text: "present this after the tool" },
@@ -1472,7 +1487,7 @@ describe("Cline", () => {
 				vi.mocked(pWaitFor).mockImplementation(async () => {})
 			})
 
-			const runFailedTurn = async (paths: string[]) => {
+			const runFailedTurn = async (paths: string[], queueText = false) => {
 				const task = new Task({
 					provider: mockProvider,
 					apiConfiguration: mockApiConfig,
@@ -1483,7 +1498,10 @@ describe("Cline", () => {
 				vi.spyOn(getTaskTestAccess(task), "safeEnsureModelFetched").mockResolvedValue(stubModelInfo)
 				const handler = vi.spyOn(readFileTool, "handle").mockImplementation(async (_task, block, callbacks) => {
 					if (block.partial) return
-					if (block.params.path !== "README.md") throw new Error("dispatch outcome unknown")
+					if (block.params.path !== "README.md") {
+						if (queueText) task.messageQueueService.addMessage("older request")
+						throw new Error("dispatch outcome unknown")
+					}
 					callbacks.pushToolResult("File: README.md\nfinished")
 				})
 				const ids = paths.length === 1 ? ["call_second"] : ["call_first", "call_second"]
@@ -1516,6 +1534,38 @@ describe("Cline", () => {
 				await vi.waitFor(() => expect(task.clineMessages.at(-1)?.ask).toBe("resume_task"))
 				return { task, attempt, say, loop, handler }
 			}
+
+			it("keeps earlier queue text pending until the user answers the recovery prompt", async () => {
+				const { task, attempt, loop, handler } = await runFailedTurn(["package.json"], true)
+				handler.mockRestore()
+				expect(task.messageQueueService.hasUnclaimed()).toBe(true)
+				task.handleWebviewAskResponse("noButtonClicked")
+				await loop
+				expect(attempt).toHaveBeenCalledOnce()
+			})
+
+			it.each([true, false])("requires a durable recovery result when retry returns %s", async (saved) => {
+				const task = new Task({
+					provider: mockProvider,
+					apiConfiguration: mockApiConfig,
+					task: "read",
+					startTask: false,
+				})
+				task.apiConversationHistory.push({
+					role: "assistant",
+					content: [{ type: "tool_use", name: "read_file", id: "call_second", input: {} }],
+				})
+				vi.spyOn(getTaskTestAccess(task), "saveApiConversationHistory").mockResolvedValue(false)
+				const retry = vi.spyOn(task, "retrySaveApiConversationHistory").mockResolvedValue(saved)
+				const ask = vi.spyOn(task, "ask").mockResolvedValue({ response: "noButtonClicked" })
+				const say = vi.spyOn(task, "say").mockResolvedValue(undefined)
+				await task["pauseAfterFailedToolTurn"]()
+				expect(retry).toHaveBeenCalledOnce()
+				expect(ask).toHaveBeenCalledTimes(saved ? 1 : 0)
+				expect(say).toHaveBeenCalledWith("error", expect.any(String))
+				expect(task.userMessageContent).toHaveLength(saved ? 0 : 1)
+				expect(task.apiConversationHistory).toHaveLength(2)
+			})
 
 			it("saves the finished results and sends no request before the user replies", async () => {
 				const { task, attempt, say, loop, handler } = await runFailedTurn(["README.md", "package.json"])
@@ -1987,7 +2037,7 @@ describe("Cline", () => {
 			},
 		)
 
-		it("blocks a truncated write_to_file call instead of executing it (issue #1221)", async () => {
+		it.each([false, true])("blocks a truncated write_to_file call (changed ID %s)", async (changedId) => {
 			// Regression test for #1221: if the model's stream is cut off mid-way
 			// through a write_to_file tool call's `content` argument (e.g. it hits
 			// max_tokens), finalizeStreamingToolCall() can't parse the incomplete
@@ -2049,8 +2099,11 @@ describe("Cline", () => {
 							// extension could also get caught by unrelated mode-based file
 							// restrictions (e.g. Architect mode's markdown-only rule),
 							// which would produce a false pass/fail unrelated to this bug.
-							arguments: '{"path":"docs/config.md","content":"sk-live-abc123',
+							arguments: '{"path":"docs/config.md","content":"synthetic-preview',
 						},
+						...(changedId
+							? [{ type: "tool_call_partial" as const, index: 0, id: "replacement", arguments: '"}' }]
+							: []),
 					])
 				})
 				// The task recurses once the error tool_result makes the turn
@@ -2077,7 +2130,7 @@ describe("Cline", () => {
 			const assistantEntry = task.apiConversationHistory.find(
 				(m) => m.role === "assistant" && Array.isArray(m.content) && m.content[0]?.type === "tool_use",
 			)
-			expect(JSON.stringify(assistantEntry)).not.toContain("sk-live-abc123")
+			expect(JSON.stringify(assistantEntry)).not.toContain("synthetic-preview")
 
 			// A structured, matching tool_result error must have been pushed for
 			// the truncated call's ID instead of letting it execute.
@@ -4253,26 +4306,30 @@ describe("Cline", () => {
 		})
 
 		describe("slash command mode switch", () => {
-			it("passes null as targetTask so handleModeSwitch does not overwrite the orchestrator task", async () => {
-				const task = new Task({
-					provider: mockProvider,
-					apiConfiguration: mockApiConfig,
-					task: "test task",
-					startTask: false,
-				})
+			it.each([false, true])(
+				"targets only the task that owns an active slash command (active %s)",
+				async (active) => {
+					const task = new Task({
+						provider: mockProvider,
+						apiConfiguration: mockApiConfig,
+						task: "test task",
+						startTask: false,
+					})
 
-				vi.mocked(parseMentions).mockResolvedValueOnce({
-					text: "run /commit",
-					contentBlocks: [],
-					mode: "code",
-				})
+					vi.mocked(parseMentions).mockResolvedValueOnce({
+						text: "run /commit",
+						contentBlocks: [],
+						mode: "code",
+					})
 
-				const handleModeSwitchSpy = vi.spyOn(mockProvider, "handleModeSwitch").mockResolvedValue(undefined)
+					vi.spyOn(mockProvider, "getCurrentTask").mockReturnValue(active ? task : undefined)
+					const handleModeSwitchSpy = vi.spyOn(mockProvider, "handleModeSwitch").mockResolvedValue(undefined)
 
-				await task.userInputContent("run /commit", [{ text: "run /commit", source: "user" }])
+					await task.userInputContent("run /commit", [{ text: "run /commit", source: "user" }])
 
-				expect(handleModeSwitchSpy).toHaveBeenCalledWith("code", null)
-			})
+					expect(handleModeSwitchSpy).toHaveBeenCalledWith("code", active ? task : null)
+				},
+			)
 
 			it("does not switch the mode when a TaskStarted listener cancels while the content loads", async () => {
 				const task = new Task({

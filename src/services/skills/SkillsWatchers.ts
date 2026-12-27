@@ -9,7 +9,7 @@ import { isHiddenEntry } from "./skillDiscovery"
 const SKILLS_WATCH_PATTERN = "{*,*/SKILL.md}"
 
 export class SkillsWatchers {
-	private disposables: vscode.Disposable[] = []
+	private readonly rootWatchers = new Map<string, vscode.Disposable>()
 	// Keyed by container real path. VS Code watchers don't follow symlinks.
 	private containerWatchers: Map<string, vscode.Disposable> = new Map()
 
@@ -18,29 +18,26 @@ export class SkillsWatchers {
 		private readonly onChange: () => Promise<void>,
 	) {}
 
-	watchDirectory(dirPath: string): void {
-		const watcher = this.createSkillsWatcher(dirPath)
-		if (watcher) {
-			this.disposables.push(watcher)
-		}
+	syncRoots(roots: ReadonlySet<string>): void {
+		this.sync(this.rootWatchers, roots)
 	}
 
 	syncContainers(containers: ReadonlyMap<string, string>): void {
-		for (const [containerPath, watcher] of this.containerWatchers) {
-			if (this.isDisposed() || !containers.has(containerPath)) {
+		this.sync(this.containerWatchers, new Set(containers.keys()))
+	}
+
+	private sync(watchers: Map<string, vscode.Disposable>, paths: ReadonlySet<string>): void {
+		for (const [dir, watcher] of watchers) {
+			if (this.isDisposed() || !paths.has(dir)) {
 				watcher.dispose()
-				this.containerWatchers.delete(containerPath)
+				watchers.delete(dir)
 			}
 		}
-
 		if (this.isDisposed()) return
-
-		for (const containerPath of containers.keys()) {
-			if (this.containerWatchers.has(containerPath)) continue
-			const watcher = this.createSkillsWatcher(containerPath)
-			if (watcher) {
-				this.containerWatchers.set(containerPath, watcher)
-			}
+		for (const dir of paths) {
+			if (watchers.has(dir)) continue
+			const watcher = this.createSkillsWatcher(dir)
+			if (watcher) watchers.set(dir, watcher)
 		}
 	}
 
@@ -68,8 +65,8 @@ export class SkillsWatchers {
 	}
 
 	dispose(): void {
-		this.disposables.forEach((d) => d.dispose())
-		this.disposables = []
+		this.rootWatchers.forEach((watcher) => watcher.dispose())
+		this.rootWatchers.clear()
 		this.containerWatchers.forEach((w) => w.dispose())
 		this.containerWatchers.clear()
 	}

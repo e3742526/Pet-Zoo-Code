@@ -6,6 +6,7 @@ import type { Task } from "../../task/Task"
 import { fileExistsAtPath } from "../../../utils/fs"
 import { MultiSearchReplaceDiffStrategy } from "../../diff/strategies/multi-search-replace"
 import type { ToolCallbacks } from "../BaseTool"
+import { attemptCompletionTool } from "../AttemptCompletionTool"
 import { applyDiffTool } from "../ApplyDiffTool"
 
 vi.mock("@roo-code/telemetry", () => ({
@@ -74,6 +75,7 @@ describe("ApplyDiffTool failure reporting", () => {
 			consecutiveMistakeCount: 0,
 			consecutiveMistakeCountForApplyDiff: new Map<string, number>(),
 			didEditFile: false,
+			didToolFailInCurrentTurn: false,
 			api: { getModel: () => ({ id: "claude-test" }) },
 			rooIgnoreController: { validateAccess: vi.fn().mockReturnValue(true) },
 			rooProtectedController: { isWriteProtected: vi.fn().mockReturnValue(false) },
@@ -151,9 +153,25 @@ describe("ApplyDiffTool failure reporting", () => {
 	}
 
 	describe("failure accumulation and rendering", () => {
+		it("blocks a completion that follows an unsuccessful edit", async () => {
+			await runApplyDiff({ success: false, failParts: makeFailureSet(1) }, 1)
+			const result = vi.fn()
+			await attemptCompletionTool.execute({ result: "done" }, mockTask, {
+				askApproval: mockAskApproval,
+				handleError: mockHandleError,
+				pushToolResult: result,
+				askFinishSubTaskApproval: vi.fn(),
+				toolCallId: "complete",
+				toolDescription: () => "complete",
+			})
+			expect(mockTask.say).toHaveBeenCalledWith("error", expect.any(String))
+			expect(mockTask.ask).not.toHaveBeenCalled()
+			expect(result).toHaveBeenCalledOnce()
+		})
 		it("reports every failed block, not just the last one", async () => {
 			const output = await runApplyDiff({ success: false, failParts: makeFailureSet(2) }, 2)
 
+			expect(mockTask.didToolFailInCurrentTurn).toBe(true)
 			expect(output).toContain("FAILURE-MARKER-1")
 			expect(output).toContain("FAILURE-MARKER-2")
 			expect(output).toContain("--- Failure 1 of 2 ---")
@@ -484,6 +502,7 @@ describe("ApplyDiffTool failure reporting", () => {
 				"diff text without block markers",
 			)
 
+			expect(mockTask.didToolFailInCurrentTurn).toBe(false)
 			expect(output).not.toContain("Applied")
 			expect(output).not.toContain("Making multiple related changes")
 			expect(output).toContain("Changes successfully applied.")
@@ -492,6 +511,7 @@ describe("ApplyDiffTool failure reporting", () => {
 		it("applies the abbreviation cap on the partial path as well", async () => {
 			const output = await runApplyDiff(partialResult(makeFailureSet(6)), 8)
 
+			expect(mockTask.didToolFailInCurrentTurn).toBe(true)
 			expect(output).toContain("Applied 2 of 8")
 			expect(output).toContain("(Failures 6-6 are shown as a single summary line each")
 			expect(output).not.toContain("second line of failure 6")

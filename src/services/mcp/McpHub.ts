@@ -101,7 +101,8 @@ export class McpHub {
 	private sanitizedNameRegistry: Map<string, string> = new Map()
 	private initializationPromise: Promise<void>
 	private secretStorage?: SecretStorageService
-	private reauthPromises: Map<string, Promise<void>> = new Map()
+	private readonly serverUpdates = new Map<string, Promise<void>>()
+	private reauthPromises: Map<string, Promise<"reconnected" | undefined>> = new Map()
 	private readonly oauthFlow = new McpOAuthFlow({
 		getSecretStorage: () => this.secretStorage,
 		isDisposed: () => this.isDisposed,
@@ -115,7 +116,11 @@ export class McpHub {
 	})
 	private readonly _oauthWatchers = this.oauthFlow.watchers
 
-	constructor(provider: ClineProvider, secretStorage?: SecretStorageService) {
+	constructor(
+		provider: ClineProvider,
+		secretStorage?: SecretStorageService,
+		private readonly publishServers?: (message: { type: "mcpServers"; mcpServers: McpServer[] }) => Promise<void>,
+	) {
 		this.providerRef = new WeakRef(provider)
 		this.disposables.push(ToolRouter.getInstance().registerHub(this))
 		if (secretStorage) {
@@ -750,6 +755,7 @@ export class McpHub {
 								)
 									.catch((err) => {
 										console.error(`OAuth flow failed for "${name}":`, err)
+										return undefined
 									})
 									.finally(() => {
 										this.reauthPromises.delete(reauthKey)
@@ -905,7 +911,7 @@ export class McpHub {
 		authProvider: McpOAuthClientProvider,
 		transport: StreamableHTTPClientTransport,
 		connection: ConnectedMcpConnection,
-	): Promise<void> {
+	): Promise<"reconnected" | undefined> {
 		return this.oauthFlow.initiate(name, source, config, authProvider, transport, connection)
 	}
 
@@ -916,7 +922,7 @@ export class McpHub {
 		name: string,
 		source: "global" | "project",
 		cancellationToken: vscode.CancellationToken,
-	): Promise<void> {
+	): Promise<"reconnected" | undefined> {
 		return this.oauthFlow.complete(authProvider, transport, connection, name, source, cancellationToken)
 	}
 
@@ -1227,6 +1233,23 @@ export class McpHub {
 		}
 	}
 
+	/** Do not let restart and disable replace the same transport at the same time. */
+	private async serializeServerUpdate(
+		name: string,
+		source: "global" | "project",
+		operation: () => Promise<void>,
+	): Promise<void> {
+		const key = source + ":" + name
+		const previous = this.serverUpdates.get(key) ?? Promise.resolve()
+		const next = previous.then(operation, operation)
+		this.serverUpdates.set(key, next)
+		try {
+			await next
+		} finally {
+			if (this.serverUpdates.get(key) === next) this.serverUpdates.delete(key)
+		}
+	}
+
 	async restartConnection(serverName: string, source?: "global" | "project"): Promise<void> {
 		this.isConnecting = true
 
@@ -1239,38 +1262,54 @@ export class McpHub {
 
 			// Get existing connection and update its status
 			const connection = this.findConnection(serverName, source)
-			const config = connection?.server.config
-			if (config) {
+			if (connection?.server.config && !connection.server.disabled) {
 				vscode.window.showInformationMessage(t("mcp:info.server_restarting", { serverName }))
 				connection.server.status = "connecting"
 				connection.server.error = ""
 				await this.notifyWebviewOfServerChanges()
 				await delay(500) // artificial delay to show user that server is restarting
-				try {
-					await this.deleteConnection(serverName, connection.server.source)
-					// Parse the config to validate it
-					const parsedConfig = JSON.parse(config)
+				await this.serializeServerUpdate(serverName, connection.server.source ?? "global", async () => {
+					// A disable can replace this connection with a placeholder during the delay.
+					if (
+						this.isDisposed ||
+						this.findConnection(serverName, connection.server.source) !== connection ||
+						connection.server.disabled
+					)
+						return
+					const config = connection.server.config
 					try {
-						// Validate the config
-						const validatedConfig = this.validateServerConfig(parsedConfig, serverName)
+						await this.deleteConnection(serverName, connection.server.source)
+						// Parse the config to validate it
+						const parsedConfig = JSON.parse(config)
+						try {
+							// Validate the config
+							const validatedConfig = this.validateServerConfig(parsedConfig, serverName)
 
-						// Clear OAuth tokens for streamable-http servers on restart
-						if (validatedConfig.type === "streamable-http" && this.secretStorage) {
-							await this.secretStorage.deleteOAuthData(
-								validatedConfig.url,
-								validatedConfig.oauth?.clientId,
+							// Clear OAuth tokens for streamable-http servers on restart
+							if (validatedConfig.type === "streamable-http" && this.secretStorage) {
+								await this.secretStorage.deleteOAuthData(
+									validatedConfig.url,
+									validatedConfig.oauth?.clientId,
+								)
+							}
+
+							// Try to connect again using validated config
+							await this.connectToServer(
+								serverName,
+								validatedConfig,
+								connection.server.source || "global",
+							)
+							vscode.window.showInformationMessage(t("mcp:info.server_connected", { serverName }))
+						} catch (validationError) {
+							this.showErrorMessage(
+								`Invalid configuration for MCP server "${serverName}"`,
+								validationError,
 							)
 						}
-
-						// Try to connect again using validated config
-						await this.connectToServer(serverName, validatedConfig, connection.server.source || "global")
-						vscode.window.showInformationMessage(t("mcp:info.server_connected", { serverName }))
-					} catch (validationError) {
-						this.showErrorMessage(`Invalid configuration for MCP server "${serverName}"`, validationError)
+					} catch (error) {
+						this.showErrorMessage(`Failed to restart ${serverName} MCP server connection`, error)
 					}
-				} catch (error) {
-					this.showErrorMessage(`Failed to restart ${serverName} MCP server connection`, error)
-				}
+				})
 			}
 
 			await this.notifyWebviewOfServerChanges()
@@ -1386,26 +1425,15 @@ export class McpHub {
 			return aIsGlobal ? 1 : -1
 		})
 
-		// Send sorted servers to webview
-		const targetProvider: ClineProvider | undefined = this.providerRef.deref()
-
-		if (targetProvider) {
-			const serversToSend = sortedConnections.map((connection) => connection.server)
-
-			const message = {
-				type: "mcpServers" as const,
-				mcpServers: serversForWebview(serversToSend),
-			}
-
-			try {
-				await targetProvider.postMessageToWebview(message)
-			} catch (error) {
-				console.error("[McpHub] Error calling targetProvider.postMessageToWebview:", error)
-			}
-		} else {
-			console.error(
-				"[McpHub] No target provider available (neither from getInstance nor providerRef) - cannot send mcpServers message to webview",
-			)
+		const message = {
+			type: "mcpServers" as const,
+			mcpServers: serversForWebview(sortedConnections.map((c) => c.server)),
+		}
+		try {
+			if (this.publishServers) await this.publishServers(message)
+			else await this.providerRef.deref()?.postMessageToWebview(message)
+		} catch (error) {
+			console.error("[McpHub] Error calling targetProvider.postMessageToWebview:", error)
 		}
 	}
 
@@ -1413,6 +1441,17 @@ export class McpHub {
 		serverName: string,
 		disabled: boolean,
 		source?: "global" | "project",
+	): Promise<void> {
+		const target = source ?? this.findConnection(serverName)?.server.source ?? "global"
+		return this.serializeServerUpdate(serverName, target, () =>
+			this.setServerDisabled(serverName, disabled, target),
+		)
+	}
+
+	private async setServerDisabled(
+		serverName: string,
+		disabled: boolean,
+		source: "global" | "project",
 	): Promise<void> {
 		try {
 			// Find the connection to determine if it's a global or project server
@@ -1431,7 +1470,7 @@ export class McpHub {
 					connection.server.disabled = disabled
 
 					// If disabling a connected server, disconnect it
-					if (disabled && connection.server.status === "connected") {
+					if (disabled && connection.server.status !== "disconnected") {
 						// Clean up file watchers when disabling
 						this.removeFileWatchersForServer(serverName, serverSource)
 						await this.deleteConnection(serverName, serverSource)
@@ -1727,12 +1766,23 @@ export class McpHub {
 					this.reauthPromises.set(reauthKey, reauthPromise)
 				}
 
-				await reauthPromise
+				const outcome = await reauthPromise
 
 				// After re-auth completes, the connection has been replaced.
 				// We need to find the new connection and retry the tool call.
 				const newConnection = this.findConnection(serverName, source)
-				if (!newConnection || newConnection.type !== "connected") {
+				// Cancellation and timeout also settle the progress promise. Only a fresh, live
+				// connection for the same server can confirm that sign-in succeeded.
+				if (
+					outcome !== "reconnected" ||
+					!newConnection ||
+					newConnection === connection ||
+					newConnection.type !== "connected" ||
+					newConnection.server.status !== "connected" ||
+					newConnection.server.disabled ||
+					newConnection.server.source !== connection.server.source ||
+					newConnection.server.config !== connection.server.config
+				) {
 					throw new Error(`Failed to reconnect to server ${serverName} after OAuth`)
 				}
 
@@ -1818,7 +1868,14 @@ export class McpHub {
 				const current = serverConfig[listName]
 				const tools = new Set<string>(Array.isArray(current) ? current : [])
 				if (addTool) tools.add(toolName)
-				else tools.delete(toolName)
+				else {
+					// A wildcard would immediately restore the unchecked permission. Preserve
+					// the other advertised tools as explicit grants, including disabled tools.
+					if (listName === "alwaysAllow" && tools.delete("*") && toolName !== "*") {
+						for (const tool of connection.server.tools ?? []) if (tool.name !== "*") tools.add(tool.name)
+					}
+					tools.delete(toolName)
+				}
 				targetList = [...tools]
 				serverConfig[listName] = targetList
 			})

@@ -215,7 +215,9 @@ export function isToolAllowedForMode(
 			const filePath = toolParams?.path || toolParams?.file_path
 			// Check if this is an actual edit operation (not just path-only for streaming).
 			// Test `!== undefined` so empty-string content/edits cannot bypass fileRegex.
-			const isEditOperation = EDIT_OPERATION_PARAMS.some((param) => toolParams?.[param] !== undefined)
+			const isEditOperation =
+				resolvedTool === "generate_image" ||
+				EDIT_OPERATION_PARAMS.some((param) => toolParams?.[param] !== undefined)
 
 			// Handle single file path validation
 			if (filePath && isEditOperation && !doesFileMatchRegex(filePath, options.fileRegex)) {

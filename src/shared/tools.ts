@@ -162,6 +162,8 @@ export type NativeToolArgs = {
  * @template TName - The specific tool name, which determines the nativeArgs type
  */
 export interface ToolUse<TName extends ToolName = ToolName> {
+	/** Native decoding failed. Never dispatch this placeholder, including to a custom tool. */
+	parseFailed?: true
 	type: "tool_use"
 	id?: string // Optional ID to track tool calls
 	name: TName

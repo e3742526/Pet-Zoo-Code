@@ -2,6 +2,7 @@
 // Tests the ExecuteCommand tool itself vs calling the tool where the tool is mocked.
 //
 import * as path from "path"
+import { EventEmitter } from "node:events"
 import * as fs from "fs/promises"
 import type { Stats } from "fs"
 
@@ -439,6 +440,42 @@ describe("executeCommand", () => {
 			expect(mockTask.terminalProcesses.size).toBe(0)
 		})
 
+		it.each([true, false])(
+			"keeps a released process registered until exit (shell integration disabled %s)",
+			async (disabled) => {
+				vitest.useFakeTimers()
+				const events = new EventEmitter()
+				const wait = new Promise<void>((resolve) => events.once("continue", resolve))
+				const child = Object.assign(wait, {
+					continue: () => events.emit("continue"),
+					abort: vitest.fn(),
+					once: events.once.bind(events),
+				})
+				let callbacks: RooTerminalCallbacks | undefined
+				mockTerminal.runCommand.mockImplementationOnce((_command: string, hooks: RooTerminalCallbacks) => {
+					callbacks = hooks
+					return child
+				})
+				mockTask.supersedePendingAsk = vitest.fn()
+				const execution = executeCommandInTerminal(mockTask, {
+					executionId: "sample",
+					toolCallId: "sample-call",
+					command: "sleep 10",
+					terminalShellIntegrationDisabled: disabled,
+					agentTimeout: 1000,
+				})
+				await vitest.advanceTimersByTimeAsync(1100)
+				await execution
+				expect(mockTask.terminalProcesses.get("sample-call")).toBe(child)
+				if (disabled) events.emit("error", new Error("terminal closed"))
+				else {
+					if (!callbacks) throw new Error("missing terminal callbacks")
+					await callbacks.onCompleted("done", mockProcess)
+				}
+				expect(mockTask.terminalProcesses.has("sample-call")).toBe(false)
+			},
+		)
+
 		it("unregisters a backgrounded process that fails without onCompleted", async () => {
 			vitest.useFakeTimers()
 			let failProcess: (error: Error) => void = () => {}
@@ -446,7 +483,7 @@ describe("executeCommand", () => {
 				new Promise<void>((_, reject) => {
 					failProcess = reject
 				}),
-				{ continue: vitest.fn(), abort: vitest.fn() },
+				{ continue: vitest.fn(), abort: vitest.fn(), once: vitest.fn() },
 			)
 			mockTerminal.runCommand.mockReturnValueOnce(backgroundProcess)
 			mockTask.supersedePendingAsk = vitest.fn()

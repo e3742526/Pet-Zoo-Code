@@ -15,6 +15,7 @@ import { getReadablePath } from "../../utils/path"
 import { isPathOutsideWorkspace } from "../../utils/pathUtils"
 import { EXPERIMENT_IDS, experiments } from "../../shared/experiments"
 import { OpenRouterHandler } from "../../api/providers/openrouter"
+import { validateToolUse } from "./validateToolUse"
 import { BaseTool, ToolCallbacks } from "./BaseTool"
 import type { ToolUse } from "../../shared/tools"
 import { t } from "../../i18n"
@@ -225,6 +226,31 @@ export class GenerateImageTool extends BaseTool<"generate_image"> {
 				finalPath = `${finalPath}.${imageFormat === "jpeg" ? "jpg" : imageFormat}`
 			}
 
+			// A provider can supply the extension. Check the exact destination before writing it.
+			validateToolUse(
+				"generate_image",
+				await task.getTaskMode(),
+				state?.customModes,
+				undefined,
+				{ path: finalPath },
+				state?.experiments,
+			)
+			if (finalPath !== relPath) {
+				if (!task.rooIgnoreController?.validateAccess(finalPath)) {
+					task.didToolFailInCurrentTurn = true
+					await task.say("rooignore_error", finalPath)
+					pushToolResult(formatResponse.rooIgnoreError(finalPath))
+					return
+				}
+				const protectedOutput = task.rooProtectedController?.isWriteProtected(finalPath) ?? false
+				const destination = JSON.stringify({
+					...sharedMessageProps,
+					path: getReadablePath(task.cwd, finalPath),
+					isProtected: protectedOutput,
+					isOutsideWorkspace: isPathOutsideWorkspace(path.resolve(task.cwd, finalPath)),
+				})
+				if (!(await askApproval("tool", destination, undefined, protectedOutput))) return
+			}
 			const imageBuffer = Buffer.from(base64Data, "base64")
 
 			const absolutePath = path.resolve(task.cwd, finalPath)

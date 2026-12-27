@@ -136,6 +136,7 @@ vi.mock("../SectionHeader", () => ({
 const mockSkills: SkillMetadata[] = [
 	{
 		name: "project-skill",
+		skillId: "selected-revision",
 		description: "A project skill",
 		path: "/workspace/.roo/skills/project-skill/SKILL.md",
 		source: "project",
@@ -289,6 +290,7 @@ describe("SkillsSettings", () => {
 			expect(vscode.postMessage).toHaveBeenCalledWith({
 				type: "deleteSkill",
 				skillName: "project-skill",
+				skillId: "selected-revision",
 				source: "project",
 				skillMode: undefined,
 			})
@@ -307,6 +309,22 @@ describe("SkillsSettings", () => {
 		fireEvent.click(cancelButton)
 
 		expect(screen.getByTestId("alert-dialog")).toHaveAttribute("data-open", "false")
+	})
+
+	it("sends the selected revision when changing modes", () => {
+		renderSkillsSettings()
+		const configure = screen.getAllByTestId("button").find((button) => button.querySelector(".lucide-settings"))
+		if (!configure) throw new Error("Missing mode settings")
+		fireEvent.click(configure)
+		fireEvent.click(screen.getByTestId("checkbox-mode-code"))
+		fireEvent.click(screen.getByText("settings:skills.modeDialog.save"))
+		expect(vscode.postMessage).toHaveBeenCalledWith({
+			type: "updateSkillModes",
+			skillName: "project-skill",
+			source: "project",
+			skillId: "selected-revision",
+			newSkillModeSlugs: ["code"],
+		})
 	})
 
 	it("opens skill file when edit button is clicked", () => {
@@ -329,6 +347,7 @@ describe("SkillsSettings", () => {
 		expect(vscode.postMessage).toHaveBeenCalledWith({
 			type: "openSkillFile",
 			skillName: "project-skill",
+			skillId: "selected-revision",
 			source: "project",
 			skillMode: undefined,
 		})
@@ -353,6 +372,7 @@ describe("SkillsSettings", () => {
 			expect(vscode.postMessage).toHaveBeenCalledWith({
 				type: "deleteSkill",
 				skillName: "project-skill",
+				skillId: "selected-revision",
 				source: "project",
 				skillMode: undefined,
 			})

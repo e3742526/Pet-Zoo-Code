@@ -1,7 +1,6 @@
 // Compatibility facade for skill discovery, watching, mutations, and mode resolution.
 import * as fs from "fs/promises"
 import * as path from "path"
-import * as vscode from "vscode"
 import matter from "gray-matter"
 import { parseFrontmatter } from "../../utils/safeFrontmatter"
 
@@ -21,6 +20,7 @@ import {
 	isNotFoundError,
 	isSymlink,
 	scanSkillsDirectory,
+	skillRevision,
 	type DiscoveryPass,
 } from "./skillDiscovery"
 
@@ -46,7 +46,7 @@ export class SkillsManager {
 	private providerRef: WeakRef<ClineProvider>
 	private readonly watchers = new SkillsWatchers(
 		() => this.isDisposed,
-		() => this.discoverSkills(),
+		() => this.refreshSkills(),
 	)
 	// Runs discovery passes one at a time, so an older pass can't finish after a newer one
 	private discoveryQueue: Promise<void> = Promise.resolve()
@@ -58,7 +58,13 @@ export class SkillsManager {
 
 	async initialize(): Promise<void> {
 		await this.discoverSkills()
-		await this.setupFileWatchers()
+	}
+
+	/** Publish the same discovery pass to both the prompt and the settings view. */
+	async refreshSkills(): Promise<void> {
+		await this.discoverSkills()
+		if (!this.isDisposed)
+			await this.providerRef.deref()?.postMessageToWebview?.({ type: "skills", skills: this.getSkillsMetadata() })
 	}
 
 	/**
@@ -97,6 +103,7 @@ export class SkillsManager {
 
 		this.publishSkills(pass)
 		this.watchers.syncContainers(this.containers)
+		this.watchers.syncRoots(new Set(skillsDirs.map(({ dir }) => dir)))
 	}
 
 	/**
@@ -251,17 +258,19 @@ export class SkillsManager {
 		return this.skills.get(skillKey)
 	}
 
-	/**
-	 * Find a skill by name and source (regardless of mode).
-	 * Useful for opening/editing skills where the exact mode key may vary.
-	 */
-	findSkillByNameAndSource(name: string, source: "global" | "project"): SkillMetadata | undefined {
-		for (const skill of this.skills.values()) {
-			if (skill.name === name && skill.source === source) {
-				return skill
-			}
+	/** A legacy request without a selection is safe only if the name is unambiguous. */
+	findSkillByNameAndSource(name: string, source: "global" | "project", skillId?: string): SkillMetadata | undefined {
+		const matches = this.getAllSkills().filter(
+			(skill) =>
+				skill.name === name && skill.source === source && (skillId === undefined || skill.skillId === skillId),
+		)
+		return matches.length === 1 ? matches[0] : undefined
+	}
+
+	private checkRevision(skill: SkillMetadata, content: string, skillId: string): void {
+		if (skillRevision(skill.path, content) !== skillId) {
+			throw new Error(t("skills:errors.skill_not_found", { name: skill.name }))
 		}
-		return undefined
 	}
 
 	/**
@@ -358,15 +367,20 @@ export class SkillsManager {
 	 * @param source - Where the skill is located
 	 * @param mode - Optional mode (to locate in skills-{mode}/ directory)
 	 */
-	async deleteSkill(name: string, source: "global" | "project", mode?: string): Promise<void> {
+	async deleteSkill(name: string, source: "global" | "project", mode?: string, skillId?: string): Promise<void> {
 		// Find the skill
-		const skill = this.getSkill(name, source, mode)
+		const skill =
+			skillId !== undefined
+				? this.findSkillByNameAndSource(name, source, skillId)
+				: this.getSkill(name, source, mode)
 		if (!skill) {
 			const modeInfo = mode ? ` (mode: ${mode})` : ""
 			throw new Error(t("skills:errors.not_found", { name, source, modeInfo }))
 		}
 
 		this.assertNotContainerSkill(skill)
+
+		if (skillId !== undefined) this.checkRevision(skill, await fs.readFile(skill.path, "utf-8"), skillId)
 
 		// Get the skill directory (parent of SKILL.md)
 		const skillDir = path.dirname(skill.path)
@@ -484,16 +498,13 @@ export class SkillsManager {
 	 * @param source - Where the skill is located ("global" or "project")
 	 * @param newModeSlugs - New mode slugs (undefined/empty = any mode)
 	 */
-	async updateSkillModes(name: string, source: "global" | "project", newModeSlugs?: string[]): Promise<void> {
-		// Find any skill with this name and source (regardless of current mode)
-		let skill: SkillMetadata | undefined
-		for (const s of this.skills.values()) {
-			if (s.name === name && s.source === source) {
-				skill = s
-				break
-			}
-		}
-
+	async updateSkillModes(
+		name: string,
+		source: "global" | "project",
+		newModeSlugs?: string[],
+		skillId?: string,
+	): Promise<void> {
+		const skill = this.findSkillByNameAndSource(name, source, skillId)
 		if (!skill) {
 			throw new Error(t("skills:errors.not_found", { name, source, modeInfo: "" }))
 		}
@@ -502,6 +513,7 @@ export class SkillsManager {
 
 		// Read the current SKILL.md file
 		const fileContent = await fs.readFile(skill.path, "utf-8")
+		if (skillId !== undefined) this.checkRevision(skill, fileContent, skillId)
 		const { data: frontmatter, content: body } = parseFrontmatter(fileContent)
 
 		// Update the frontmatter with new modeSlugs
@@ -510,8 +522,8 @@ export class SkillsManager {
 			// Remove legacy mode field if present
 			delete frontmatter.mode
 		} else {
-			// Empty/undefined = any mode, remove mode restrictions
-			delete frontmatter.modeSlugs
+			// An explicit empty list overrides a skills-{mode} directory on rediscovery.
+			frontmatter.modeSlugs = []
 			delete frontmatter.mode
 		}
 
@@ -600,45 +612,6 @@ export class SkillsManager {
 			return allModes.map((m) => m.slug)
 		} catch {
 			return builtInModeSlugs
-		}
-	}
-
-	private async setupFileWatchers(): Promise<void> {
-		// Skip if test environment is detected or VSCode APIs are not available
-		if (process.env.NODE_ENV === "test" || !vscode.workspace.createFileSystemWatcher) {
-			return
-		}
-
-		const provider = this.providerRef.deref()
-		if (!provider?.cwd) return
-
-		// Watch for changes in skills directories
-		const globalRooDir = getGlobalRooDirectory()
-		const globalAgentsDir = getGlobalAgentsDirectory()
-		const projectRooDir = path.join(provider.cwd, ".roo")
-		const projectAgentsDir = getProjectAgentsDirectoryForCwd(provider.cwd)
-
-		// Watch global .roo skills directory
-		this.watchers.watchDirectory(path.join(globalRooDir, "skills"))
-
-		// Watch global .agents skills directory
-		this.watchers.watchDirectory(path.join(globalAgentsDir, "skills"))
-
-		// Watch project .roo skills directory
-		this.watchers.watchDirectory(path.join(projectRooDir, "skills"))
-
-		// Watch project .agents skills directory
-		this.watchers.watchDirectory(path.join(projectAgentsDir, "skills"))
-
-		// Watch mode-specific directories for all available modes
-		const modesList = await this.getAvailableModes()
-		for (const mode of modesList) {
-			// .roo mode-specific
-			this.watchers.watchDirectory(path.join(globalRooDir, `skills-${mode}`))
-			this.watchers.watchDirectory(path.join(projectRooDir, `skills-${mode}`))
-			// .agents mode-specific
-			this.watchers.watchDirectory(path.join(globalAgentsDir, `skills-${mode}`))
-			this.watchers.watchDirectory(path.join(projectAgentsDir, `skills-${mode}`))
 		}
 	}
 

@@ -75,6 +75,7 @@ export const SkillsSettings: React.FC = () => {
 			vscode.postMessage({
 				type: "deleteSkill",
 				skillName: skillToDelete.name,
+				skillId: skillToDelete.skillId,
 				source: skillToDelete.source,
 				skillModeSlugs: skillToDelete.modeSlugs,
 			})
@@ -92,6 +93,7 @@ export const SkillsSettings: React.FC = () => {
 		vscode.postMessage({
 			type: "openSkillFile",
 			skillName: skill.name,
+			skillId: skill.skillId,
 			source: skill.source,
 			skillModeSlugs: skill.modeSlugs,
 		})
@@ -141,6 +143,7 @@ export const SkillsSettings: React.FC = () => {
 			vscode.postMessage({
 				type: "updateSkillModes",
 				skillName: skillToEditModes.name,
+				skillId: skillToEditModes.skillId,
 				source: skillToEditModes.source,
 				newSkillModeSlugs: newModeSlugs,
 			})

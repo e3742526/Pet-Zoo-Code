@@ -691,10 +691,12 @@ export async function executeCommandInTerminal(
 		clearTimeout(agentTimeoutId)
 		clearTimeout(userTimeoutId)
 		clearTimeout(pendingCommandOutputEmitTimer)
-		// Keep backgrounded commands registered until they finish so abort/handoff still sees them.
-		// The process settling also unregisters it, because a process that fails does not call onCompleted.
-		if (runInBackground) {
-			void process.then(unregisterProcess, unregisterProcess)
+		// Both adapters resolve the foreground wait on continue, before the process exits.
+		// Keep the execution ID until onCompleted or an actual terminal error.
+		if (!completed && process.isInBackground && !isUserTimedOut) runInBackground = true
+		if (runInBackground && !completed) {
+			void process.once("error", unregisterProcess)
+			void process.catch(unregisterProcess)
 		} else {
 			unregisterProcess()
 		}

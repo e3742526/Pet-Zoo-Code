@@ -43,7 +43,7 @@ export class McpServerManager {
 				// Double-check instance in case it was created while we were waiting
 				if (!this.instance) {
 					const secretStorage = new SecretStorageService(context)
-					const hub = new McpHub(provider, secretStorage)
+					const hub = new McpHub(provider, secretStorage, (message) => this.notifyProviders(message))
 					// Wait for all MCP servers to finish connecting (or timing out)
 					await hub.waitUntilReady()
 					this.instance = hub
@@ -71,12 +71,16 @@ export class McpServerManager {
 	/**
 	 * Notify all registered providers of server state changes.
 	 */
-	static notifyProviders(message: any): void {
-		this.providers.forEach((provider) => {
-			provider.postMessageToWebview(message).catch((error) => {
-				console.error("Failed to notify provider:", error)
-			})
-		})
+	static async notifyProviders(message: Parameters<ClineProvider["postMessageToWebview"]>[0]): Promise<void> {
+		await Promise.all(
+			Array.from(this.providers, async (provider) => {
+				try {
+					await provider.postMessageToWebview(message)
+				} catch (error) {
+					console.error("Failed to notify provider:", error)
+				}
+			}),
+		)
 	}
 
 	/**

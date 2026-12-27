@@ -349,6 +349,14 @@ describe("buildToolRequirements ↔ validator agreement", () => {
 		)
 	})
 
+	it("enforces image destinations with no text edit parameters", () => {
+		const params = { path: "figure.png", prompt: "figure" }
+		expect(() => isToolAllowedForMode("generate_image", architectMode, [], undefined, params)).toThrow(
+			/can only edit/i,
+		)
+		expect(isToolAllowedForMode("generate_image", "code", [], undefined, params)).toBe(true)
+	})
+
 	it("enforces fileRegex on apply_patch Move to destinations, indented markers, and empty-string edits", () => {
 		expect(() =>
 			isToolAllowedForMode(

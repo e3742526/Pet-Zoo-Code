@@ -213,6 +213,32 @@ describe("useMcpToolTool", () => {
 	})
 
 	describe("successful execution", () => {
+		it("rejects a different server that takes precedence during approval", async () => {
+			const callTool = vi.fn()
+			const servers = [{ name: "sample", source: "global", config: "{}", tools: [{ name: "lookup" }] }]
+			const hub = { getAllServers: () => servers, callTool }
+			mockProviderRef.deref.mockReturnValue({ getMcpHub: () => hub, postMessageToWebview: vi.fn() })
+			mockAskApproval.mockImplementation(async () => {
+				servers.push({ ...servers[0]!, source: "project" })
+				return true
+			})
+			await useMcpToolTool.execute(
+				{ server_name: "sample", tool_name: "lookup", arguments: {} },
+				mockTask as Task,
+				{
+					askApproval: mockAskApproval,
+					pushToolResult: mockPushToolResult,
+					handleError: mockHandleError,
+					toolCallId: "test",
+				},
+			)
+			expect(mockAskApproval).toHaveBeenCalledOnce()
+			expect(callTool).not.toHaveBeenCalled()
+			expect(mockHandleError).toHaveBeenCalledWith(
+				"executing MCP tool",
+				expect.objectContaining({ message: expect.stringContaining("changed during approval") }),
+			)
+		})
 		it.each(["tool", "resource"])("keeps the full MCP %s in the webview and bounds history", async (kind) => {
 			const body = "HEAD" + "🦋".repeat(125_000) + "TAIL"
 			const hub = {
@@ -273,6 +299,7 @@ describe("useMcpToolTool", () => {
 
 			mockProviderRef.deref.mockReturnValue({
 				getMcpHub: () => ({
+					getAllServers: () => [{ name: "test_server", tools: [{ name: "test_tool" }] }],
 					callTool: vi.fn().mockResolvedValue(mockToolResult),
 				}),
 				postMessageToWebview: vi.fn(),

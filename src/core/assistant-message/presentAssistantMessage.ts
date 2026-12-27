@@ -261,7 +261,8 @@ async function presentAssistantMessageBlock(
 			if (!block.partial) {
 				const customTool = stateExperiments?.customTools ? customToolRegistry.get(block.name) : undefined
 				const isKnownTool = isValidToolName(String(block.name), stateExperiments)
-				if (isKnownTool && !block.nativeArgs && !customTool) {
+				if (block.parseFailed || (isKnownTool && !block.nativeArgs && !customTool)) {
+					cline.didToolFailInCurrentTurn = true
 					const errorMessage =
 						`Invalid tool call for '${block.name}': missing nativeArgs. ` +
 						`This usually means the model streamed invalid or incomplete arguments and the call could not be finalized.`
@@ -437,6 +438,7 @@ async function presentAssistantMessageBlock(
 				if (!isCurrent() || error instanceof AskIgnoredError) {
 					return
 				}
+				cline.didToolFailInCurrentTurn = true
 				const errorString = `Error ${action}: ${JSON.stringify(serializeError(error))}`
 
 				await cline.say(
@@ -481,6 +483,7 @@ async function presentAssistantMessageBlock(
 				} catch (error) {
 					if (!isCurrent()) return
 					const message = error instanceof Error ? error.message : String(error)
+					cline.didToolFailInCurrentTurn = true
 					cline.consecutiveMistakeCount++
 					// For validation errors (unknown tool, tool not allowed for mode), we need to:
 					// 1. Send a tool_result with the error (required for native tool calling)

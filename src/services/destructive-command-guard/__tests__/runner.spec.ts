@@ -49,6 +49,7 @@ describe("runDcg", () => {
 	})
 
 	it.each([
+		[{ schema_version: "2", decision: "allow" }, 0, { decision: "allow" }],
 		[{ schema_version: 1, decision: "allow" }, 0, { decision: "allow" }],
 		[
 			{ schema_version: 2, decision: "deny", reason: "unsafe", rule_id: "delete" },
@@ -105,6 +106,14 @@ describe("runDcg", () => {
 
 	it.each([
 		["not json", 0, "DCG returned invalid JSON"],
+		["null", 0, "DCG returned an unsupported response schema"],
+		["[]", 0, "DCG returned an unsupported response schema"],
+		[JSON.stringify({ schema_version: true, decision: "allow" }), 0, "DCG returned an unsupported response schema"],
+		[
+			JSON.stringify({ schema_version: 1, decision: "deny", reason: 42 }),
+			1,
+			"DCG returned an unsupported response schema",
+		],
 		[JSON.stringify({ schema_version: 3, decision: "allow" }), 0, "DCG returned an unsupported response schema"],
 		[JSON.stringify({ schema_version: 1, decision: "deny" }), 0, "DCG decision did not match its exit status"],
 	])("rejects invalid output %#", async (output, code, message) => {

@@ -2,6 +2,21 @@ import { NativeToolCallParser, type ToolCallStreamEvent } from "../NativeToolCal
 
 describe("NativeToolCallParser", () => {
 	describe("parseToolCall", () => {
+		it.each(['{"path":"synthetic-marker"', '{"content":"synthetic-marker"}'])(
+			"omits arguments from diagnostics for %s",
+			(args) => {
+				const log = vi.spyOn(console, "error").mockImplementation(() => {})
+				try {
+					expect(
+						NativeToolCallParser.parseToolCall({ name: "write_to_file", id: "sample", arguments: args }),
+					).toBeNull()
+					expect(log).toHaveBeenCalled()
+					expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic-marker")
+				} finally {
+					log.mockRestore()
+				}
+			},
+		)
 		describe("legacy follow-up suggestions", () => {
 			const parse = (question: string, follow_up?: unknown) =>
 				NativeToolCallParser.parseToolCall({

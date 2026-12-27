@@ -91,7 +91,9 @@ export async function handleDeleteSkill(
 			throw new Error(t("skills:errors.manager_unavailable"))
 		}
 
-		await skillsManager.deleteSkill(skillName, source, skillMode)
+		if (message.skillId !== undefined)
+			await skillsManager.deleteSkill(skillName, source, skillMode, message.skillId)
+		else await skillsManager.deleteSkill(skillName, source, skillMode)
 
 		// Send updated skills list
 		const skills = skillsManager.getSkillsMetadata()
@@ -162,7 +164,7 @@ export async function handleUpdateSkillModes(
 			throw new Error(t("skills:errors.manager_unavailable"))
 		}
 
-		await skillsManager.updateSkillModes(skillName, source, newModeSlugs)
+		await skillsManager.updateSkillModes(skillName, source, newModeSlugs, message.skillId)
 
 		// Send updated skills list
 		const skills = skillsManager.getSkillsMetadata()
@@ -194,7 +196,10 @@ export async function handleOpenSkillFile(provider: ClineProvider, message: Webv
 		}
 
 		// Find skill by name and source (skills may have modeSlugs arrays now)
-		const skill = skillsManager.findSkillByNameAndSource(skillName, source)
+		const skill =
+			message.skillId !== undefined
+				? skillsManager.findSkillByNameAndSource(skillName, source, message.skillId)
+				: skillsManager.findSkillByNameAndSource(skillName, source)
 		if (!skill) {
 			throw new Error(t("skills:errors.skill_not_found", { name: skillName }))
 		}

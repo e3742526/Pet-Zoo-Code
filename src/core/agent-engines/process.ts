@@ -30,24 +30,47 @@ export function nativeEnvironment(): NodeJS.ProcessEnv {
 		const value = process.env[key]
 		if (value !== undefined) env[key] = value
 	}
+	// A GUI extension host can lack both the provider and its Node interpreter.
+	if (process.platform !== "win32") {
+		const paths = (env.PATH ?? "/usr/bin:/bin").split(path.delimiter).filter(path.isAbsolute)
+		paths.push(path.join(homedir(), ".local", "bin"), path.join(homedir(), ".local", "node", "bin"))
+		env.PATH = [...new Set(paths)].join(path.delimiter)
+	}
 	return env
 }
 
-export async function installedRuntime(name: string, version: string): Promise<string> {
-	for (const directory of (process.env.PATH ?? "").split(path.delimiter).filter(path.isAbsolute)) {
+type NativeCLI = "claude" | "codex"
+
+// Keep the original qualified builds. Admit stable patches in the newly checked
+// protocol lines, but never reuse one version's session identity for another.
+export function runtimeVersion(name: NativeCLI, output: string): string {
+	const match =
+		name === "codex"
+			? /^codex-cli (0\.159\.0|0\.180\.(?:0|[1-9]\d*))$/.exec(output.trim())
+			: /^(2\.1\.(?:0|[1-9]\d*)) \(Claude Code\)$/.exec(output.trim())
+	const version = match?.[1]
+	if (!version || (name === "claude" && version !== "2.1.284" && Number(version.split(".")[2]) < 358)) {
+		const supported =
+			name === "codex" ? "Codex 0.180.x or 0.159.0" : "Claude Code 2.1.358 or later in 2.1, or 2.1.284"
+		throw new Error(`Use ${supported}. Check the CLI on the extension host PATH.`)
+	}
+	return version
+}
+
+export async function installedRuntime(name: NativeCLI): Promise<{ executable: string; version: string }> {
+	const env = nativeEnvironment()
+	for (const directory of (env.PATH ?? "").split(path.delimiter).filter(path.isAbsolute)) {
 		const candidate = path.join(directory, name)
 		try {
 			await access(candidate, constants.X_OK)
 		} catch {
 			continue
 		}
-		const { stdout } = await run(candidate, ["--version"], { env: nativeEnvironment(), timeout: 5000 })
-		const installed = stdout.match(/\b\d+\.\d+\.\d+(?:-[\w.-]+)?\b/)?.[0]
-		if (installed !== version)
-			throw new Error(`Use ${name} ${version}. Detected ${installed ?? "an unknown version"}.`)
-		return realpath(candidate)
+		const executable = await realpath(candidate)
+		const { stdout } = await run(executable, ["--version"], { env, timeout: 5000 })
+		return { executable, version: runtimeVersion(name, stdout) }
 	}
-	throw new Error(`Install ${name} ${version} and make it available on the extension host PATH.`)
+	throw new Error(`Install ${name} and make it available on the extension host PATH.`)
 }
 
 export async function runtimeStatus(

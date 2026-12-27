@@ -10,7 +10,7 @@ Implemented for local qualification. The delivery is based on the clean `main` c
 
 ## Decision
 
-- Use the installed Codex `0.159.0` app-server over stdio and the installed Claude Code `2.1.284` executable over the stream-json control protocol on stdio. Use the user-owned authentication route, with explicit billing route selection and no fallback. Keep both executables outside the VSIX.
+- Use the installed Codex app-server over stdio and the installed Claude Code executable over the stream-json control protocol on stdio. The [setup guide](../../native-agent-engines.md#set-up-a-native-engine) lists the current release lines. Match the exact build on resume and limit the SDK identity exception to the original Claude build. Use the user-owned authentication route, with explicit billing route selection and no fallback. Keep both executables outside the VSIX.
 - Bind native records to the profile ID, engine, route, effective model, hashed account scope, runtime version, host, and canonical workspace. Record the native session ID separately. Absent engine fields use Dory. An unknown engine opens in a read-only view.
 - Validate a new draft with the current profile and host policy. Validate each native turn against the persisted connection and workspace. A bounded probe checks setup without running a prompt. Profile preferences pass through the provider schema and import/export.
 - Let the native runtime execute tools. Render observations as text. Keep approval requests separate from observations and scope them to one operation. Use workspace-write for Codex and Claude's default permission mode. Keep Dory-specific modes, automatic approvals, tool lists, and checkpoints out of native controls.

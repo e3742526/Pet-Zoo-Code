@@ -4,13 +4,15 @@ Dory runs its own tools, modes, and task controls by default. A supported provid
 
 ## Set up a native engine
 
-Use a trusted local workspace on macOS or Linux. Install the matching CLI and make it available on the extension host's PATH. When VS Code cannot find the executable, open VS Code from a shell that can run the CLI.
+Use a trusted local workspace on macOS or Linux. Install the matching CLI. Dory checks the first executable on the extension host PATH. On macOS and Linux it also searches `~/.local/bin` and `~/.local/node/bin` in that order.
 
 | Profile       | Native engine | CLI version         | Billing route                                                                                                       |
 | ------------- | ------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| OpenAI Codex  | Codex         | Codex CLI 0.159.0   | Sign in to Codex with your ChatGPT account. Usage goes to that account and workspace.                               |
-| OpenAI Native | Codex         | Codex CLI 0.159.0   | Select direct OpenAI API billing. Codex uses the API key saved for this profile.                                    |
-| Anthropic     | Claude Agent  | Claude Code 2.1.284 | Sign in to Claude Code with your Claude account, or select direct Anthropic API billing and supply the profile key. |
+| OpenAI Codex  | Codex         | Codex CLI 0.180.x   | Sign in to Codex with your ChatGPT account. Usage goes to that account and workspace.                               |
+| OpenAI Native | Codex         | Codex CLI 0.180.x   | Select direct OpenAI API billing. Codex uses the API key saved for this profile.                                    |
+| Anthropic     | Claude Agent  | Claude Code 2.1.358+ | Sign in to Claude Code with your Claude account, or select direct Anthropic API billing and supply the profile key. |
+
+Use stable patches in the Codex 0.180 and Claude Code 2.1 lines. Claude Code must be at least 2.1.358. The original Codex 0.159.0 and Claude Code 2.1.284 builds also remain supported. Dory records the exact version for each session. After an upgrade, use a new task or a reviewed handoff if the old session cannot resume.
 
 Both CLI executables come from the user installation. The VSIX does not include them. Dory starts Claude Code with `--input-format stream-json --output-format stream-json` and sends its requests through that connection. Dory sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`. Claude Code then runs each command in the foreground of the turn. Dory uses the Anthropic-published executable with the user's own account or key. Anthropic's terms apply to the usage and distribution. See the [Claude Code legal and compliance guidance](https://code.claude.com/docs/en/legal-and-compliance).
 

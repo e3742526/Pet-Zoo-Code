@@ -17,9 +17,8 @@ import {
 } from "./process"
 import type { AgentRoute, NativeOutput, NativeRuntime } from "./runtime"
 
-const VERSION = "2.1.284"
 /** Identity recorded by sessions that Dory started through Claude Agent SDK 0.3.284 with the same CLI. */
-const SDK_IDENTITY = `${VERSION} / SDK 0.3.284`
+const SDK_IDENTITY = "2.1.284 / SDK 0.3.284"
 const DISALLOWED_TOOLS = ["EnterPlanMode", "ExitPlanMode", "Agent", "Task"]
 const statusSchema = z.object({
 	loggedIn: z.boolean(),
@@ -206,7 +205,7 @@ function parsed<T>(schema: z.ZodType<T>, message: ClaudeMessage): T {
 }
 
 export async function openClaude(route: AgentRoute, nativeId?: string): Promise<NativeRuntime> {
-	const executable = await installedRuntime("claude", VERSION)
+	const { executable, version } = await installedRuntime("claude")
 	await assertDirectClaudeProject(route.cwd)
 	const env = nativeEnvironment()
 	env.ANTHROPIC_BASE_URL = "https://api.anthropic.com"
@@ -320,7 +319,12 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 			throw new Error("Claude Code does not list this model. Select a model available in Claude Code.")
 		}
 		return {
-			identity: { accountScope, version: VERSION, compatibleVersions: [SDK_IDENTITY], images: true },
+			identity: {
+				accountScope,
+				version,
+				compatibleVersions: version === "2.1.284" ? [SDK_IDENTITY] : [],
+				images: true,
+			},
 			async run(expectedId, text, images, sink, bind) {
 				if (expectedId !== nativeId) throw new Error("The Claude session changed.")
 				if (stopping) return "interrupted"
@@ -349,7 +353,7 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 							const init = parsed(initEventSchema, event)
 							if (
 								init.cwd !== route.cwd ||
-								init.claude_code_version !== VERSION ||
+								init.claude_code_version !== version ||
 								init.permissionMode !== "default" ||
 								init.model !== route.model ||
 								init.apiKeySource !== (route.route === "api-key" ? "ANTHROPIC_API_KEY" : "none")

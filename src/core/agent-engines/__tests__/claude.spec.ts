@@ -80,10 +80,12 @@ describe("Claude Code stream-json adapter", () => {
 		await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 	})
 
-	async function workspace(files: Record<string, string> = {}) {
+	async function workspace(files: Record<string, string> = {}, version = "2.1.284") {
 		const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "dory-claude-test-")))
 		directories.push(cwd)
-		await writeFile(path.join(cwd, "claude"), `#!${process.execPath}\n${fake}`, { mode: 0o700 })
+		await writeFile(path.join(cwd, "claude"), `#!${process.execPath}\n${fake.replaceAll("2.1.284", version)}`, {
+			mode: 0o700,
+		})
 		for (const [name, content] of Object.entries(files)) await writeFile(path.join(cwd, name), content)
 		vi.stubEnv("PATH", cwd + path.delimiter + process.env.PATH)
 		const route = {
@@ -200,6 +202,18 @@ describe("Claude Code stream-json adapter", () => {
 		await expect(openClaude(route)).rejects.toThrow(
 			"Claude Code reported a different authentication or billing route.",
 		)
+	})
+
+	it("keeps the old SDK resume exception specific to its CLI build", async () => {
+		const { route } = await workspace({}, "2.1.358")
+		const runtime = await openClaude(route)
+		try {
+			expect(runtime.identity.version).toBe("2.1.358")
+			expect(canResume("2.1.284 / SDK 0.3.284", runtime.identity)).toBe(false)
+			expect(canResume("2.1.284", runtime.identity)).toBe(false)
+		} finally {
+			await runtime.close()
+		}
 	})
 
 	it.each([

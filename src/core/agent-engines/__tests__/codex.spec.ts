@@ -87,10 +87,12 @@ describe("Codex app-server", () => {
 		await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 	})
 
-	async function connect() {
+	async function connect(version = "0.159.0") {
 		const cwd = await mkdtemp(path.join(tmpdir(), "dory-codex-test-"))
 		directories.push(cwd)
-		await writeFile(path.join(cwd, "codex"), `#!${process.execPath}\n${fake}`, { mode: 0o700 })
+		await writeFile(path.join(cwd, "codex"), `#!${process.execPath}\n${fake.replace("0.159.0", version)}`, {
+			mode: 0o700,
+		})
 		vi.stubEnv("PATH", cwd + path.delimiter + process.env.PATH)
 		return openCodex({
 			engine: "codex",
@@ -102,6 +104,15 @@ describe("Codex app-server", () => {
 			storage: cwd,
 		})
 	}
+
+	it("records the installed shared Codex build for resume", async () => {
+		const runtime = await connect("0.180.0")
+		try {
+			expect(runtime.identity.version).toBe("0.180.0")
+		} finally {
+			await runtime.close()
+		}
+	})
 
 	it("settles Stop when Codex acknowledges interruption without a final notice", async () => {
 		const runtime = await connect()

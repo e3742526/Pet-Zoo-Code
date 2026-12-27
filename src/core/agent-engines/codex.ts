@@ -10,7 +10,6 @@ import { observeCommand } from "../commandObservation"
 import { deferred } from "./deferred"
 
 // Validated projection of the stable types emitted by 0.159.0 generate-ts.
-const VERSION = "0.159.0"
 const accountSchema = z.object({ account: z.object({ type: z.string(), email: z.string().nullish() }).nullable() })
 const configSchema = z.object({
 	config: z.object({
@@ -71,7 +70,7 @@ const routedEvent = z.object({
 })
 
 export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
-	const executable = await installedRuntime("codex", VERSION)
+	const { executable, version } = await installedRuntime("codex")
 	const env = nativeEnvironment()
 	if (route.apiKey) {
 		env.CODEX_HOME = path.join(route.storage, "native-codex-api", fingerprint(route.profileId))
@@ -151,7 +150,7 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 		const commandsInProgress = new Set<string>()
 
 		return {
-			identity: { accountScope, version: VERSION, images: catalogModel.inputModalities.includes("image") },
+			identity: { accountScope, version, images: catalogModel.inputModalities.includes("image") },
 			async run(nativeId, text, images, output, bind) {
 				if (stopped) return "interrupted"
 				const settings = {

@@ -1,5 +1,5 @@
 import { applyLocalModels } from "@roo-code/types"
-import { lstatSync, readFileSync, watchFile, unwatchFile } from "node:fs"
+import { lstatSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
 
@@ -25,7 +25,6 @@ export function currentLocalModels() {
 }
 
 export function watchLocalModels(notify: (text: string) => void, interval = 5000) {
-	const file = catalogPath()
 	const refresh = () => {
 		const next = applyLocalModels(readCatalog())
 		if (catalog !== next) {
@@ -34,10 +33,8 @@ export function watchLocalModels(notify: (text: string) => void, interval = 5000
 		}
 	}
 	refresh()
-	if (isAbsolute(file)) watchFile(file, { interval, persistent: false }, refresh)
-	return {
-		dispose: () => {
-			if (isAbsolute(file)) unwatchFile(file, refresh)
-		},
-	}
+	// `fs.watchFile` records its first state asynchronously and can miss a change that comes before it.
+	const timer = setInterval(refresh, interval)
+	timer.unref()
+	return { dispose: () => clearInterval(timer) }
 }

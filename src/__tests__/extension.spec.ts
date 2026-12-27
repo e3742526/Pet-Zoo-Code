@@ -60,6 +60,15 @@ const { initZooCodeAuth, initializeModelCacheRefresh } = vi.hoisted(() => ({
 }))
 vi.mock("../services/zoo-code-auth", () => ({ initZooCodeAuth }))
 
+const { watchLocalModels, disposeLocalModels } = vi.hoisted(() => {
+	const disposeLocalModels = vi.fn()
+	return {
+		disposeLocalModels,
+		watchLocalModels: vi.fn((_notify: (text: string) => void) => ({ dispose: disposeLocalModels })),
+	}
+})
+vi.mock("../services/runtime-catalog", () => ({ watchLocalModels, currentLocalModels: () => "" }))
+
 const mockTelemetryServiceInstance = {
 	register: vi.fn(),
 	setProvider: vi.fn(),
@@ -512,6 +521,28 @@ describe("extension.ts", () => {
 		await activate(mockContext)
 
 		expect(dotenv.config).toHaveBeenCalledTimes(1)
+	})
+
+	test("watches the local model catalog, sends a change to each provider, and stops with the extension", async () => {
+		const { activate } = await import("../extension")
+		const { ClineProvider } = await import("../core/webview/ClineProvider")
+		const postMessageToWebview = vi.fn(async () => {})
+		// The catalog listener uses only `postMessageToWebview` of each provider.
+		const views = [{ postMessageToWebview }] as unknown as ReturnType<typeof ClineProvider.getAllInstances>
+		const getAllInstances = vi.spyOn(ClineProvider, "getAllInstances").mockReturnValue(views)
+		try {
+			await activate(mockContext)
+			expect(watchLocalModels).toHaveBeenCalledOnce()
+			const [notify] = watchLocalModels.mock.calls[0]
+			notify("catalog")
+			expect(postMessageToWebview).toHaveBeenCalledExactlyOnceWith({
+				type: "state",
+				state: { localModelCatalog: "catalog" },
+			})
+			expect(mockContext.subscriptions).toContainEqual({ dispose: disposeLocalModels })
+		} finally {
+			getAllInstances.mockRestore()
+		}
 	})
 
 	test("activates without initializing inherited services or refreshing public catalogs", async () => {

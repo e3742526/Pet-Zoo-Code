@@ -3,12 +3,33 @@ import { openAiNativeDefaultModelId, openAiNativeModels } from "../providers/ope
 
 describe("OpenAI native models", () => {
 	it.each([
-		{ modelId: "gpt-6.3-astra", inputPrice: 8, outputPrice: 40, cacheReadsPrice: 0.4, cacheWritesPrice: 10 },
-		{ modelId: "gpt-6.2-sol", inputPrice: 2, outputPrice: 10, cacheReadsPrice: 0.1, cacheWritesPrice: 2.5 },
-		{ modelId: "gpt-6.2-astra", inputPrice: 8, outputPrice: 40, cacheReadsPrice: 0.4, cacheWritesPrice: 10 },
+		{
+			modelId: "gpt-6.3-astra",
+			codexEffort: "medium",
+			inputPrice: 8,
+			outputPrice: 40,
+			cacheReadsPrice: 0.4,
+			cacheWritesPrice: 10,
+		},
+		{
+			modelId: "gpt-6.2-sol",
+			codexEffort: "low",
+			inputPrice: 2,
+			outputPrice: 10,
+			cacheReadsPrice: 0.1,
+			cacheWritesPrice: 2.5,
+		},
+		{
+			modelId: "gpt-6.2-astra",
+			codexEffort: "low",
+			inputPrice: 8,
+			outputPrice: 40,
+			cacheReadsPrice: 0.4,
+			cacheWritesPrice: 10,
+		},
 	] as const)(
 		"publishes provider-specific windows, reasoning, and prices for $modelId",
-		({ modelId, inputPrice, outputPrice, cacheReadsPrice, cacheWritesPrice }) => {
+		({ modelId, codexEffort, inputPrice, outputPrice, cacheReadsPrice, cacheWritesPrice }) => {
 			const capabilities = {
 				maxTokens: 128_000,
 				supportsImages: true,
@@ -53,7 +74,7 @@ describe("OpenAI native models", () => {
 			expect(openAiCodexModels[modelId]).toMatchObject({
 				...capabilities,
 				contextWindow: 872_000,
-				reasoningEffort: "low",
+				reasoningEffort: codexEffort,
 				inputPrice: 0,
 				outputPrice: 0,
 			})
@@ -392,4 +413,19 @@ describe("OpenAI Codex models", () => {
 			description: "GPT-6 Luna: The fastest, most affordable member of the GPT-6 family via ChatGPT subscription",
 		})
 	})
+})
+
+// The defaults that `model/list` of Codex CLI 0.180.0 reports for each visible model.
+it.each([
+	["gpt-6.3-astra", "medium"],
+	["gpt-6.2-astra", "low"],
+	["gpt-6.2-sol", "low"],
+	["gpt-6.1-terra", "low"],
+	["gpt-6.1-sol", "low"],
+	["gpt-6-astra", "medium"],
+	["gpt-6-sol", "medium"],
+	["gpt-6-luna", "medium"],
+	["gpt-5.6-luna", "medium"],
+] as const)("uses the Codex default reasoning effort of %s", (id, effort) => {
+	expect(openAiCodexModels[id].reasoningEffort).toBe(effort)
 })

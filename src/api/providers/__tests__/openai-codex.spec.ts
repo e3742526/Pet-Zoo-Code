@@ -81,7 +81,7 @@ describe("OpenAiCodexHandler.getModel", () => {
 				supportsImages: true,
 				supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 				requiredReasoningEffort: true,
-				reasoningEffort: "low",
+				reasoningEffort: "medium",
 				supportsTemperature: false,
 			},
 		})
@@ -874,7 +874,7 @@ describe("OpenAiCodexHandler Responses Lite requests", () => {
 			prompt_cache_key: "task-astra",
 			tool_choice: "auto",
 			parallel_tool_calls: false,
-			reasoning: { effort: "low", summary: "auto", context: "all_turns" },
+			reasoning: { effort: "medium", summary: "auto", context: "all_turns" },
 		})
 		expect(body).not.toHaveProperty("tools")
 		expect(body).not.toHaveProperty("instructions")

@@ -56,7 +56,14 @@ export function applyLocalModels(text: string): string {
 	for (const { id, adapter, context, window, output } of rows) {
 		function add(models: Record<string, ModelInfo>, contextWindow: number, maxTokens?: number | null) {
 			if (Object.hasOwn(models, id)) return
-			const info: ModelInfo = { contextWindow, supportsPromptCache: false, ...(maxTokens ? { maxTokens } : {}) }
+			const info: ModelInfo = {
+				contextWindow,
+				supportsPromptCache: false,
+				// Current Claude and GPT models reject a request that sets the temperature. The
+				// catalog does not record this, so a model that it adds must not send one.
+				...(adapter === "claude" || adapter === "codex" ? { supportsTemperature: false } : {}),
+				...(maxTokens ? { maxTokens } : {}),
+			}
 			models[id] = info
 			additions.push(() => {
 				if (models[id] === info) delete models[id]

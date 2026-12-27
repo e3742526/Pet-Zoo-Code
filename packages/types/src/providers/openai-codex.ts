@@ -52,6 +52,7 @@ export const openAiCodexModels = withCatalog("openAiCodex", {
 	// https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json
 	"gpt-6.3-astra": {
 		...gpt62CodexModelInfo,
+		reasoningEffort: "medium",
 		description: "GPT-6.3 Astra for complex software engineering and professional work via ChatGPT subscription",
 	},
 	"gpt-6.2-sol": {
@@ -109,7 +110,7 @@ export const openAiCodexModels = withCatalog("openAiCodex", {
 		supportsPromptCache: true,
 		supportsReasoningEffort: ["low", "medium", "high", "xhigh", "max"],
 		requiredReasoningEffort: true,
-		reasoningEffort: "low",
+		reasoningEffort: "medium",
 		inputPrice: 0,
 		outputPrice: 0,
 		supportsVerbosity: true,

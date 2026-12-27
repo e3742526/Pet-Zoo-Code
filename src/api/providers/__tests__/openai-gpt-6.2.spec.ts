@@ -11,14 +11,19 @@ vi.mock("openai", async () => {
 	return mockOpenAiResponsesClient(create)
 })
 
+// `codex: undefined` is the default effort of the model in the Codex catalog.
 const reasoningCases = [
 	{ selected: "low", native: "low", codex: "low" },
 	{ selected: "max", native: "max", codex: "max" },
-	{ selected: "none", native: "medium", codex: "low" },
-	{ selected: undefined, native: "medium", codex: "low" },
+	{ selected: "none", native: "medium", codex: undefined },
+	{ selected: undefined, native: "medium", codex: undefined },
 ] as const
 
-describe.each(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"])("%s tool requests", (apiModelId) => {
+describe.each([
+	{ apiModelId: "gpt-6.2-sol", codexDefault: "low" },
+	{ apiModelId: "gpt-6.2-astra", codexDefault: "low" },
+	{ apiModelId: "gpt-6.3-astra", codexDefault: "medium" },
+])("$apiModelId tool requests", ({ apiModelId, codexDefault }) => {
 	beforeEach(() => {
 		create.mockReset().mockImplementation(() =>
 			asyncStreamFrom([
@@ -63,7 +68,7 @@ describe.each(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"])("%s tool reques
 		expect(body).not.toHaveProperty("temperature")
 	})
 
-	it.each(reasoningCases)("Codex sends effort $codex for selection $selected", async ({ selected, codex }) => {
+	it.each(reasoningCases)("Codex sends the right effort for selection $selected", async ({ selected, codex }) => {
 		vi.spyOn(openAiCodexOAuthManager, "getAccessToken").mockResolvedValue("test-token")
 		vi.spyOn(openAiCodexOAuthManager, "getAccountId").mockResolvedValue("test-account")
 		const handler = new OpenAiCodexHandler({
@@ -76,7 +81,7 @@ describe.each(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"])("%s tool reques
 		expect(body).toMatchObject({
 			model: apiModelId,
 			service_tier: "priority",
-			reasoning: { effort: codex, context: "all_turns" },
+			reasoning: { effort: codex ?? codexDefault, context: "all_turns" },
 			input: expect.arrayContaining([
 				expect.objectContaining({
 					type: "additional_tools",

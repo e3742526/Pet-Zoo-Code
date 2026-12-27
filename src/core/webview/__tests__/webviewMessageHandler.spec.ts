@@ -1990,6 +1990,8 @@ describe("webviewMessageHandler - mcpEnabled", () => {
 	})
 
 	it("delegates enable=true to McpHub and posts updated state", async () => {
+		vi.mocked(mockClineProvider.contextProxy.getValue).mockReturnValueOnce(false)
+
 		await webviewMessageHandler(mockClineProvider, {
 			type: "updateSettings",
 			updatedSettings: { mcpEnabled: true },
@@ -2002,6 +2004,8 @@ describe("webviewMessageHandler - mcpEnabled", () => {
 	})
 
 	it("delegates enable=false to McpHub and posts updated state", async () => {
+		vi.mocked(mockClineProvider.contextProxy.getValue).mockReturnValueOnce(true)
+
 		await webviewMessageHandler(mockClineProvider, {
 			type: "updateSettings",
 			updatedSettings: { mcpEnabled: false },
@@ -2015,6 +2019,7 @@ describe("webviewMessageHandler - mcpEnabled", () => {
 
 	it("handles missing McpHub instance gracefully and still posts state", async () => {
 		;(mockClineProvider as any).getMcpHub = vi.fn().mockReturnValue(undefined)
+		vi.mocked(mockClineProvider.contextProxy.getValue).mockReturnValueOnce(false)
 
 		await webviewMessageHandler(mockClineProvider, {
 			type: "updateSettings",

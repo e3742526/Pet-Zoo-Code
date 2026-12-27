@@ -671,6 +671,7 @@ describe("importExport", () => {
 			// Create a mock provider for the test
 			const mockProvider = {
 				settingsImportedAt: 0,
+				getMcpHub: () => undefined,
 				postStateToWebview: vi.fn().mockResolvedValue(undefined),
 				postStateToWebviewWithoutTaskHistory: vi.fn().mockResolvedValue(undefined),
 			}
@@ -954,6 +955,7 @@ describe("importExport", () => {
 				const seenImportedAt: Array<number | undefined> = []
 				const mockProvider = {
 					settingsImportedAt: undefined as number | undefined,
+					getMcpHub: () => undefined,
 					postStateToWebview: vi.fn().mockImplementation(async () => {
 						seenImportedAt.push(mockProvider.settingsImportedAt)
 					}),
@@ -1030,6 +1032,7 @@ describe("importExport", () => {
 				const seenImportedAt: Array<number | undefined> = []
 				const mockProvider = {
 					settingsImportedAt: undefined as number | undefined,
+					getMcpHub: () => undefined,
 					postStateToWebview: vi.fn().mockImplementation(async () => {
 						seenImportedAt.push(mockProvider.settingsImportedAt)
 					}),
@@ -1048,6 +1051,56 @@ describe("importExport", () => {
 				expect(seenImportedAt).toHaveLength(1)
 				expect(seenImportedAt[0]).toBeGreaterThan(0)
 				expect(mockProvider.settingsImportedAt).toBeUndefined()
+			})
+
+			it.each([
+				{ stored: true, imported: false, calls: [[false]] },
+				{ stored: undefined, imported: false, calls: [[false]] },
+				{ stored: false, imported: true, calls: [[true]] },
+				{ stored: true, imported: true, calls: [] },
+				{ stored: false, imported: undefined, calls: [] },
+			])("tells the MCP hub when an import moves the switch from $stored to $imported", async (testCase) => {
+				const { stored, imported, calls } = testCase
+				const settings: Record<string, unknown> = { mcpEnabled: stored }
+				vi.mocked(mockContextProxy.getValue).mockImplementation((key: string) => settings[key])
+				vi.mocked(mockContextProxy.setValues).mockImplementation(async (values) => {
+					Object.assign(settings, values)
+				})
+				vi.mocked(fs.access).mockResolvedValue(undefined)
+				vi.mocked(fs.readFile).mockResolvedValue(
+					JSON.stringify({
+						providerProfiles: {
+							currentApiConfigName: "default",
+							apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
+						},
+						globalSettings: { mcpEnabled: imported },
+					}),
+				)
+				mockProviderSettingsManager.export.mockResolvedValue({
+					currentApiConfigName: "default",
+					apiConfigs: { default: { apiProvider: providerIdentifiers.anthropic, id: "default-id" } },
+				})
+				const storedAtCall: unknown[] = []
+				const handleMcpEnabledChange = vi.fn(async (_enabled: boolean) => {
+					storedAtCall.push(settings.mcpEnabled)
+				})
+
+				await importSettingsWithFeedback(
+					{
+						providerSettingsManager: mockProviderSettingsManager,
+						contextProxy: mockContextProxy,
+						customModesManager: mockCustomModesManager,
+						provider: {
+							postStateToWebview: vi.fn().mockResolvedValue(undefined),
+							getMcpHub: () => ({ handleMcpEnabledChange }),
+						},
+					},
+					"/mock/path/settings.json",
+				)
+
+				expect(handleMcpEnabledChange.mock.calls).toEqual(calls)
+				// The hub reads the stored value, so the import must store it first.
+				expect(storedAtCall).toEqual(calls.flat())
 			})
 
 			it("should handle multiple profiles with mixed valid and invalid providers", async () => {
@@ -1301,6 +1354,7 @@ describe("importExport", () => {
 
 				const mockProvider = {
 					settingsImportedAt: 0,
+					getMcpHub: () => undefined,
 					postStateToWebview: vi.fn().mockResolvedValue(undefined),
 				}
 
@@ -1570,6 +1624,7 @@ describe("importExport", () => {
 
 				const mockProvider = {
 					settingsImportedAt: 0,
+					getMcpHub: () => undefined,
 					postStateToWebview: vi.fn().mockResolvedValue(undefined),
 				}
 

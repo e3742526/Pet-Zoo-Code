@@ -21,6 +21,7 @@ import { ContextProxy } from "./ContextProxy"
 import { CustomModesManager } from "./CustomModesManager"
 import { downgradeLegacyRooConfig, ROUTER_REMOVAL_IMPORT_WARNING } from "./routerRemoval"
 import { resolveDefaultSaveUri, saveLastExportPath } from "../../utils/export"
+import type { McpHub } from "../../services/mcp/McpHub"
 import { t } from "../../i18n"
 
 export type ImportOptions = {
@@ -37,6 +38,7 @@ type ImportWithProviderOptions = ImportOptions & {
 	provider: {
 		settingsImportedAt?: number
 		postStateToWebview: () => Promise<void>
+		getMcpHub: () => Pick<McpHub, "handleMcpEnabledChange"> | undefined
 	}
 }
 
@@ -376,6 +378,7 @@ export const importSettingsWithFeedback = async (
 	{ providerSettingsManager, contextProxy, customModesManager, provider }: ImportWithProviderOptions,
 	filePath?: string,
 ) => {
+	const wasMcpEnabled = contextProxy.getValue("mcpEnabled") ?? true
 	let result
 
 	if (filePath) {
@@ -396,6 +399,12 @@ export const importSettingsWithFeedback = async (
 		}
 	} else {
 		result = await importSettings({ providerSettingsManager, contextProxy, customModesManager })
+	}
+
+	// The import stores the MCP switch directly, so tell the hub when the switch moves.
+	const mcpEnabled = contextProxy.getValue("mcpEnabled") ?? true
+	if (mcpEnabled !== wasMcpEnabled) {
+		await provider.getMcpHub()?.handleMcpEnabledChange(mcpEnabled)
 	}
 
 	if (result.success) {

@@ -941,12 +941,17 @@ export const webviewMessageHandler = async (
 					} else if (key === "execaShellPath") {
 						Terminal.setExecaShellPath(value as string | undefined)
 					} else if (key === "mcpEnabled") {
-						newValue = value ?? true
-						const mcpHub = provider.getMcpHub()
+						const mcpEnabled = typeof value === "boolean" ? value : true
+						const wasMcpEnabled = getGlobalState("mcpEnabled") ?? true
 
-						if (mcpHub) {
-							await mcpHub.handleMcpEnabledChange(newValue as boolean)
+						// The hub reads the stored value when it connects servers, so store it first.
+						await provider.contextProxy.setValue("mcpEnabled", mcpEnabled)
+
+						// Each Save sends this key. Restart the servers only when the switch moves.
+						if (mcpEnabled !== wasMcpEnabled) {
+							await provider.getMcpHub()?.handleMcpEnabledChange(mcpEnabled)
 						}
+						continue
 					} else if (key === "experiments") {
 						if (!value) {
 							continue

@@ -5444,8 +5444,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						(block) => block.type === "tool_use" || block.type === "mcp_tool_use",
 					)
 					if (didToolUse && this.presentationFailure && !this.hasCompleteToolResultsForCurrentTurn()) {
-						await this.say("error", t("common:errors.tool_turn_failed"))
-						return false
+						const resumedContent = await this.pauseAfterFailedToolTurn()
+						if (!resumedContent) return true
+						stack.push({ userContent: resumedContent, includeFileDetails: false })
+						continue
 					}
 
 					if (!didToolUse) {
@@ -5609,6 +5611,46 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 		// If we exit the while loop normally (stack is empty), return false
 		return false
+	}
+
+	/**
+	 * Stops after a tool turn that has no result for some calls, and waits for the user.
+	 * Saves the finished results first, so a resume does not repeat completed actions.
+	 *
+	 * @returns the content of the next request, or undefined when the user does not resume
+	 */
+	private async pauseAfterFailedToolTurn(): Promise<Anthropic.Messages.ContentBlockParam[] | undefined> {
+		const lastMessage = this.apiConversationHistory.at(-1)
+		// A delegation can save the results of this turn before the failure. Do not save them again.
+		if (lastMessage?.role === "assistant" && Array.isArray(lastMessage.content)) {
+			const finishedIds = new Set(
+				this.userMessageContent.flatMap((block) => (block.type === "tool_result" ? [block.tool_use_id] : [])),
+			)
+			for (const block of lastMessage.content) {
+				if (block.type === "tool_use" && !finishedIds.has(block.id)) {
+					this.pushToolResultToUserContent({
+						type: "tool_result",
+						tool_use_id: block.id,
+						content:
+							"This tool call failed before it returned a result. It can be partly complete. Check the current state before you repeat it.",
+						is_error: true,
+					})
+				}
+			}
+			await this.addToApiConversationHistory({ role: "user", content: [...this.userMessageContent] })
+			this.messageCounts.user++
+		}
+		this.userMessageContent = []
+
+		await this.say("error", t("common:errors.tool_turn_failed"))
+		const { response, text, images, segments } = await this.ask("resume_task")
+		if (response === "noButtonClicked") return undefined
+
+		if (!text && !images?.length) {
+			return [{ type: "text", text: "[TASK RESUMPTION] Resuming task..." }]
+		}
+		await this.say("user_feedback", text, images)
+		return [...(text ? await this.userInputContent(text, segments) : []), ...formatResponse.imageBlocks(images)]
 	}
 
 	/**

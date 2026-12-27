@@ -1455,45 +1455,122 @@ describe("Cline", () => {
 			}
 		})
 
-		it("stops a turn after an unpaired dispatch failure without replaying the handler", async () => {
-			const task = new Task({
-				provider: mockProvider,
-				apiConfiguration: mockApiConfig,
-				task: "read a file",
-				startTask: false,
-			})
-			vi.spyOn(task.diffViewProvider, "reset").mockResolvedValue(undefined)
-			vi.spyOn(getTaskTestAccess(task), "safeEnsureModelFetched").mockResolvedValue(stubModelInfo)
-			const handler = vi.spyOn(readFileTool, "handle").mockImplementation(async (_task, block) => {
-				if (!block.partial) throw new Error("dispatch outcome unknown")
-			})
-			const say = vi.spyOn(task, "say")
-			const attempt = vi.spyOn(task, "attemptApiRequest").mockImplementation(() => {
-				getTaskTestAccess(task).requestPolicySnapshot = {
-					disabledTools: [],
-					customModes: [],
-					modelInfo: stubModelInfo,
-				}
-				return asyncStreamFrom<ApiStreamChunk>([
-					{ type: "tool_call_partial", index: 0, id: "call_failing_tool", name: "read_file" },
-					{ type: "tool_call_partial", index: 0, arguments: '{"path":"README.md"}' },
-					{ type: "text", text: "after the tool" },
-				])
-			})
-			const { default: realWait } = await vi.importActual<typeof import("p-wait-for")>("p-wait-for")
-			vi.mocked(pWaitFor).mockImplementation((condition) => realWait(condition, { interval: 1, timeout: 1_000 }))
-			try {
-				await expect(task.recursivelyMakeClineRequests([{ type: "text", text: "read a file" }])).resolves.toBe(
-					false,
-				)
-				expect(handler.mock.calls.filter(([, block]) => !block.partial)).toHaveLength(1)
-				expect(attempt).toHaveBeenCalledOnce()
-				expect(say).toHaveBeenCalledWith("error", expect.any(String))
-				expect(task.dispatchState).toBe(DispatchState.IDLE)
-			} finally {
-				vi.mocked(pWaitFor).mockImplementation(async () => {})
-				handler.mockRestore()
+		describe("after a tool turn fails without all its results", () => {
+			const failedResult = {
+				type: "tool_result",
+				tool_use_id: "call_second",
+				content: expect.stringContaining("failed before it returned a result"),
+				is_error: true,
 			}
+			const finishedResult = {
+				type: "tool_result",
+				tool_use_id: "call_first",
+				content: "File: README.md\nfinished",
+			}
+
+			afterEach(() => {
+				vi.mocked(pWaitFor).mockImplementation(async () => {})
+			})
+
+			const runFailedTurn = async (paths: string[]) => {
+				const task = new Task({
+					provider: mockProvider,
+					apiConfiguration: mockApiConfig,
+					task: "read the files",
+					startTask: false,
+				})
+				vi.spyOn(task.diffViewProvider, "reset").mockResolvedValue(undefined)
+				vi.spyOn(getTaskTestAccess(task), "safeEnsureModelFetched").mockResolvedValue(stubModelInfo)
+				const handler = vi.spyOn(readFileTool, "handle").mockImplementation(async (_task, block, callbacks) => {
+					if (block.partial) return
+					if (block.params.path !== "README.md") throw new Error("dispatch outcome unknown")
+					callbacks.pushToolResult("File: README.md\nfinished")
+				})
+				const ids = paths.length === 1 ? ["call_second"] : ["call_first", "call_second"]
+				const attempt = vi
+					.spyOn(task, "attemptApiRequest")
+					.mockImplementationOnce(() => {
+						getTaskTestAccess(task).requestPolicySnapshot = {
+							disabledTools: [],
+							customModes: [],
+							modelInfo: stubModelInfo,
+						}
+						return asyncStreamFrom<ApiStreamChunk>(
+							paths.flatMap((path, index) => [
+								{ type: "tool_call_partial" as const, index, id: ids[index], name: "read_file" },
+								{ type: "tool_call_partial" as const, index, arguments: JSON.stringify({ path }) },
+							]),
+						)
+					})
+					// End the loop at the second request.
+					.mockImplementation(() => {
+						throw new Error("next request reached")
+					})
+				const say = vi.spyOn(task, "say")
+				const { default: realWait } = await vi.importActual<typeof import("p-wait-for")>("p-wait-for")
+				vi.mocked(pWaitFor).mockImplementation((condition) =>
+					realWait(condition, { interval: 1, timeout: 1_000 }),
+				)
+
+				const loop = getTaskTestAccess(task).initiateTaskLoop([{ type: "text", text: "read the files" }])
+				await vi.waitFor(() => expect(task.clineMessages.at(-1)?.ask).toBe("resume_task"))
+				return { task, attempt, say, loop, handler }
+			}
+
+			it("saves the finished results and sends no request before the user replies", async () => {
+				const { task, attempt, say, loop, handler } = await runFailedTurn(["README.md", "package.json"])
+
+				expect(attempt).toHaveBeenCalledOnce()
+				expect(handler.mock.calls.filter(([, block]) => !block.partial)).toHaveLength(2)
+				expect(say.mock.calls.filter(([type]) => type === "error")).toHaveLength(1)
+				expect(task.dispatchState).toBe(DispatchState.IDLE)
+				expect(task.apiConversationHistory.at(-1)).toMatchObject({
+					role: "user",
+					content: [finishedResult, failedResult],
+				})
+
+				task.handleWebviewAskResponse("noButtonClicked")
+				await loop
+				expect(attempt).toHaveBeenCalledOnce()
+			})
+
+			it("saves an error result when the only tool call fails", async () => {
+				const { task, attempt, loop } = await runFailedTurn(["package.json"])
+
+				expect(task.apiConversationHistory.at(-1)).toMatchObject({ role: "user", content: [failedResult] })
+
+				task.handleWebviewAskResponse("noButtonClicked")
+				await loop
+				expect(attempt).toHaveBeenCalledOnce()
+			})
+
+			it.each([
+				{ response: "messageResponse" as const, text: "use the other file", expected: "use the other file" },
+				{ response: "yesButtonClicked" as const, text: "check it first", expected: "check it first" },
+				{ response: "yesButtonClicked" as const, text: undefined, expected: "[TASK RESUMPTION]" },
+			])("continues once after $response with text $text", async ({ response, text, expected }) => {
+				const { task, attempt, say, loop } = await runFailedTurn(["README.md", "package.json"])
+
+				task.handleWebviewAskResponse(response, text)
+				await loop
+
+				expect(attempt).toHaveBeenCalledTimes(2)
+				const [results, reply] = task.apiConversationHistory.slice(-2)
+				expect(results).toMatchObject({ role: "user", content: [finishedResult, failedResult] })
+				expect(reply).toMatchObject({ role: "user" })
+				expect(JSON.stringify(reply.content)).toContain(expected)
+				expect(JSON.stringify(reply.content)).not.toContain("tool_result")
+				expect(say.mock.calls.filter(([type]) => type === "user_feedback")).toHaveLength(text ? 1 : 0)
+			})
+
+			it("ends without a request when the user cancels", async () => {
+				const { task, attempt, loop } = await runFailedTurn(["README.md", "package.json"])
+
+				setAbortLatch(task, true)
+				await loop
+
+				expect(attempt).toHaveBeenCalledOnce()
+			})
 		})
 
 		it("waits for a running tool handler even when its result is already pushed", async () => {

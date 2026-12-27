@@ -4,11 +4,13 @@ import assert from "node:assert/strict"
 // `userMessageContentReady` latch, and the derived readiness check that
 // `Task.hasCompleteToolResultsForCurrentTurn()` adds to the request wait (#1883).
 // It models one assistant turn with up to two tool blocks and one trailing text block.
+// A failed turn saves its results, marks the missing ones, and waits for the user to resume
+// (`Task.pauseAfterFailedToolTurn()`).
 // Tool handlers, approvals, and timing liveness are outside this model.
 
-type Phase = "absent" | "streaming" | "final" | "running" | "resulted"
+type Phase = "absent" | "streaming" | "final" | "running" | "resulted" | "marked-failed"
 type PassStep = "block" | "running" | "settling" | "check" | "done"
-type Request = "waiting" | "released" | "started" | "aborted" | "failed"
+type Request = "waiting" | "released" | "started" | "aborted" | "failed" | "paused"
 
 interface Pass {
 	id: number
@@ -30,6 +32,8 @@ interface ModelState {
 	nextId: number
 	passes: Pass[]
 	request: Request // the request wait and the next API request
+	failedTurn: boolean // the turn ended without all its results
+	resumed: boolean // the user answered the resume prompt
 }
 
 interface Policy {
@@ -42,6 +46,7 @@ interface Policy {
 	retry: boolean
 	toolThrow: boolean // also allow a failure on a tool block before its result is pushed
 	stopOnFailure?: boolean
+	failedTurn?: "pause" | "mark-and-continue" | "continue" // what follows a failed turn
 }
 
 interface Step {
@@ -73,6 +78,8 @@ const expectedActions = [
 	"stale-unwind",
 	"poll",
 	"post-wait",
+	"settle-failure",
+	"resume",
 ] as const
 
 const legacy: Policy = {
@@ -92,6 +99,7 @@ const production: Policy = {
 	retry: true,
 	toolThrow: true,
 	stopOnFailure: true,
+	failedTurn: "pause",
 }
 const unconditionalWithRetry: Policy = { ...legacy, name: "unconditional-release-with-retry", retry: true }
 const toolThrowGap: Policy = { ...legacy, name: "tool-throw-before-result", toolThrow: true }
@@ -105,6 +113,14 @@ const injected: Array<{ policy: Policy; expected: string; detectStuck?: false }>
 	},
 	{ policy: { ...legacy, name: "no-finally-on-throw", releaseOnThrow: false }, expected: "stranded-lock" },
 	{ policy: { ...legacy, name: "no-abort-check", abortCheck: false }, expected: "continue-after-abort" },
+	{
+		policy: { ...production, name: "failed-turn-continues", failedTurn: "continue" },
+		expected: "premature-continue",
+	},
+	{
+		policy: { ...production, name: "failed-turn-skips-user", failedTurn: "mark-and-continue" },
+		expected: "unattended-continue",
+	},
 ]
 
 function initialState(): ModelState {
@@ -122,6 +138,8 @@ function initialState(): ModelState {
 		nextId: 1,
 		passes: [],
 		request: "waiting",
+		failedTurn: false,
+		resumed: false,
 	}
 }
 
@@ -183,7 +201,32 @@ function derivedReady(state: ModelState, policy: Policy): boolean {
 
 function transitions(state: ModelState, policy: Policy): Step[] {
 	const result: Step[] = []
-	if (state.request === "started" || state.request === "aborted" || state.request === "failed") return result
+	if (state.request === "started" || state.request === "aborted") return result
+
+	if (state.request === "failed") {
+		const next = clone(state)
+		next.failedTurn = true
+		next.request = policy.failedTurn === "pause" ? "paused" : "started"
+		if (policy.failedTurn !== "continue") {
+			next.phase = next.phase.map((phase, index) =>
+				kinds[index] === "tool" && phase !== "absent" && phase !== "resulted" ? "marked-failed" : phase,
+			)
+		}
+		return [{ action: "settle-failure()", state: next }]
+	}
+
+	if (state.request === "paused") {
+		const resumed = clone(state)
+		resumed.resumed = true
+		resumed.request = "started"
+		const aborted = clone(state)
+		aborted.abort = true
+		aborted.request = "aborted"
+		return [
+			{ action: "resume()", state: resumed },
+			{ action: "abort()", state: aborted },
+		]
+	}
 
 	if (state.request === "released") {
 		const next = clone(state)
@@ -321,11 +364,19 @@ function invariantViolations(state: ModelState): Array<{ invariant: string; mess
 	const violations: Array<{ invariant: string; message: string }> = []
 	const livePasses = currentPasses(state)
 	if (state.request === "started") {
-		const unresolved = [0, 1].some((index) => state.phase[index] !== "absent" && state.phase[index] !== "resulted")
+		const unresolved = [0, 1].some(
+			(index) => !["absent", "resulted", "marked-failed"].includes(state.phase[index]!),
+		)
 		if (unresolved) {
 			violations.push({
 				invariant: "premature-continue",
 				message: "next request started while a tool block has no result",
+			})
+		}
+		if (state.failedTurn && !state.resumed) {
+			violations.push({
+				invariant: "unattended-continue",
+				message: "next request started after a failed turn before the user resumed",
 			})
 		}
 		if (livePasses.length > 0) {
@@ -372,7 +423,11 @@ const landmarkPredicates: Record<string, (state: ModelState) => boolean> = {
 	"two-tool-turn-continues": (state) =>
 		state.request === "started" && state.phase[0] === "resulted" && state.phase[1] === "resulted",
 	"presenter-throw-then-continue": (state) => state.request === "started" && state.threw,
-	"missing-tool-result-stops": (state) => state.request === "failed" && state.threw,
+	"missing-tool-result-stops": (state) => state.request === "paused" && state.threw,
+	"failed-turn-keeps-finished-result": (state) =>
+		state.request === "started" && state.phase[0] === "resulted" && state.phase[1] === "marked-failed",
+	"failed-turn-resumes": (state) => state.request === "started" && state.failedTurn && state.resumed,
+	"failed-turn-cancelled": (state) => state.request === "aborted" && state.failedTurn,
 	"abort-stops-ready-turn": (state) =>
 		state.request === "aborted" && state.stream === "complete" && state.phase[0] === "resulted",
 	"stale-pass-unwinds-after-retry": (state) =>

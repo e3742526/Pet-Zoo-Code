@@ -100,20 +100,22 @@ The model maps its state to production fields as follows:
 | `latch`                    | `userMessageContentReady`                                                                                                               |
 | `epoch`                    | the per-request reset in the request loop (`Task.ts`)                                                                                   |
 | `poll` and `post-wait`     | the `pWaitFor` condition and the abort check that follows it                                                                            |
+| `failedTurn`, `resumed`    | `Task.pauseAfterFailedToolTurn()`: the saved results and the reply to its `resume_task` prompt                                          |
 
 The checker enforces these invariants in every reachable state:
 
-1. The next request never starts while a tool block has no result.
+1. The next request never starts while a tool block has no result. An error result for a failed call counts as a result.
 2. The next request never starts while a presenter pass is live.
 3. The presenter lock is never held without a live pass, including after a presenter failure.
 4. A released lock never hides a pending update, unless the task aborted or a pass failed.
 5. The next request never starts after abort.
 6. Every reachable state either can continue without abort or has started the request.
 7. A live pass always holds the lock.
+8. After a failed turn, the next request never starts before the user resumes the task.
 
-The checker also requires a terminal failure to settle an incomplete tool turn. A failure after all tool results are available permits continuation. A current presenter owns a unique dispatch token and checks it before changing turn state or releasing the lock. A known failure before execution can produce a matching error result. A failure with an uncertain execution outcome ends the turn and leaves the existing results intact.
+The checker also requires a terminal failure to settle an incomplete tool turn. A failure after all tool results are available permits continuation. A current presenter owns a unique dispatch token and checks it before changing turn state or releasing the lock. A known failure before execution can produce a matching error result. A failure with an uncertain execution outcome ends the turn. The task saves the finished results, saves an error result for each call that has no result, and waits for the user to resume.
 
-Injected policies reproduce the stale release and the wait with a missing result. Other injected failures cover latch-only readiness, an ungated wait, a single-result check, a lock stranded after failure, and a wait with no abort check. The real-presenter tests in `Task.spec.ts` and `presentAssistantMessage-custom-tool.spec.ts` exercise the production boundaries.
+Injected policies reproduce the stale release and the wait with a missing result. Other injected failures cover latch-only readiness, an ungated wait, a single-result check, a lock stranded after failure, a wait with no abort check, a failed turn that continues without all its results, and a failed turn that continues without the user. The real-presenter tests in `Task.spec.ts` and `presentAssistantMessage-custom-tool.spec.ts` exercise the production boundaries.
 
 ## Provider handoff and scheduler model
 

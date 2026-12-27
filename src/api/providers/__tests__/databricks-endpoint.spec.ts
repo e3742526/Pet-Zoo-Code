@@ -1,5 +1,7 @@
 // npx vitest run api/providers/__tests__/databricks-endpoint.spec.ts
 
+import type OpenAI from "openai"
+
 import { isDatabricksEndpoint } from "../utils/databricks-endpoint"
 import { OpenAiHandler } from "../openai"
 import { ApiHandlerOptions } from "../../../shared/api"
@@ -108,6 +110,18 @@ describe("OpenAiHandler Databricks request bodies", () => {
 	const DATABRICKS_BASE_URL = "https://adb-1111111111111111.1.azuredatabricks.net/serving-endpoints"
 	const OPENAI_BASE_URL = "https://api.openai.com/v1"
 
+	// The handler sends the tool fields only when a request has tools.
+	const TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
+		{
+			type: "function",
+			function: {
+				name: "read_file",
+				description: "Read a file",
+				parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+			},
+		},
+	]
+
 	beforeEach(() => {
 		mockCreate.mockClear()
 	})
@@ -121,12 +135,13 @@ describe("OpenAiHandler Databricks request bodies", () => {
 				handler.createMessage(
 					"system prompt",
 					[{ role: "user", content: "hello" }],
-					makeCreateMessageMetadata({ parallelToolCalls: true }),
+					makeCreateMessageMetadata({ tools: TOOLS, parallelToolCalls: true }),
 				),
 			)
 
 			expect(mockCreate).toHaveBeenCalledTimes(1)
 			const body = mockCreate.mock.calls[0][0]
+			expect(body.tools).toHaveLength(1)
 			expect(body).not.toHaveProperty("parallel_tool_calls")
 		},
 	)
@@ -138,7 +153,7 @@ describe("OpenAiHandler Databricks request bodies", () => {
 			handler.createMessage(
 				"system prompt",
 				[{ role: "user", content: "hello" }],
-				makeCreateMessageMetadata({ parallelToolCalls: false }),
+				makeCreateMessageMetadata({ tools: TOOLS, parallelToolCalls: false }),
 			),
 		)
 
@@ -155,7 +170,7 @@ describe("OpenAiHandler Databricks request bodies", () => {
 				handler.createMessage(
 					"system prompt",
 					[{ role: "user", content: "hello" }],
-					makeCreateMessageMetadata(),
+					makeCreateMessageMetadata({ tools: TOOLS }),
 				),
 			)
 

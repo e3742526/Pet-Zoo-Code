@@ -24,6 +24,7 @@ import {
 import { TelemetryService } from "@roo-code/telemetry"
 
 import { RequestyHandler } from "../../../api/providers/requesty"
+import { prepareApiConversationMessage } from "../apiConversationHistory"
 import { MODEL_FETCH_TIMEOUT_MS, Task } from "../Task"
 import { SYSTEM_PROMPT } from "../../prompts/system"
 import { createRateLimitClock } from "../RateLimitClock"
@@ -921,6 +922,40 @@ describe("Cline", () => {
 
 			expect(attempt).toHaveBeenCalledOnce()
 			expect(ask).toHaveBeenCalledExactlyOnceWith("api_req_failed", "Provider unavailable")
+		})
+
+		it("loads the replacement handler's capabilities if the profile changes during catalog lookup", async () => {
+			const task = createStreamingTask(false)
+			vi.mocked(getTaskTestAccess(task).safeEnsureModelFetched).mockRestore()
+			const fetchReplacement = vi.fn().mockResolvedValue(undefined)
+			Object.assign(task.api, {
+				ensureModelFetched: async () => {
+					task.updateApiConfiguration({ apiProvider: providerIdentifiers.gemini, geminiApiKey: "test-key" })
+					Object.assign(task.api, { ensureModelFetched: fetchReplacement })
+				},
+			})
+			const send = vi.spyOn(task, "attemptApiRequest").mockImplementation(() => {
+				throw new Error("end test")
+			})
+			await task.recursivelyMakeClineRequests([{ type: "text", text: "question" }])
+			expect(fetchReplacement).toHaveBeenCalledOnce()
+			expect(fetchReplacement).toHaveBeenCalledBefore(send)
+		})
+
+		it("saves response metadata from the streaming handler after a manual switch", async () => {
+			const task = createStreamingTask(false)
+			Object.assign(task.api, { getResponseId: () => "original-response" })
+			vi.spyOn(task, "attemptApiRequest")
+				.mockImplementationOnce(async function* () {
+					yield { type: "text", text: "original response" }
+					task.updateApiConfiguration({ apiProvider: providerIdentifiers.gemini, geminiApiKey: "test-key" })
+					Object.assign(task.api, { getResponseId: () => "unrelated-response" })
+				})
+				.mockImplementation(() => {
+					throw new Error("end test")
+				})
+			await task.recursivelyMakeClineRequests([{ type: "text", text: "question" }])
+			expect(task.apiConversationHistory.find(({ role }) => role === "assistant")?.id).toBe("original-response")
 		})
 
 		it("asks before replaying a tool call when the next stream read fails", async () => {
@@ -6487,6 +6522,66 @@ describe("Cline", () => {
 				expect(send).toHaveBeenCalledOnce()
 			})
 
+			it.each(["prompt", "backoff", "manual"] as const)(
+				"rebuilds the tool policy if the handler changes during %s",
+				async (when) => {
+					const task = await createRetryForwardingTask({ autoApprovalEnabled: when === "backoff" })
+					const previous = vi
+						.spyOn(task.api, "createMessage")
+						.mockImplementation(() => failingStream({ status: 500, message: "failed" }))
+					const replacement = vi
+						.fn<typeof task.api.createMessage>()
+						.mockReturnValue(asyncStreamFrom<ApiStreamChunk>([{ type: "text", text: "new model" }]))
+					const changeProfile = () => {
+						task.updateApiConfiguration({
+							apiProvider: providerIdentifiers.gemini,
+							geminiApiKey: "test-key",
+						})
+						vi.spyOn(task.api, "createMessage").mockImplementation(replacement)
+					}
+					const access = getTaskTestAccess(task)
+					if (when === "prompt")
+						vi.mocked(access.getSystemPrompt).mockImplementationOnce(async () => {
+							changeProfile()
+							return "old prompt"
+						})
+					if (when === "backoff")
+						vi.spyOn(access, "backoffAndAnnounce").mockImplementationOnce(async () => changeProfile())
+					if (when === "manual")
+						vi.spyOn(task, "ask").mockImplementationOnce(async () => {
+							changeProfile()
+							return { response: "yesButtonClicked" }
+						})
+					await collectStream(task.attemptApiRequest(0, retryForwardingOptions()))
+					expect(previous).toHaveBeenCalledTimes(when === "prompt" ? 0 : 1)
+					expect(replacement).toHaveBeenCalledOnce()
+					const [prompt, , metadata] = replacement.mock.calls[0]
+					expect(prompt).toBe("mock system prompt")
+					expect(metadata?.allowedFunctionNames).toBeDefined()
+					expect(metadata?.allowedFunctionNames).not.toContain("apply_diff")
+					expect(access.requestPolicySnapshot?.modelInfo?.includedTools).toContain("edit")
+				},
+			)
+
+			it("uses the task profile threshold even when another profile has focus", async () => {
+				const task = await createRetryForwardingTask()
+				task.setTaskApiConfigName("Child")
+				const state = providerStateWith({
+					currentApiConfigName: "Parent",
+					listApiConfigMeta: [
+						{ name: "Parent", id: "p" },
+						{ name: "Child", id: "c" },
+					],
+				})
+				expect(task["getCurrentProfileId"](state)).toBe("c")
+			})
+
+			it("does not yield an undefined chunk for an empty provider response", async () => {
+				const task = await createRetryForwardingTask()
+				vi.spyOn(task.api, "createMessage").mockReturnValue(asyncStreamFrom<ApiStreamChunk>([]))
+				expect(await collectStream(task.attemptApiRequest())).toEqual([])
+			})
+
 			it("forwards the caller's options to the context-window retry recursion", async () => {
 				const task = await createRetryForwardingTask()
 				vi.spyOn(getTaskTestAccess(task), "handleContextWindowExceededError").mockResolvedValue(true)
@@ -7480,6 +7575,7 @@ describe("Cline", () => {
 			expect(attemptApiRequestSpy).toHaveBeenCalledWith(0, {
 				skipProviderRateLimit: true,
 				requestModelInfo: task.cachedStreamingModel?.info,
+				onDispatch: expect.any(Function),
 			})
 			expect(task.cachedStreamingModel?.id).toBe(mockApiConfig.apiModelId)
 		})
@@ -8099,6 +8195,73 @@ describe("Cline", () => {
 				const expected = [{ role: "assistant", content: [call] }]
 				expect(requestHistory({ apiProvider }, savedMessage(saved))).toEqual(expected)
 				expect(requestHistory({ apiProvider }, savedMessage(saved, "visible"))).toEqual(expected)
+			})
+
+			it("keeps signed Anthropic thinking only on the original model and preserves calls on handoff", () => {
+				const profile = { apiProvider: providerIdentifiers.anthropic, apiModelId: "claude-sonnet-5-6" }
+				const api = {
+					createMessage: vi.fn(),
+					getModel: vi.fn(),
+					countTokens: vi.fn(),
+					getModelCacheScope: vi.fn(),
+					getThoughtSignature: () => "signature",
+				}
+				const message = prepareApiConversationMessage({
+					apiConfiguration: profile,
+					api,
+					apiConversationHistory: [],
+					reasoning: "private",
+					message: { role: "assistant", content: [call] },
+				})
+				expect(requestHistory(profile, message)).toEqual([
+					{
+						role: "assistant",
+						content: [{ type: "thinking", thinking: "private", signature: "signature" }, call],
+					},
+				])
+				const portable = [{ role: "assistant", content: [call] }]
+				expect(requestHistory({ ...profile, apiModelId: "claude-opus-4-6" }, message)).toEqual(portable)
+				expect(requestHistory({ apiProvider: providerIdentifiers.openai }, message)).toEqual(portable)
+			})
+
+			it("does not send another provider's encrypted block to a model that preserves text reasoning", () => {
+				const message = savedMessage(providerIdentifiers.openaiCodex, "visible")
+				expect(
+					requestHistory({ apiProvider: providerIdentifiers.openai }, message, {
+						...plainModel,
+						preserveReasoning: true,
+					}),
+				).toEqual([{ role: "assistant", content: [call] }])
+			})
+
+			it.each([
+				{ label: "same route", changes: {}, replay: true },
+				{ label: "model", changes: { openRouterModelId: "google/gemini-4-neon" }, replay: false },
+				{ label: "endpoint", changes: { openRouterBaseUrl: "https://example.com/v1" }, replay: false },
+				{ label: "pinned provider", changes: { openRouterSpecificProvider: "other" }, replay: false },
+			])("limits OpenRouter reasoning replay after changing $label", ({ changes, replay }) => {
+				const profile = {
+					apiProvider: providerIdentifiers.openrouter,
+					openRouterModelId: "anthropic/claude-sonnet-5.6",
+				}
+				const details = [{ type: "reasoning.encrypted", data: "opaque" }]
+				const api = {
+					createMessage: vi.fn(),
+					getModel: vi.fn(),
+					countTokens: vi.fn(),
+					getModelCacheScope: vi.fn(),
+					getReasoningDetails: () => details,
+				}
+				const message = prepareApiConversationMessage({
+					apiConfiguration: profile,
+					api,
+					apiConversationHistory: [],
+					message: { role: "assistant", content: [call] },
+				})
+				expect(requestHistory({ ...profile, ...changes }, message)).toEqual([
+					{ role: "assistant", content: [call], ...(replay ? { reasoning_details: details } : {}) },
+				])
+				expect(message.reasoning_details).toEqual(details)
 			})
 
 			it("removes a standalone encrypted item for a provider that cannot read it", () => {

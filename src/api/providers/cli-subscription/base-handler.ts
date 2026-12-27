@@ -22,6 +22,7 @@ import {
 	BUILT_IN_TOOL_TEXT_CORRECTION,
 	buildAgentPrompt,
 	buildCompletionPrompt,
+	renderConversation,
 } from "./prompt"
 import { ToolCallStreamParser, type ToolCallProtocolEvent } from "./tool-call-protocol"
 
@@ -126,11 +127,26 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 		messages: Anthropic.Messages.MessageParam[],
 		metadata?: ApiHandlerCreateMessageMetadata,
 	): ApiStream {
+		const tools = this.callableFunctions(metadata)
+		if (!tools.length) {
+			// Summaries and other text requests can quote tool calls. Never parse them as actions.
+			const prompt = buildCompletionPrompt(
+				`<zoo_system_prompt>\n${systemPrompt}\n</zoo_system_prompt>\n<conversation>\n${renderConversation(messages)}\n</conversation>`,
+			)
+			for await (const event of this.runTurnWithDirectories(
+				prompt,
+				BUILT_IN_TOOL_TEXT_CORRECTION,
+				metadata?.abortSignal,
+			)) {
+				yield event.type === "text" ? { type: "text", text: event.text } : event
+			}
+			return
+		}
 		const prompt = buildAgentPrompt(systemPrompt, messages, {
-			tools: metadata?.tools,
-			allowedFunctionNames: metadata?.allowedFunctionNames,
+			tools,
 			parallelToolCalls: metadata?.parallelToolCalls,
 		})
+		const callableNames = new Set(tools.map((tool) => tool.function.name))
 		const singleToolCall = metadata?.parallelToolCalls === false
 		const parser = new ToolCallStreamParser(this.turnEndTags)
 		const streamedOutput: string[] = []
@@ -150,6 +166,8 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 				if (event.type === "text") {
 					chunk = { type: "text", text: event.text }
 				} else {
+					// Text output can contain a well-formed tag for a tool the prompt did not offer.
+					if (!callableNames.has(event.name)) continue
 					toolCallCount++
 					chunk = {
 						type: "tool_call",
@@ -171,11 +189,7 @@ export abstract class CliSubscriptionHandler extends BaseProvider implements Sin
 			prompt,
 			BUILT_IN_TOOL_CORRECTION,
 			metadata?.abortSignal,
-			metadata?.tools?.some(
-				(tool) =>
-					tool.type === "function" &&
-					(!metadata.allowedFunctionNames || metadata.allowedFunctionNames.includes(tool.function.name)),
-			),
+			true,
 		)) {
 			if (this.turnEndTags.length && event.type !== "usage") streamedOutput.push(event.text)
 			if (event.type === "text") {

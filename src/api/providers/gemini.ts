@@ -27,6 +27,7 @@ import { getModelParams } from "../transform/model-params"
 import type { SingleCompletionHandler, ApiHandlerCreateMessageMetadata, CompletePromptOptions } from "../index"
 import { BaseProvider } from "./base-provider"
 import { NOT_PROVIDED } from "./constants"
+import { thoughtSignatureOrigin } from "./utils/thought-signature"
 import { parseVertexJsonCredentials } from "./utils/vertex-credentials"
 import {
 	createAbortError,
@@ -255,39 +256,36 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 
 	private client: GoogleGenAI
 	private lastThoughtSignature?: string
+	private readonly signatureBackend: string
 	private lastResponseId?: string
 	private readonly providerName = "Gemini"
 
 	constructor({ isVertex, ...options }: GeminiHandlerOptions) {
 		super()
 
-		this.options = options
-
-		const project = this.options.vertexProjectId ?? NOT_PROVIDED
-		const location = this.options.vertexRegion ?? NOT_PROVIDED
-		const apiKey = this.options.geminiApiKey ?? NOT_PROVIDED
-
-		const parsedVertexCredentials = parseVertexJsonCredentials(this.options.vertexJsonCredentials)
-
-		this.client = parsedVertexCredentials
-			? new GoogleGenAI({
-					vertexai: true,
-					project,
-					location,
-					googleAuthOptions: {
-						credentials: parsedVertexCredentials,
-					},
-				})
-			: this.options.vertexKeyFile
-				? new GoogleGenAI({
-						vertexai: true,
-						project,
-						location,
-						googleAuthOptions: { keyFile: this.options.vertexKeyFile },
-					})
-				: isVertex
-					? new GoogleGenAI({ vertexai: true, project, location })
-					: new GoogleGenAI({ apiKey })
+		// A saved profile can contain fields from both routes. Only the selected
+		// provider may determine credentials and the destination of the request.
+		if (!isVertex) {
+			this.options = options
+			this.signatureBackend = "gemini:" + (options.googleGeminiBaseUrl || "default")
+			this.client = new GoogleGenAI({ apiKey: options.geminiApiKey ?? NOT_PROVIDED, vertexai: false })
+			return
+		}
+		this.options = { ...options, googleGeminiBaseUrl: undefined }
+		const project = options.vertexProjectId ?? NOT_PROVIDED
+		const location = options.vertexRegion ?? NOT_PROVIDED
+		this.signatureBackend = JSON.stringify(["vertex", project, location])
+		const credentials = parseVertexJsonCredentials(options.vertexJsonCredentials)
+		this.client = new GoogleGenAI({
+			vertexai: true,
+			project,
+			location,
+			googleAuthOptions: credentials
+				? { credentials }
+				: options.vertexKeyFile
+					? { keyFile: options.vertexKeyFile }
+					: undefined,
+		})
 	}
 
 	async *createMessage(
@@ -343,8 +341,11 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			}
 		}
 
+		const signatureOrigin = this.getThoughtSignatureOrigin()
 		const contents = geminiMessages
-			.map((message) => convertAnthropicMessageToGemini(message, { includeThoughtSignatures, toolIdToName }))
+			.map((message) =>
+				convertAnthropicMessageToGemini(message, { includeThoughtSignatures, toolIdToName, signatureOrigin }),
+			)
 			.flat()
 
 		// Gemini rejects requests that end with a model turn, including on Vertex.
@@ -353,22 +354,17 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			contents.push({ role: "user", parts: [{ text: "Please continue." }] })
 		}
 
-		// Tools are always present (minimum ALWAYS_AVAILABLE_TOOLS).
-		// Google built-in tools (Grounding, URL Context) are mutually exclusive
-		// with function declarations in the Gemini API, so we always use
-		// function declarations when tools are provided.
-		const functionDeclarations = (metadata?.tools ?? []).map((tool) => ({
-			name: (tool as any).function.name,
-			description: (tool as any).function.description,
-			parametersJsonSchema: sanitizeSchemaForGemini((tool as any).function.parameters),
-		}))
-		const availableFunctionNameSet = new Set(functionDeclarations.map((declaration) => declaration.name))
-
-		const tools: GenerateContentConfig["tools"] = [
-			{
-				functionDeclarations,
-			},
-		]
+		// Keep declarations used by earlier turns when a mode changes. Omit
+		// disabled tools that the model has never called. The host still checks
+		// every call, including calls to tools retained only for history.
+		const historical = new Set(toolIdToName.values())
+		const availableFunctionNameSet = new Set(this.callableFunctions(metadata).map((tool) => tool.function.name))
+		const functionDeclarations = (metadata?.tools ?? []).flatMap((tool) => {
+			if (tool.type !== "function") return []
+			const { name, description, parameters } = tool.function
+			if (!availableFunctionNameSet.has(name) && !historical.has(name)) return []
+			return [{ name, description, parametersJsonSchema: sanitizeSchemaForGemini(parameters) }]
+		})
 
 		// Determine temperature respecting model capabilities and defaults:
 		// - If supportsTemperature is explicitly false, ignore user overrides
@@ -392,44 +388,26 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 			thinkingConfig,
 			maxOutputTokens,
 			temperature: temperatureConfig,
-			...(tools.length > 0 ? { tools } : {}),
+			...(functionDeclarations.length ? { tools: [{ functionDeclarations }] } : {}),
 		}
 
-		// Do not pass metadata.allowedFunctionNames to Gemini. Live API testing showed
-		// that allowedFunctionNames triggers a generic 400 INVALID_ARGUMENT at 26 or more
-		// names. It can also
-		// reject prior function calls if their names are absent from the current
-		// allowed list. We still pass all declarations for history compatibility;
-		// mode/tool restrictions are enforced by the tool execution layer.
-		if (metadata?.tool_choice) {
+		// Gemini can reject broad allowedFunctionNames lists (26 or more names).
+		// Only send a single name for an explicit choice of a callable tool.
+		if (functionDeclarations.length && !availableFunctionNameSet.size) {
+			config.toolConfig = { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } }
+		} else if (functionDeclarations.length && metadata?.tool_choice) {
 			const choice = metadata.tool_choice
-			let mode: FunctionCallingConfigMode
-			let allowedFunctionNames: string[] | undefined
-
-			if (choice === "auto") {
-				mode = FunctionCallingConfigMode.AUTO
-			} else if (choice === "none") {
-				mode = FunctionCallingConfigMode.NONE
-			} else if (choice === "required") {
-				// "required" means the model must call at least one tool; Gemini uses ANY for this.
-				mode = FunctionCallingConfigMode.ANY
-			} else if (typeof choice === "object" && "function" in choice && choice.type === "function") {
-				const selectedToolName = choice.function.name
-				if (availableFunctionNameSet.has(selectedToolName)) {
-					mode = FunctionCallingConfigMode.ANY
-					allowedFunctionNames = [selectedToolName]
-				} else {
-					mode = FunctionCallingConfigMode.AUTO
-				}
-			} else {
-				// Fall back to AUTO for unknown values to avoid unintentionally broadening tool access.
-				mode = FunctionCallingConfigMode.AUTO
-			}
-
+			const selected = typeof choice === "object" && choice.type === "function" ? choice.function.name : undefined
+			const required =
+				choice === "required" ||
+				!!selected ||
+				(typeof choice === "object" &&
+					choice.type === "allowed_tools" &&
+					choice.allowed_tools.mode === "required")
 			config.toolConfig = {
 				functionCallingConfig: {
-					mode,
-					...(allowedFunctionNames ? { allowedFunctionNames } : {}),
+					mode: required ? FunctionCallingConfigMode.ANY : FunctionCallingConfigMode.AUTO,
+					...(selected ? { allowedFunctionNames: [selected] } : {}),
 				},
 			}
 		}
@@ -488,7 +466,7 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 							thought?: boolean
 							text?: string
 							thoughtSignature?: string
-							functionCall?: { name: string; args: Record<string, unknown> }
+							functionCall?: { name: string; args?: Record<string, unknown> }
 						}>) {
 							// Capture thought signatures so they can be persisted into API history.
 							const thoughtSignature = part.thoughtSignature
@@ -508,10 +486,18 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 									yield { type: "reasoning", text: part.text }
 								}
 							} else if (part.functionCall) {
+								// A declaration retained for history does not grant permission to call it.
+								if (
+									(metadata?.allowedFunctionNames ||
+										metadata?.tool_choice === "none" ||
+										typeof metadata?.tool_choice === "object") &&
+									!availableFunctionNameSet.has(part.functionCall.name)
+								)
+									continue
 								// Gemini sends complete function calls in a single chunk
 								// Emit as partial chunks for consistent handling with NativeToolCallParser
 								const callId = `${part.functionCall.name}-${toolCallRequestId}-${toolCallCounter}`
-								const args = JSON.stringify(part.functionCall.args)
+								const args = JSON.stringify(part.functionCall.args ?? {})
 
 								// Emit name first
 								throwIfAborted(requestSignal)
@@ -790,6 +776,10 @@ export class GeminiHandler extends BaseProvider implements SingleCompletionHandl
 
 			throw error
 		}
+	}
+
+	public getThoughtSignatureOrigin(): string {
+		return thoughtSignatureOrigin(this.signatureBackend, this.getModel().id)
 	}
 
 	public getThoughtSignature(): string | undefined {

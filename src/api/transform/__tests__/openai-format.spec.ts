@@ -1372,6 +1372,17 @@ describe("consolidateReasoningDetails", () => {
 		expect(result.find((r) => r.index === 1)?.text).toBe("Index 1 text")
 	})
 
+	it("keeps distinct kinds of reasoning at the same index", () => {
+		const result = consolidateReasoningDetails([
+			{ type: "reasoning.text", text: "explanation", index: 0 },
+			{ type: "reasoning.encrypted", data: "signature", index: 0 },
+		])
+		expect(result).toMatchObject([
+			{ type: "reasoning.text", text: "explanation" },
+			{ type: "reasoning.encrypted", data: "signature" },
+		])
+	})
+
 	it("should handle summary blocks", () => {
 		const details: ReasoningDetail[] = [
 			{
@@ -1408,7 +1419,7 @@ describe("sanitizeGeminiMessages", () => {
 		expect(result).toEqual(messages)
 	})
 
-	it("should drop tool calls without reasoning_details for Gemini models", () => {
+	it("preserves unsigned tool calls and their results for Gemini models", () => {
 		const messages = [
 			{ role: "system", content: "You are helpful" },
 			{
@@ -1428,12 +1439,15 @@ describe("sanitizeGeminiMessages", () => {
 
 		const result = sanitizeGeminiMessages(messages, "google/gemini-3-flash-preview")
 
-		// Should have 2 messages: system and assistant (with content but no tool_calls)
-		// Tool message should be dropped
-		expect(result).toHaveLength(2)
-		expect(result[0].role).toBe("system")
-		expect(result[1].role).toBe("assistant")
-		expect((result[1] as any).tool_calls).toBeUndefined()
+		expect(result).toHaveLength(3)
+		expect(result[1]).toMatchObject({
+			tool_calls: [{ id: "call_123" }],
+			reasoning_details: [
+				{ type: "reasoning.encrypted", id: "call_123", data: "skip_thought_signature_validator" },
+			],
+		})
+		expect(result[2]).toEqual(messages[2])
+		expect(messages[1]).not.toHaveProperty("reasoning_details")
 	})
 
 	it("should filter reasoning_details to only include entries matching tool call IDs", () => {
@@ -1476,7 +1490,7 @@ describe("sanitizeGeminiMessages", () => {
 		expect(assistantMsg.reasoning_details[0].id).toBe("call_abc")
 	})
 
-	it("should drop tool calls without matching reasoning_details", () => {
+	it("keeps the whole parallel batch when Gemini signs only the first call", () => {
 		const messages = [
 			{
 				role: "assistant",
@@ -1509,16 +1523,7 @@ describe("sanitizeGeminiMessages", () => {
 
 		const result = sanitizeGeminiMessages(messages, "google/gemini-3-flash-preview")
 
-		// Should have: assistant with 1 tool_call, 1 tool message
-		expect(result).toHaveLength(2)
-
-		const assistantMsg = result[0] as any
-		expect(assistantMsg.tool_calls).toHaveLength(1)
-		expect(assistantMsg.tool_calls[0].id).toBe("call_abc")
-
-		// Only the tool result for call_abc should remain
-		expect(result[1].role).toBe("tool")
-		expect((result[1] as any).tool_call_id).toBe("call_abc")
+		expect(result).toEqual(messages)
 	})
 
 	it("should include reasoning_details without id (legacy format)", () => {

@@ -1,30 +1,18 @@
 import type { ModelInfo } from "@roo-code/types"
 
-/**
- * Apply tool preferences for models accessed through dynamic routers (OpenRouter, Requesty).
- *
- * Different model families perform better with specific tools:
- * - OpenAI models: Better results with apply_patch instead of apply_diff/write_to_file
- *
- * This function modifies the model info to apply these preferences consistently
- * across all dynamic router providers.
- *
- * @param modelId The model identifier (e.g., "openai/gpt-4", "google/gemini-2.5-pro")
- * @param info The original model info object
- * @returns A new model info object with tool preferences applied
- */
+/** Match the editing tools of the direct providers without changing the cached catalog. */
 export function applyRouterToolPreferences(modelId: string, info: ModelInfo): ModelInfo {
-	let result = info
+	const family = modelId.toLowerCase()
+	let preferred: string
+	if (family.startsWith("openai/")) preferred = "apply_patch"
+	else if (family.startsWith("google/gemini-")) preferred = "edit"
+	else if (family.startsWith("x-ai/grok-") || family.startsWith("xai/grok-")) preferred = "search_replace"
+	else return info
 
-	// For OpenAI models via routers, exclude write_to_file and apply_diff, and include apply_patch
-	// This matches the behavior of the native OpenAI provider
-	if (modelId.includes("openai")) {
-		result = {
-			...result,
-			excludedTools: [...new Set([...(result.excludedTools || []), "apply_diff", "write_to_file"])],
-			includedTools: [...new Set([...(result.includedTools || []), "apply_patch"])],
-		}
-	}
-
-	return result
+	const excluded = new Set(info.excludedTools)
+	excluded.add("apply_diff")
+	if (preferred === "apply_patch") excluded.add("write_to_file")
+	const included = new Set(info.includedTools)
+	if (!excluded.has(preferred)) included.add(preferred)
+	return { ...info, excludedTools: [...excluded], includedTools: [...included] }
 }

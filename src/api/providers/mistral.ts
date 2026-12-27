@@ -157,6 +157,7 @@ export class MistralHandler extends BaseProvider implements SingleCompletionHand
 		if (tools.length > 0) {
 			requestOptions.tools = tools
 			requestOptions.toolChoice = toolChoice ?? "auto"
+			if (metadata?.parallelToolCalls !== undefined) requestOptions.parallelToolCalls = metadata.parallelToolCalls
 		}
 
 		// The request-local controller is the provider-owned abort handle; the

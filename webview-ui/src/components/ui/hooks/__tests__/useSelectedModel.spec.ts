@@ -49,6 +49,7 @@ import {
 	deepSeekDefaultModelId,
 	deepSeekModels,
 	openRouterDefaultModelId,
+	openRouterDefaultModelInfo,
 	vscodeLlmModels,
 	githubCopilotLanguageModel,
 	vscodeLlmDefaultModelId,
@@ -459,71 +460,23 @@ describe("useSelectedModel", () => {
 			})
 		})
 
-		it("should fall back to default when configured model doesn't exist in available models", () => {
-			const specificProviderInfo: ModelInfo = {
-				maxTokens: 8192,
-				contextWindow: 16384,
-				supportsImages: true,
-				supportsPromptCache: true,
-				inputPrice: 0.001,
-				outputPrice: 0.002,
-				description: "Provider-specific description",
-			}
-
-			mockUseRouterModels.mockReturnValue({
-				data: {
-					openrouter: {
-						"anthropic/claude-sonnet-5.6": {
-							maxTokens: 8192,
-							contextWindow: 200_000,
-							supportsImages: true,
-							supportsPromptCache: true,
-							inputPrice: 3.0,
-							outputPrice: 15.0,
-							cacheWritesPrice: 3.75,
-							cacheReadsPrice: 0.3,
-						},
-					},
-					requesty: {},
-					litellm: {},
-				},
-				isLoading: false,
-				isError: false,
-			} as any)
-
-			mockUseOpenRouterModelProviders.mockReturnValue({
-				data: {
-					"test-provider": specificProviderInfo,
-				},
-				isLoading: false,
-				isError: false,
-			} as any)
-
-			const apiConfiguration: ProviderSettings = {
-				apiProvider: providerIdentifiers.openrouter,
-				openRouterModelId: "test-model", // This model doesn't exist in available models
-				openRouterSpecificProvider: "test-provider",
-			}
-
-			const wrapper = createWrapper()
-			const { result } = renderHook(() => useSelectedModel(apiConfiguration), { wrapper })
-
-			// Should fall back to provider default since "test-model" doesn't exist
-			expect(result.current.id).toBe("anthropic/claude-sonnet-5.6")
-			// Should still use specific provider info for the default model if specified
-			expect(result.current.info).toEqual({
-				...{
-					maxTokens: 8192,
-					contextWindow: 200_000,
-					supportsImages: true,
-					supportsPromptCache: true,
-					inputPrice: 3.0,
-					outputPrice: 15.0,
-					cacheWritesPrice: 3.75,
-					cacheReadsPrice: 0.3,
-				},
-				...specificProviderInfo,
-			})
+		it("uses a pinned endpoint for the configured model when the catalog omits that model", () => {
+			const info: ModelInfo = { contextWindow: 16384, supportsPromptCache: false, inputPrice: 1 }
+			mockUseRouterModels.mockReturnValue(
+				createRouterModelsResult({ openrouter: { [openRouterDefaultModelId]: openRouterDefaultModelInfo } }),
+			)
+			mockUseOpenRouterModelProviders.mockReturnValue(createOpenRouterModelProvidersResult({ pinned: info }))
+			const { result } = renderHook(
+				() =>
+					useSelectedModel({
+						apiProvider: providerIdentifiers.openrouter,
+						openRouterModelId: "vendor/custom",
+						openRouterSpecificProvider: "pinned",
+					}),
+				{ wrapper: createWrapper() },
+			)
+			expect(result.current.id).toBe("vendor/custom")
+			expect(result.current.info).toEqual(info)
 		})
 
 		it("should demonstrate the merging behavior validates the comment about missing fields", () => {
@@ -626,57 +579,41 @@ describe("useSelectedModel", () => {
 			expect(result.current.info).toEqual(baseModelInfo)
 		})
 
-		it("should fall back to default when configured model and provider don't exist", () => {
-			mockUseRouterModels.mockReturnValue({
-				data: {
-					openrouter: {
-						"anthropic/claude-sonnet-5.6": {
-							// Default model - using correct default model name
-							maxTokens: 8192,
-							contextWindow: 200_000,
-							supportsImages: true,
-							supportsPromptCache: true,
-							inputPrice: 3.0,
-							outputPrice: 15.0,
-							cacheWritesPrice: 3.75,
-							cacheReadsPrice: 0.3,
-						},
-					},
-					requesty: {},
-					litellm: {},
-				},
-				isLoading: false,
-				isError: false,
-			} as any)
+		it.each([
+			{ id: "vendor/missing", loading: false },
+			{ id: "vendor/pending", loading: true },
+			{ id: "constructor", loading: false },
+		])("reports the configured model $id without borrowing Sonnet prices", ({ id, loading }) => {
+			mockUseRouterModels.mockReturnValue(
+				createRouterModelsResult(
+					loading ? undefined : { openrouter: { [openRouterDefaultModelId]: openRouterDefaultModelInfo } },
+					{ isLoading: loading },
+				),
+			)
+			mockUseOpenRouterModelProviders.mockReturnValue(createOpenRouterModelProvidersResult({}))
+			const { result } = renderHook(
+				() => useSelectedModel({ apiProvider: providerIdentifiers.openrouter, openRouterModelId: id }),
+				{ wrapper: createWrapper() },
+			)
+			expect(result.current.id).toBe(id)
+			expect(result.current.info?.inputPrice).toBeUndefined()
+			expect(result.current.info?.contextWindow).toBe(200_000)
+			expect(result.current.isLoading).toBe(loading)
+		})
 
-			mockUseOpenRouterModelProviders.mockReturnValue({
-				data: {},
-				isLoading: false,
-				isError: false,
-			} as any)
-
-			const apiConfiguration: ProviderSettings = {
-				apiProvider: providerIdentifiers.openrouter,
-				openRouterModelId: "non-existent-model",
-				openRouterSpecificProvider: "non-existent-provider",
-			}
-
-			const wrapper = createWrapper()
-			const { result } = renderHook(() => useSelectedModel(apiConfiguration), { wrapper })
-
-			// Should fall back to provider default since "non-existent-model" doesn't exist
-			expect(result.current.id).toBe("anthropic/claude-sonnet-5.6")
-			// Should use base model info since provider doesn't exist
-			expect(result.current.info).toEqual({
-				maxTokens: 8192,
-				contextWindow: 200_000,
-				supportsImages: true,
-				supportsPromptCache: true,
-				inputPrice: 3.0,
-				outputPrice: 15.0,
-				cacheWritesPrice: 3.75,
-				cacheReadsPrice: 0.3,
-			})
+		it("loads the default model's endpoint when only the upstream provider is pinned", () => {
+			mockUseRouterModels.mockReturnValue(createRouterModelsResult({ openrouter: {} }))
+			mockUseOpenRouterModelProviders.mockReturnValue(createOpenRouterModelProvidersResult({}))
+			const { result } = renderHook(
+				() =>
+					useSelectedModel({
+						apiProvider: providerIdentifiers.openrouter,
+						openRouterSpecificProvider: "pinned",
+					}),
+				{ wrapper: createWrapper() },
+			)
+			expect(mockUseOpenRouterModelProviders).toHaveBeenLastCalledWith(openRouterDefaultModelId, undefined)
+			expect(result.current.info).toEqual(openRouterDefaultModelInfo)
 		})
 	})
 

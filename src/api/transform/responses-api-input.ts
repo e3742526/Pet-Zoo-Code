@@ -4,6 +4,62 @@ import { Anthropic } from "@anthropic-ai/sdk"
 
 export type ResponsesApiMessage = Anthropic.Messages.MessageParam | OpenAI.Responses.ResponseReasoningItem
 
+type UserPart = { type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail?: "auto" }
+type UserItem =
+	{ role: "user"; content: UserPart[] } | { type: "function_call_output"; call_id: string; output: string }
+
+/** Keep parallel function outputs together. Send their screenshots with the following user content. */
+export function formatResponsesUserContent(
+	content: Anthropic.MessageParam["content"],
+	options: { normalizeCallId?: (id: string) => string; imageDetail?: "auto" } = {},
+): UserItem[] {
+	if (typeof content === "string") return [{ role: "user", content: [{ type: "input_text", text: content }] }]
+
+	const items: UserItem[] = []
+	let pending: UserPart[] = []
+	const screenshots: UserPart[] = []
+	function imagePart(image: Anthropic.ImageBlockParam): UserPart | undefined {
+		if (image.source.type !== "base64") return undefined
+		return {
+			type: "input_image",
+			image_url: "data:" + image.source.media_type + ";base64," + image.source.data,
+			...(options.imageDetail && { detail: options.imageDetail }),
+		}
+	}
+
+	for (const part of content) {
+		if (part.type === "text") pending.push({ type: "input_text", text: part.text })
+		else if (part.type === "image") {
+			const image = imagePart(part)
+			if (image) pending.push(image)
+		} else if (part.type === "tool_result") {
+			if (pending.length > 0) {
+				items.push({ role: "user", content: pending })
+				pending = []
+			}
+			const lines: string[] = []
+			if (typeof part.content === "string") lines.push(part.content)
+			else
+				for (const block of part.content ?? []) {
+					if (block.type === "text") lines.push(block.text)
+					if (block.type !== "image") continue
+					const image = imagePart(block)
+					if (image) {
+						screenshots.push(image)
+						lines.push("(see following user message for image)")
+					}
+				}
+			items.push({
+				type: "function_call_output",
+				call_id: options.normalizeCallId?.(part.tool_use_id) ?? part.tool_use_id,
+				output: lines.join("\n") || "(empty)",
+			})
+		}
+	}
+	if (screenshots.length || pending.length) items.push({ role: "user", content: [...screenshots, ...pending] })
+	return items
+}
+
 /**
  * Converts Anthropic-format messages to the OpenAI Responses API input format.
  *
@@ -85,54 +141,7 @@ export function convertToResponsesApiInput(messages: ResponsesApiMessage[], reas
 				}
 			}
 		} else {
-			// User messages
-			const contentParts: any[] = []
-			for (const part of message.content) {
-				switch (part.type) {
-					case "text":
-						contentParts.push({ type: "input_text", text: part.text })
-						break
-					case "image":
-						if (part.source.type === "base64") {
-							contentParts.push({
-								type: "input_image",
-								detail: "auto",
-								image_url: `data:${part.source.media_type};base64,${part.source.data}`,
-							})
-						}
-						break
-					case "tool_result": {
-						// Flush any pending user content before the tool result
-						if (contentParts.length > 0) {
-							input.push({ role: "user", content: [...contentParts] })
-							contentParts.length = 0
-						}
-						// Convert tool result content
-						let output: string
-						if (typeof part.content === "string") {
-							output = part.content || "(empty)"
-						} else if (Array.isArray(part.content)) {
-							output =
-								part.content
-									.filter((c): c is Anthropic.TextBlockParam => c.type === "text")
-									.map((c) => c.text)
-									.join("\n") || "(empty)"
-						} else {
-							output = "(empty)"
-						}
-						input.push({
-							type: "function_call_output",
-							call_id: part.tool_use_id,
-							output,
-						})
-						break
-					}
-				}
-			}
-			// Flush remaining user content
-			if (contentParts.length > 0) {
-				input.push({ role: "user", content: contentParts })
-			}
+			input.push(...formatResponsesUserContent(message.content, { imageDetail: "auto" }))
 		}
 	}
 

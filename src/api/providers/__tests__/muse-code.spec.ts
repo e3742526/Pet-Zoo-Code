@@ -106,6 +106,48 @@ describe.skipIf(process.platform === "win32")("MuseCodeHandler", () => {
 		expect(record.cwd.startsWith(realpathSync(os.tmpdir()))).toBe(true)
 	})
 
+	it.each([
+		{ label: "no definitions", options: {} },
+		{ label: "no allowed names", options: { tools, allowedFunctionNames: [] } },
+		{ label: "explicit opt-out", options: { tools, tool_choice: "none" as const } },
+	])("uses text mode with $label even on a retry", async ({ options }) => {
+		const example = '<zoo_tool_call>{"name":"read_file","arguments":{}}</zoo_tool_call>'
+		await cli.script([stepCap, { lines: [started, delta(example), usage, terminal("completed")] }])
+		const chunks = await collectStream(handler().createMessage("Summarize", messages, { taskId: "t1", ...options }))
+		const retry = (await cli.records())[1].promptFile?.content
+		expect(retry).toContain("Summarize")
+		expect(retry).toContain("Read a.ts")
+		expect(retry).toContain("Do not call any tools")
+		expect(retry).not.toContain("Every reply must contain")
+		expect(chunks).toContainEqual({ type: "text", text: example })
+		expect(chunks.some((chunk) => chunk.type === "tool_call")).toBe(false)
+	})
+
+	it.each([
+		{ type: "function" as const, function: { name: "read_file" } },
+		{
+			type: "allowed_tools" as const,
+			allowed_tools: {
+				mode: "required" as const,
+				tools: [{ type: "function", function: { name: "read_file" } }],
+			},
+		},
+	])("enforces a $type restriction on the CLI prompt and returned calls", async (choice) => {
+		const attempt = (name: string) => delta('<zoo_tool_call>{"name":"' + name + '","arguments":{}}</zoo_tool_call>')
+		await cli.script({
+			lines: [started, attempt("execute_command"), attempt("read_file"), usage, terminal("completed")],
+		})
+		const chunks = await collectStream(
+			handler().createMessage("SYSTEM", messages, {
+				taskId: "task",
+				tools: [...tools, { type: "function", function: { name: "execute_command" } }],
+				tool_choice: choice,
+			}),
+		)
+		expect((await cli.records())[0].promptFile?.content).not.toContain("execute_command")
+		expect(chunks.filter((chunk) => chunk.type === "tool_call").map((chunk) => chunk.name)).toEqual(["read_file"])
+	})
+
 	it("passes the selected reasoning effort", async () => {
 		await cli.script({ lines: [started, terminal("completed")] })
 		await collectStream(

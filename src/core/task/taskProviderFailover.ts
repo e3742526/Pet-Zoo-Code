@@ -61,6 +61,7 @@ export function portableFailoverHistory(
 			id: _id,
 			assistantContentProvider: _provider,
 			reasoningProvider: _reasoningProvider,
+			reasoningOrigin: _reasoningOrigin,
 			reasoning_details: _details,
 			reasoning_content: _reasoning,
 			...portable

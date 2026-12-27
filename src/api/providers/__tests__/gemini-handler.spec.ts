@@ -21,20 +21,14 @@ describe("GeminiHandler backend support", () => {
 		mockCaptureException.mockClear()
 	})
 
-	it("createMessage uses function declarations (URL context and grounding are only for completePrompt)", async () => {
-		// URL context and grounding are mutually exclusive with function declarations
-		// in Gemini API, so createMessage only uses function declarations.
-		// URL context/grounding are only added in completePrompt.
-		const options = makeApiHandlerOptions()
-		const handler = new GeminiHandler(options)
+	it("omits empty declarations and tool controls for text requests", async () => {
+		const handler = new GeminiHandler(makeApiHandlerOptions())
 		const stub = vi.fn().mockReturnValue((async function* () {})())
-		// @ts-ignore access private client
 		handler["client"].models.generateContentStream = stub
-		await handler.createMessage("instr", [] as any).next()
+		await handler.createMessage("instr", [], { taskId: "task", tools: [], tool_choice: "auto" }).next()
 		const config = stub.mock.calls[0][0].config
-		// createMessage always uses function declarations only
-		// (tools are always present from ALWAYS_AVAILABLE_TOOLS)
-		expect(config.tools).toEqual([{ functionDeclarations: expect.any(Array) }])
+		expect(config.tools).toBeUndefined()
+		expect(config.toolConfig).toBeUndefined()
 	})
 
 	it("completePrompt passes config overrides without tools when URL context and grounding disabled", async () => {
@@ -277,7 +271,7 @@ describe("GeminiHandler backend support", () => {
 			expect(config.toolConfig).toBeUndefined()
 		})
 
-		it("should include all tools when allowedFunctionNames is provided", async () => {
+		it("omits disabled tools with no calls in history", async () => {
 			const options = makeApiHandlerOptions()
 			const handler = new GeminiHandler(options)
 			const stub = vi.fn().mockReturnValue((async function* () {})())
@@ -293,8 +287,7 @@ describe("GeminiHandler backend support", () => {
 				.next()
 
 			const config = stub.mock.calls[0][0].config
-			// All tools should be passed to the model
-			expect(config.tools[0].functionDeclarations).toHaveLength(3)
+			expect(config.tools[0].functionDeclarations).toEqual([expect.objectContaining({ name: "read_file" })])
 			expect(config.toolConfig).toBeUndefined()
 		})
 
@@ -383,7 +376,7 @@ describe("GeminiHandler backend support", () => {
 			expect(config.toolConfig.functionCallingConfig.allowedFunctionNames).toBeUndefined()
 		})
 
-		it("should fall back to tool_choice when allowedFunctionNames is empty", async () => {
+		it("omits all tools when no functions are allowed", async () => {
 			const options = makeApiHandlerOptions()
 			const handler = new GeminiHandler(options)
 			const stub = vi.fn().mockReturnValue((async function* () {})())
@@ -400,9 +393,8 @@ describe("GeminiHandler backend support", () => {
 				.next()
 
 			const config = stub.mock.calls[0][0].config
-			// Empty allowedFunctionNames should fall back to tool_choice behavior
-			expect(config.toolConfig.functionCallingConfig.mode).toBe(FunctionCallingConfigMode.AUTO)
-			expect(config.toolConfig.functionCallingConfig.allowedFunctionNames).toBeUndefined()
+			expect(config.tools).toBeUndefined()
+			expect(config.toolConfig).toBeUndefined()
 		})
 
 		it("should not set toolConfig when allowedFunctionNames is undefined and no tool_choice", async () => {

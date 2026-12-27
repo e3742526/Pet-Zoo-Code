@@ -170,6 +170,41 @@ describe("convertToResponsesApiInput", () => {
 			])
 		})
 
+		it("keeps parallel outputs together before the screenshot and follow-up text", () => {
+			const result = convertToResponsesApiInput([
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "capture",
+							content: [
+								{ type: "text", text: "Page" },
+								{ type: "image", source: { type: "base64", media_type: "image/png", data: "YWJj" } },
+							],
+						},
+						{ type: "tool_result", tool_use_id: "inspect", content: "ready" },
+						{ type: "text", text: "Review" },
+					],
+				},
+			])
+			expect(result).toEqual([
+				{
+					type: "function_call_output",
+					call_id: "capture",
+					output: "Page\n(see following user message for image)",
+				},
+				{ type: "function_call_output", call_id: "inspect", output: "ready" },
+				{
+					role: "user",
+					content: [
+						{ type: "input_image", detail: "auto", image_url: "data:image/png;base64,YWJj" },
+						{ type: "input_text", text: "Review" },
+					],
+				},
+			])
+		})
+
 		it("should flush pending user content before tool_result", () => {
 			const messages: Anthropic.Messages.MessageParam[] = [
 				{

@@ -233,6 +233,17 @@ describe("OpenRouterHandler", () => {
 			expect(result.temperature).toBe(0)
 		})
 
+		it.each([
+			["google/gemini-4-neon", "edit"],
+			["x-ai/grok-4.7", "search_replace"],
+			["openai/gpt-4o", "apply_patch"],
+		])("uses the native editing tool for %s", async (openRouterModelId, tool) => {
+			const handler = new OpenRouterHandler({ ...mockOptions, openRouterModelId })
+			const { info } = await handler.fetchModel()
+			expect(info.includedTools).toContain(tool)
+			expect(info.excludedTools).toContain("apply_diff")
+		})
+
 		it("adds excludedTools and includedTools for OpenAI models", async () => {
 			const handler = new OpenRouterHandler(
 				makeApiHandlerOptions({
@@ -400,6 +411,73 @@ describe("OpenRouterHandler", () => {
 		})
 	})
 	describe("createMessage", () => {
+		it.each([true, false])(
+			"keeps parallel Gemini calls and results across handoffs (signed = %s)",
+			async (signed) => {
+				const create = vitest.fn().mockResolvedValue(asyncStreamFrom([]))
+				stubChatCreate(create)
+				const handler = new OpenRouterHandler({ ...mockOptions, openRouterModelId: "google/gemini-4-neon" })
+				const ids = ["first", "second"]
+				const assistant = {
+					role: "assistant" as const,
+					content: ids.map((id) => ({
+						type: "tool_use" as const,
+						id,
+						name: "read_file",
+						input: { path: id },
+					})),
+					...(signed && {
+						reasoning_details: [
+							{
+								type: "reasoning.encrypted",
+								id: ids[0],
+								data: "signature",
+								format: "google-gemini-v1",
+								index: 0,
+							},
+						],
+					}),
+				}
+				await collectStream(
+					handler.createMessage("test", [
+						{ role: "user", content: "Read both files" },
+						assistant,
+						{
+							role: "user",
+							content: ids.map((id) => ({ type: "tool_result", tool_use_id: id, content: id })),
+						},
+					]),
+				)
+				expect(create.mock.lastCall?.[0].messages.slice(2)).toMatchObject([
+					{
+						role: "assistant",
+						tool_calls: ids.map((id) => ({ id })),
+						reasoning_details: [
+							{
+								id: "first",
+								type: "reasoning.encrypted",
+								data: signed ? "signature" : "skip_thought_signature_validator",
+							},
+						],
+					},
+					...ids.map((id) => ({ role: "tool", tool_call_id: id, content: id })),
+				])
+			},
+		)
+
+		it.each([false, true])("forwards parallelToolCalls=%s", async (parallelToolCalls) => {
+			const create = vitest.fn().mockResolvedValue(asyncStreamFrom([]))
+			stubChatCreate(create)
+			await collectStream(
+				new OpenRouterHandler(mockOptions).createMessage("test", [], {
+					taskId: "task",
+					tools: [{ type: "function", function: { name: "read_file" } }],
+					parallelToolCalls,
+				}),
+			)
+			expect(create.mock.lastCall?.[0]).toMatchObject({ parallel_tool_calls: parallelToolCalls })
+		})
+
 		it("keeps one routing key for a task and separates different routes and tasks", async () => {
 			const mockCreate = vitest.fn().mockImplementation(async () => asyncStreamFrom([]))
 			stubChatCreate(mockCreate)
@@ -1718,6 +1796,16 @@ describe("OpenRouterHandler", () => {
 			expect(handler.getModelCacheScope()).toEqual({ urlScoped: true, keyScoped: false, authScoped: false })
 		})
 
+		it("uses Sonnet 5.6 limits and omits sampling while discovery is unavailable", () => {
+			const handler = new OpenRouterHandler({ modelTemperature: 0.8 })
+			expect(handler.getModel()).toMatchObject({
+				id: "anthropic/claude-sonnet-5.6",
+				temperature: undefined,
+				info: { contextWindow: 1_000_000, maxTokens: 128_000, supportsReasoningEffort: true },
+			})
+			expect(handler.getModel().info).toBe(openRouterDefaultModelInfo)
+		})
+
 		it("does not fetch the catalog in the constructor", async () => {
 			const { getCatalogModel } = await import("../fetchers/modelCache")
 
@@ -1744,9 +1832,8 @@ describe("OpenRouterHandler", () => {
 				}),
 			)
 
-			// Before the pre-warm both catalogs are empty, so getModel() falls back
-			// to the hardcoded default info.
-			expect(handler.getModel().info).toBe(openRouterDefaultModelInfo)
+			// Pending discovery, do not use another model's pricing.
+			expect(handler.getModel().info.inputPrice).toBeUndefined()
 
 			await handler.ensureModelFetched()
 
@@ -1819,7 +1906,12 @@ describe("OpenRouterHandler", () => {
 			await handler.ensureModelFetched()
 
 			expect(getCatalogModel).toHaveBeenCalledOnce()
-			expect(handler.getModel()).toMatchObject({ id: "vendor/unlisted", info: openRouterDefaultModelInfo })
+			expect(handler.getModel()).toMatchObject({
+				id: "vendor/unlisted",
+				info: { contextWindow: 200_000, maxTokens: 8192 },
+			})
+			expect(handler.getModel().info.outputPrice).toBeUndefined()
+			expect(handler.getModel().info.description).toBeUndefined()
 		})
 	})
 })

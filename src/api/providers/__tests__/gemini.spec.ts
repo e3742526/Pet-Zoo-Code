@@ -19,6 +19,8 @@ import { type ModelInfo, geminiDefaultModelId, ApiProviderError } from "@roo-cod
 import { t } from "i18next"
 import type { ApiHandlerCreateMessageMetadata } from "../../index"
 import { GeminiHandler } from "../gemini"
+import { signedAssistantMessage, toolResultsMessage } from "../../../test-utils/thought-signature"
+import { GEMINI_THOUGHT_SIGNATURE_BYPASS } from "../../transform/gemini-format"
 import { asyncStreamFrom, collectStream } from "../../../test-utils/stream"
 import { makeCreateMessageMetadata } from "../../../test-utils/api"
 import { flushMacrotasks } from "../../../test-utils/timers"
@@ -69,7 +71,9 @@ describe("GeminiHandler", () => {
 
 	describe("thoughtSignature round-trip (issue #536)", () => {
 		const systemPrompt = "You are a helpful assistant"
-		const toolMetadata = { tools: [{ function: { name: "read_file", description: "", parameters: {} } }] } as any
+		const toolMetadata = makeCreateMessageMetadata({
+			tools: [{ type: "function", function: { name: "read_file", description: "", parameters: {} } }],
+		})
 
 		// Helper: build a mock async-iterable stream from chunks
 		function makeStream(chunks: unknown[]) {
@@ -94,6 +98,78 @@ describe("GeminiHandler", () => {
 			},
 			{ usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } },
 		])
+
+		it("intersects requested tools with mode permissions and emits an empty argument object", async () => {
+			mockGenerateContentStream.mockResolvedValueOnce(
+				makeStream([
+					{
+						candidates: [
+							{
+								content: {
+									parts: [{ functionCall: { name: "run" } }, { functionCall: { name: "read_file" } }],
+								},
+							},
+						],
+					},
+				]),
+			)
+			const chunks = await collectStream(
+				handler.createMessage(systemPrompt, [], {
+					...toolMetadata,
+					tools: [
+						...(toolMetadata.tools ?? []),
+						{ type: "function", function: { name: "edit" } },
+						{ type: "function", function: { name: "run" } },
+					],
+					allowedFunctionNames: ["read_file", "edit"],
+					tool_choice: {
+						type: "allowed_tools",
+						allowed_tools: {
+							mode: "required",
+							tools: [
+								{ type: "function", function: { name: "read_file" } },
+								{ type: "function", function: { name: "run" } },
+							],
+						},
+					},
+				}),
+			)
+			const { config } = mockGenerateContentStream.mock.calls[0][0]
+			expect(config.tools[0].functionDeclarations).toEqual([expect.objectContaining({ name: "read_file" })])
+			expect(config.toolConfig.functionCallingConfig.mode).toBe("ANY")
+			expect(chunks).not.toContainEqual(expect.objectContaining({ type: "tool_call_partial", name: "run" }))
+			expect(chunks).toContainEqual(expect.objectContaining({ type: "tool_call_partial", arguments: "{}" }))
+		})
+
+		it.each([
+			{ label: "same profile", options: {}, replay: true },
+			{ label: "different model", options: { apiModelId: "gemini-other" }, replay: false },
+			{ label: "different endpoint", options: { googleGeminiBaseUrl: "https://example.com" }, replay: false },
+			{ label: "Vertex", options: { isVertex: true }, replay: false },
+		])(
+			"scopes parallel call signatures to the originating model and service ($label)",
+			async ({ options, replay }) => {
+				const source = new GeminiHandler({
+					apiModelId: GEMINI_MODEL_NAME,
+					geminiApiKey: "test-key",
+					...options,
+				})
+				const origin = source.getThoughtSignatureOrigin()
+				expect(origin).not.toContain("example.com")
+				const ids = ["first", "second"]
+				mockGenerateContentStream.mockResolvedValueOnce(makeStream([]))
+				await collectStream(
+					handler.createMessage(
+						systemPrompt,
+						[signedAssistantMessage(ids, { origin, signature: "signed" }), toolResultsMessage(ids)],
+						toolMetadata,
+					),
+				)
+				const [first, second] = mockGenerateContentStream.mock.calls[0][0].contents[0].parts
+				expect(first.thoughtSignature).toBe(replay ? "signed" : GEMINI_THOUGHT_SIGNATURE_BYPASS)
+				expect(second.thoughtSignature).toBeUndefined()
+			},
+		)
 
 		it("captures thoughtSignature from the stream after turn 1", async () => {
 			;(handler["client"].models.generateContentStream as any).mockResolvedValue(turn1Response)

@@ -220,65 +220,38 @@ describe("convertAnthropicMessageToGemini", () => {
 		])
 	})
 
-	it("should preserve an empty tool result as a user function response", () => {
-		const toolIdToName = new Map([["calculator-123", "calculator"]])
-		const anthropicMessage: Anthropic.Messages.MessageParam = {
-			role: "user",
-			content: [
-				{
-					type: "tool_result",
-					tool_use_id: "calculator-123",
-					content: "",
-				},
-			],
-		}
-
-		const result = convertAnthropicMessageToGemini(anthropicMessage, { toolIdToName })
-
-		expect(result).toEqual([
-			{
+	it.each([{ content: "" }, { content: [] }, { content: undefined }])(
+		"preserves a function response for an empty result ($content)",
+		({ content }) => {
+			const toolIdToName = new Map([["calculator-123", "calculator"]])
+			const anthropicMessage: Anthropic.Messages.MessageParam = {
 				role: "user",
-				parts: [
+				content: [
 					{
-						functionResponse: {
-							name: "calculator",
-							response: { name: "calculator", content: "(empty)" },
-						},
+						type: "tool_result",
+						tool_use_id: "calculator-123",
+						content,
 					},
 				],
-			},
-		])
-	})
+			}
 
-	it("should preserve an empty tool result array as a user function response", () => {
-		const toolIdToName = new Map([["calculator-123", "calculator"]])
-		const anthropicMessage: Anthropic.Messages.MessageParam = {
-			role: "user",
-			content: [
+			const result = convertAnthropicMessageToGemini(anthropicMessage, { toolIdToName })
+
+			expect(result).toEqual([
 				{
-					type: "tool_result",
-					tool_use_id: "calculator-123",
-					content: [],
-				},
-			],
-		}
-
-		const result = convertAnthropicMessageToGemini(anthropicMessage, { toolIdToName })
-
-		expect(result).toEqual([
-			{
-				role: "user",
-				parts: [
-					{
-						functionResponse: {
-							name: "calculator",
-							response: { name: "calculator", content: "(empty)" },
+					role: "user",
+					parts: [
+						{
+							functionResponse: {
+								name: "calculator",
+								response: { name: "calculator", content: "(empty)" },
+							},
 						},
-					},
-				],
-			},
-		])
-	})
+					],
+				},
+			])
+		},
+	)
 
 	it("should convert a message with tool result as array with text only", () => {
 		const toolIdToName = new Map<string, string>()

@@ -744,6 +744,39 @@ describe("summarizeConversation", () => {
 	// Default system prompt for tests
 	const defaultSystemPrompt = "You are a helpful assistant."
 
+	it("keeps tool costs for the next turn but gives the summary no callable tools", async () => {
+		const abortSignal = new AbortController().signal
+		const tool = { type: "function" as const, function: { name: "read_file" } }
+		const result = await summarizeConversation({
+			messages: [
+				{ role: "user", content: "Read a file" },
+				{ role: "assistant", content: [{ type: "tool_use", name: "read_file", id: "call", input: {} }] },
+				{ role: "user", content: [{ type: "tool_result", tool_use_id: "call", content: "file text" }] },
+			],
+			taskId,
+			systemPrompt: defaultSystemPrompt,
+			apiHandler: mockApiHandler,
+			metadata: {
+				taskId,
+				mode: "code",
+				abortSignal,
+				tools: [tool],
+				tool_choice: "auto",
+				parallelToolCalls: true,
+				allowedFunctionNames: ["read_file"],
+			},
+		})
+		const [, history, metadata] = vi.mocked(mockApiHandler.createMessage).mock.calls[0]
+		expect(metadata).toEqual({ taskId, mode: "code", abortSignal, suppressPreviousResponseId: true })
+		expect(JSON.stringify(history)).toContain("file text")
+		expect(vi.mocked(mockApiHandler.countTokens).mock.calls[0][0]).not.toContainEqual({
+			type: "text",
+			text: JSON.stringify([tool]),
+		})
+		expect(result.summary).toBe("This is a summary")
+		expect(result.newContextTokens).toBe(200)
+	})
+
 	it.each(["before", "counting", "stream"] as const)("does not publish a summary cancelled %s", async (stage) => {
 		const controller = new AbortController()
 		const messages: ApiMessage[] = [

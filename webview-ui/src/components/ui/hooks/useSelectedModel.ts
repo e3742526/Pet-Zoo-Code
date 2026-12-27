@@ -5,6 +5,8 @@ import {
 	type ModelRecord,
 	type RouterModels,
 	OPENROUTER_DEFAULT_PROVIDER_NAME,
+	openRouterDefaultModelId,
+	resolveOpenRouterModelInfo,
 	anthropicModels,
 	bedrockModels,
 	deepSeekModels,
@@ -116,7 +118,7 @@ export const useSelectedModel = (apiConfiguration: ProviderSettings) => {
 		activeProvider === providerIdentifiers.openrouter &&
 		openRouterProvider &&
 		openRouterProvider !== OPENROUTER_DEFAULT_PROVIDER_NAME
-			? apiConfiguration.openRouterModelId
+			? apiConfiguration.openRouterModelId || openRouterDefaultModelId
 			: undefined
 	const openRouterBaseUrl =
 		activeProvider === providerIdentifiers.openrouter ? (apiConfiguration.openRouterBaseUrl ?? "") : undefined
@@ -172,7 +174,7 @@ export const useSelectedModel = (apiConfiguration: ProviderSettings) => {
 		(!needOpenRouterProviders || typeof openRouterModelProviders.data !== "undefined")
 
 	const { id, info } =
-		apiConfiguration && isReady && activeProvider
+		apiConfiguration && activeProvider && (isReady || activeProvider === providerIdentifiers.openrouter)
 			? getSelectedModel({
 					provider: activeProvider,
 					apiConfiguration,
@@ -240,24 +242,14 @@ function getSelectedModel({
 	const defaultModelId = getProviderDefaultModelId(provider, apiConfiguration)
 	switch (provider) {
 		case providerIdentifiers.openrouter: {
-			const configuredId = apiConfiguration.openRouterModelId
-			// Some proxies serve chat without publishing an OpenRouter model catalog.
-			const id =
-				apiConfiguration.openRouterBaseUrl && configuredId
-					? configuredId
-					: getValidatedModelId(configuredId, routerModels[providerIdentifiers.openrouter], defaultModelId)
-			let info = routerModels[providerIdentifiers.openrouter]?.[id]
-			const specificProvider = apiConfiguration.openRouterSpecificProvider
-
-			if (specificProvider && openRouterModelProviders[specificProvider]) {
-				// Overwrite the info with the specific provider info. Some
-				// fields are missing the model info for `openRouterModelProviders`
-				// so we need to merge the two.
-				info = info
-					? { ...info, ...openRouterModelProviders[specificProvider] }
-					: openRouterModelProviders[specificProvider]
-			}
-
+			// The host sends the configured ID even if the catalog is incomplete.
+			const id = apiConfiguration.openRouterModelId || defaultModelId
+			const info = resolveOpenRouterModelInfo(
+				id,
+				routerModels[providerIdentifiers.openrouter],
+				apiConfiguration.openRouterSpecificProvider,
+				openRouterModelProviders,
+			)
 			return { id, info }
 		}
 		case providerIdentifiers.requesty: {

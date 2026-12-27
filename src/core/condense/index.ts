@@ -371,15 +371,24 @@ export async function summarizeConversation(options: SummarizeConversationOption
 			return { ...message, content }
 		})
 		const history = transformMessagesForCondensing(maybeRemoveImageBlocks(prepared, apiHandler))
+		// Tool calls are already text here. Reserve the original definitions only for
+		// the next task turn's token count, and never continue an earlier response.
+		const summaryMetadata = metadata ? { ...metadata, suppressPreviousResponseId: true } : undefined
+		if (summaryMetadata) {
+			delete summaryMetadata.tools
+			delete summaryMetadata.tool_choice
+			delete summaryMetadata.allowedFunctionNames
+			delete summaryMetadata.parallelToolCalls
+		}
 		const requestMessages = await fitSummaryRequest(
 			history,
 			finalRequestMessage,
 			SUMMARY_PROMPT,
 			apiHandler,
-			metadata,
+			summaryMetadata,
 		)
 		if (!requestMessages || signal?.aborted) return cancelled()
-		const stream = apiHandler.createMessage(SUMMARY_PROMPT, requestMessages, metadata)
+		const stream = apiHandler.createMessage(SUMMARY_PROMPT, requestMessages, summaryMetadata)
 		const iterator = stream[Symbol.asyncIterator]()
 		try {
 			while (true) {

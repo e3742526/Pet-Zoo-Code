@@ -1928,7 +1928,10 @@ describe("AnthropicHandler", () => {
 				handler.createMessage(
 					"System prompt",
 					messages,
-					makeCreateMessageMetadata({ tool_choice: "required" }),
+					makeCreateMessageMetadata({
+						tools: [{ type: "function", function: { name: "read_file", parameters: { type: "object" } } }],
+						tool_choice: "required",
+					}),
 				),
 			)
 
@@ -2111,23 +2114,11 @@ describe("AnthropicHandler", () => {
 			)
 		})
 
-		it("should always include tools in request (tools are always present after PR #10841)", async () => {
-			// Handler uses native protocol by default
-			const stream = handler.createMessage(systemPrompt, messages, {
-				taskId: "test-task",
-			})
-
-			// Consume the stream to trigger the API call
-			await collectStream(stream)
-
-			// Tools are now always present (minimum 6 from ALWAYS_AVAILABLE_TOOLS)
-			expect(mockCreate).toHaveBeenCalledWith(
-				expect.objectContaining({
-					tools: expect.any(Array),
-					tool_choice: expect.any(Object),
-				}),
-				expect.anything(),
-			)
+		it("omits tool controls from a text-only summary", async () => {
+			await collectStream(handler.createMessage(systemPrompt, messages, { taskId: "test-task" }))
+			const body = mockCreate.mock.calls.at(-1)?.[0]
+			expect(body).not.toHaveProperty("tools")
+			expect(body).not.toHaveProperty("tool_choice")
 		})
 
 		it("should convert tool_choice 'auto' to Anthropic format", async () => {

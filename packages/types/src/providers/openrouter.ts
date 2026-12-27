@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { type ModelInfo } from "../model.js"
+import { type ModelInfo, type ModelRecord } from "../model.js"
 import { providerIdentifiers } from "../provider-identifiers.js"
 import { baseProviderSettingsShape, createModelIdAccessor, createProviderDefinition } from "./common.js"
 
@@ -15,18 +15,40 @@ export function canSignInToOpenRouter(baseUrl?: string): boolean {
 }
 
 export const openRouterDefaultModelInfo: ModelInfo = {
-	maxTokens: 8192,
-	contextWindow: 200_000,
+	maxTokens: 128_000,
+	contextWindow: 1_000_000,
 	supportsImages: true,
 	supportsPromptCache: true,
-	inputPrice: 3.0,
-	outputPrice: 15.0,
-	cacheWritesPrice: 3.75,
-	cacheReadsPrice: 0.3,
-	description: "Claude Sonnet 4.5 is an Anthropic model for coding, tool use, and long-running agent work.",
+	supportsReasoningEffort: true,
+	supportsTemperature: false,
+	inputPrice: 2,
+	outputPrice: 10,
+	cacheWritesPrice: 2.5,
+	cacheReadsPrice: 0.1,
+	description: "Claude Sonnet 5.6 supports coding, tool use, and long tasks.",
 }
 
 export const OPENROUTER_DEFAULT_PROVIDER_NAME = "[default]"
+
+/** Resolve the selected route consistently while discovery is pending or incomplete. */
+export function resolveOpenRouterModelInfo(
+	id: string,
+	models: ModelRecord | undefined,
+	provider: string | undefined,
+	endpoints: ModelRecord,
+): ModelInfo {
+	const model = models && Object.hasOwn(models, id) ? models[id] : undefined
+	const endpoint =
+		provider && provider !== OPENROUTER_DEFAULT_PROVIDER_NAME && Object.hasOwn(endpoints, provider)
+			? endpoints[provider]
+			: undefined
+	// Endpoint records can omit capabilities provided by the model catalog.
+	if (endpoint) return model ? { ...model, ...endpoint } : endpoint
+	if (model) return model
+	if (id === openRouterDefaultModelId) return openRouterDefaultModelInfo
+	// Keep the previous fallback limits without assigning another model's prices.
+	return { maxTokens: 8192, contextWindow: 200_000, supportsImages: true, supportsPromptCache: false }
+}
 
 export const OPEN_ROUTER_PROMPT_CACHING_MODELS = new Set([
 	"anthropic/claude-3-haiku",

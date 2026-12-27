@@ -80,15 +80,15 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 		const reply = answer('<zoo_tool_call>\n{"name": "read_file", "arguments": {"path": "a.ts"}}\n</zoo_tool_call>')
 		await cli.script(finished(userEcho(), entry({ type: "reasoning", text: "thinking" }), reply, reply))
 
-		expect(await run()).toEqual([
+		expect(await runAgent()).toEqual([
 			{ type: "reasoning", text: "thinking" },
+			usageChunk,
 			{
 				type: "tool_call",
 				id: expect.stringMatching(/^call_[0-9a-f]{32}$/),
 				name: "read_file",
 				arguments: '{"path":"a.ts"}',
 			},
-			usageChunk,
 		])
 	})
 
@@ -207,8 +207,11 @@ describe.skipIf(process.platform === "win32")("MistralVibeHandler", () => {
 			...MISTRAL_VIBE_COMMON_RESTRICTION_FLAGS,
 		])
 		// The Unified Harness ignores system_prompt_id, so its instructions come from a file.
-		expect(records[1].systemPromptFile?.content).toContain("Never call one, not even to read the current date")
-		expect(records[1].systemPromptFile?.content).toContain("<zoo_tool_call>")
+		expect(records[1].systemPromptFile?.content).not.toContain("<zoo_tool_call>")
+		expect(records[1].promptFile?.content).toContain("Do not call any tools")
+		await cli.script(finished(call()))
+		expect(await runAgent()).toContainEqual(expect.objectContaining({ type: "tool_call", name: "read_file" }))
+		expect((await cli.records()).at(-1)?.systemPromptFile?.content).toContain("<zoo_tool_call>")
 		expect(records[1].vibe?.config).not.toContain("include_prompt_detail")
 		expect(records[1].vibe?.config).not.toContain("enable_auto_update")
 		expect(records[1].vibe?.config).toContain('outside_workdir = "deny"')

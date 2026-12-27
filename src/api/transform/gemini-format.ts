@@ -10,7 +10,7 @@ export type ThoughtSignatureContentBlock = {
 	type: "thoughtSignature"
 	thoughtSignature?: string
 	/**
-	 * Backend that minted the signature, set by handlers that are not native Gemini.
+	 * Backend and model that minted the signature. Older native entries have no origin.
 	 * A signature validates only on the backend that minted it.
 	 */
 	origin?: string
@@ -38,7 +38,7 @@ export function isThoughtSignatureContentBlock(
 
 export function convertAnthropicContentToGemini(
 	content: ExtendedAnthropicContent,
-	options?: { includeThoughtSignatures?: boolean; toolIdToName?: Map<string, string> },
+	options?: { includeThoughtSignatures?: boolean; toolIdToName?: Map<string, string>; signatureOrigin?: string },
 ): Part[] {
 	const includeThoughtSignatures = options?.includeThoughtSignatures ?? true
 	const toolIdToName = options?.toolIdToName
@@ -47,7 +47,9 @@ export function convertAnthropicContentToGemini(
 	let activeThoughtSignature: string | undefined
 	if (Array.isArray(content)) {
 		const sigBlock = content.find(
-			(block) => isThoughtSignatureContentBlock(block) && block.origin === undefined,
+			(block) =>
+				isThoughtSignatureContentBlock(block) &&
+				(block.origin === undefined || block.origin === options?.signatureOrigin),
 		) as ThoughtSignatureContentBlock
 		if (sigBlock?.thoughtSignature) {
 			activeThoughtSignature = sigBlock.thoughtSignature
@@ -125,7 +127,7 @@ export function convertAnthropicContentToGemini(
 				}
 
 				if (!Array.isArray(block.content)) {
-					return []
+					return { functionResponse: { name: toolName, response: { name: toolName, content: "(empty)" } } }
 				}
 
 				const textParts: string[] = []
@@ -203,7 +205,7 @@ export function convertAnthropicContentToGemini(
 
 export function convertAnthropicMessageToGemini(
 	message: Anthropic.Messages.MessageParam,
-	options?: { includeThoughtSignatures?: boolean; toolIdToName?: Map<string, string> },
+	options?: { includeThoughtSignatures?: boolean; toolIdToName?: Map<string, string>; signatureOrigin?: string },
 ): Content[] {
 	const parts = convertAnthropicContentToGemini(message.content, options)
 

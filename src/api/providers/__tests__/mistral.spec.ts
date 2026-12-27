@@ -757,6 +757,13 @@ describe("MistralHandler", () => {
 			)
 		})
 
+		it.each([false, true])("forwards parallelToolCalls=%s", async (parallelToolCalls) => {
+			await collectStream(
+				handler.createMessage(systemPrompt, messages, { taskId: "task", tools: mockTools, parallelToolCalls }),
+			)
+			expect(mockCreate.mock.lastCall?.[0]).toMatchObject({ parallelToolCalls })
+		})
+
 		it("omits tools and tool choice for a text-only request", async () => {
 			const metadata: ApiHandlerCreateMessageMetadata = {
 				taskId: "test-task",

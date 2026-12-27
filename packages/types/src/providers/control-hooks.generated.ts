@@ -5,8 +5,8 @@ export const catalog = {
 		"claude-opus-5-5": {"contextWindow": 1000000, "supportsPromptCache": false, "maxTokens": 128000, "inputPrice": 4.0, "outputPrice": 20.0},
 		"claude-sonnet-5-5": {"contextWindow": 1000000, "supportsPromptCache": false, "maxTokens": 128000, "inputPrice": 2.0, "outputPrice": 10.0},
 		"claude-haiku-5-5": {"contextWindow": 1000000, "supportsPromptCache": false, "maxTokens": 128000, "inputPrice": 0.1, "outputPrice": 0.5},
-		"claude-opus-5-6": {"contextWindow": 1000000, "supportsPromptCache": false, "maxTokens": 128000, "inputPrice": 4.0, "outputPrice": 20.0},
-		"claude-sonnet-5-6": {"contextWindow": 1000000, "supportsPromptCache": false, "maxTokens": 128000, "inputPrice": 2.0, "outputPrice": 10.0},
+		"claude-opus-5-6": {"contextWindow": 1000000, "supportsPromptCache": false, "maxTokens": 128000, "supportsTemperature": false, "inputPrice": 4.0, "outputPrice": 20.0, "cacheWritesPrice": 5.0, "cacheReadsPrice": 0.2},
+		"claude-sonnet-5-6": {"contextWindow": 1000000, "supportsPromptCache": false, "maxTokens": 128000, "supportsTemperature": false, "inputPrice": 2.0, "outputPrice": 10.0, "cacheWritesPrice": 2.5, "cacheReadsPrice": 0.1},
 	},
 	openAiNative: {
 		"gpt-6-sol": {"contextWindow": 1050000, "supportsPromptCache": false, "maxTokens": 128000, "inputPrice": 2.0, "outputPrice": 10.0},

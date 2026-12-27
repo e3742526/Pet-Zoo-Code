@@ -5,6 +5,9 @@ import {
 	type ProviderSettings,
 	getApiProtocol,
 	getModelId,
+	getAgentProfileModelId,
+	OPENROUTER_API_BASE_URL,
+	OPENROUTER_DEFAULT_PROVIDER_NAME,
 	isRetiredProvider,
 	providerIdentifiers,
 } from "@roo-code/types"
@@ -69,17 +72,48 @@ export function orderToolResultsFirst<Block extends Anthropic.Messages.ContentBl
 export function getContentForProvider(
 	message: ApiMessage,
 	provider: ProviderSettings["apiProvider"],
+	origin?: string,
 ): Anthropic.MessageParam["content"] {
 	const { content, assistantContentProvider } = message
 	if (
 		message.role === "assistant" &&
 		Array.isArray(content) &&
-		assistantContentProvider !== provider &&
-		(assistantContentProvider === providerIdentifiers.minimax || provider === providerIdentifiers.minimax)
+		((origin !== undefined && !ownsReasoning(message, provider, origin)) ||
+			(assistantContentProvider !== provider &&
+				(assistantContentProvider === providerIdentifiers.minimax || provider === providerIdentifiers.minimax)))
 	) {
 		return content.filter((block) => block.type !== "thinking" && block.type !== "redacted_thinking")
 	}
 	return content
+}
+
+/** Keep opaque state on its original route without storing endpoint URLs in task history. */
+export function reasoningOrigin(configuration: ProviderSettings): string {
+	const provider = configuration.apiProvider
+	const model = getAgentProfileModelId(configuration)
+	let endpoint: string | undefined
+	let upstream: string | undefined
+	switch (provider) {
+		case providerIdentifiers.anthropic:
+			endpoint = configuration.anthropicBaseUrl
+			break
+		case providerIdentifiers.vertex:
+			endpoint = JSON.stringify([configuration.vertexProjectId, configuration.vertexRegion])
+			break
+		case providerIdentifiers.openrouter:
+			endpoint = configuration.openRouterBaseUrl || OPENROUTER_API_BASE_URL
+			upstream = configuration.openRouterSpecificProvider || OPENROUTER_DEFAULT_PROVIDER_NAME
+			break
+		case providerIdentifiers.openaiNative:
+			endpoint = configuration.openAiNativeBaseUrl
+			break
+		case providerIdentifiers.openai:
+			endpoint = configuration.openAiBaseUrl
+	}
+	return crypto
+		.createHash("sha256")
+		.update(JSON.stringify([provider, model, endpoint, upstream]))
+		.digest("hex")
 }
 
 /** The providers that read an encrypted reasoning item from the request history. */
@@ -93,13 +127,20 @@ const encryptedReasoningProviders = new Set<ProviderSettings["apiProvider"]>([
  * decrypt it and rejects the request, for example after the task changes its provider profile.
  * Messages saved before Dory recorded the provider have no owner. They keep the earlier behavior.
  */
-export function canReplayEncryptedReasoning(message: ApiMessage, provider: ProviderSettings["apiProvider"]): boolean {
-	return encryptedReasoningProviders.has(provider) && ownsReasoning(message, provider)
+export function canReplayEncryptedReasoning(
+	message: ApiMessage,
+	provider: ProviderSettings["apiProvider"],
+	origin: string,
+): boolean {
+	return encryptedReasoningProviders.has(provider) && ownsReasoning(message, provider, origin)
 }
 
 /** Whether the provider reasoning data of this message can come from this provider. */
-export function ownsReasoning(message: ApiMessage, provider: ProviderSettings["apiProvider"]): boolean {
-	return message.reasoningProvider === undefined || message.reasoningProvider === provider
+export function ownsReasoning(message: ApiMessage, provider: ProviderSettings["apiProvider"], origin: string): boolean {
+	return (
+		(message.reasoningProvider === undefined || message.reasoningProvider === provider) &&
+		(message.reasoningOrigin === undefined || message.reasoningOrigin === origin)
+	)
 }
 
 function restoreAssistantContent(
@@ -162,8 +203,9 @@ function prepareAssistantMessage(
 	if (reasoningDetails) {
 		messageWithTs.reasoning_details = reasoningDetails
 	}
-	if (apiProvider && (reasoningDetails || reasoningData?.encrypted_content)) {
+	if (apiProvider && (reasoning || reasoningDetails || reasoningData?.encrypted_content)) {
 		messageWithTs.reasoningProvider = apiProvider
+		messageWithTs.reasoningOrigin = reasoningOrigin(apiConfiguration)
 	}
 
 	if (isAnthropicProtocol && reasoning && thoughtSignature && !reasoningDetails) {

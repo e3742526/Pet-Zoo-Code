@@ -18,6 +18,7 @@ export type ApiMessage = Anthropic.MessageParam & {
 	assistantContentProvider?: "minimax"
 	// Encrypted reasoning and reasoning_details in this message belong to the provider that returned them.
 	reasoningProvider?: ProviderSettings["apiProvider"]
+	reasoningOrigin?: string
 	isSummary?: boolean
 	id?: string
 	// For reasoning items stored in API history

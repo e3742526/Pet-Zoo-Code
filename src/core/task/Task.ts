@@ -157,6 +157,7 @@ import {
 	getContentForProvider,
 	orderToolResultsFirst,
 	ownsReasoning,
+	reasoningOrigin,
 	prepareApiConversationMessage,
 } from "./apiConversationHistory"
 import { shouldAddUserMessageToHistory } from "./messageCounting"
@@ -267,6 +268,8 @@ const MAX_CONTEXT_WINDOW_RETRIES = 3 // Maximum retries for context window error
 interface ApiRequestOptions {
 	skipProviderRateLimit?: boolean
 	requestModelInfo?: ModelInfo
+	/** A retry can start on a replacement handler while the outer stream stays open. */
+	onDispatch?: (api: ApiHandler, configuration: ProviderSettings, info: ModelInfo) => void
 	/** The configured alternate has one automatic attempt for this turn. */
 	quotaFallback?: boolean
 	allowProviderFallback?: boolean
@@ -1518,6 +1521,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		message: Anthropic.MessageParam,
 		reasoning?: string,
 		assistantContent?: ApiStreamAssistantContentChunk,
+		source?: { api: ApiHandler; apiConfiguration: ProviderSettings },
 	): Promise<void> {
 		const resolvesPendingAction =
 			this.pendingAction &&
@@ -1531,8 +1535,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				message,
 				reasoning,
 				assistantContent,
-				api: this.api,
-				apiConfiguration: this.apiConfiguration,
+				api: source?.api ?? this.api,
+				apiConfiguration: source?.apiConfiguration ?? this.apiConfiguration,
 				apiConversationHistory: this.apiConversationHistory,
 			}),
 		)
@@ -4309,8 +4313,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					const existingData = JSON.parse(this.clineMessages[lastApiReqIndex].text || "{}")
 
 					// Calculate total tokens and cost using provider-aware function
-					const modelId = getModelId(this.apiConfiguration)
-					const apiProvider = this.apiConfiguration.apiProvider
+					const modelId = getModelId(requestConfiguration)
+					const apiProvider = requestConfiguration.apiProvider
 					const apiProtocol = getApiProtocol(
 						apiProvider && !isRetiredProvider(apiProvider) ? apiProvider : undefined,
 						modelId,
@@ -4340,6 +4344,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 					this.clineMessages[lastApiReqIndex].text = JSON.stringify({
 						...existingData,
+						apiProtocol,
 						tokensIn: costResult.totalInputTokens,
 						tokensOut: costResult.totalOutputTokens,
 						cacheWrites: cacheWriteTokens,
@@ -4406,14 +4411,17 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 				await this.diffViewProvider.reset()
 
-				await this.safeEnsureModelFetched()
-
-				// Cache model info once per API request to avoid repeated calls during streaming
-				// This is especially important for tools and background usage collection
-				this.cachedStreamingModel = this.api.getModel()
-				const streamModelInfo = this.cachedStreamingModel.info
-				const requestConfiguration = this.apiConfiguration
-				const allowProviderFallback = !!requestConfiguration.taskFallbackProfileId && !this.taskProviderFallback
+				// A profile switch during discovery must load the replacement catalog
+				// before the prompt, tool policy and usage accounting take their snapshot.
+				let requestApi: ApiHandler
+				let streamModelInfo: ModelInfo
+				do {
+					requestApi = this.api
+					streamModelInfo = await this.safeEnsureModelFetched()
+				} while (requestApi !== this.api && !this.abort && !this.abandoned)
+				this.cachedStreamingModel = { id: this.api.getModel().id, info: streamModelInfo }
+				let requestConfiguration = this.apiConfiguration
+				let allowProviderFallback = !!requestConfiguration.taskFallbackProfileId && !this.taskProviderFallback
 
 				// Yields only if the first chunk is successful, otherwise will
 				// allow the user to retry the request (most likely due to rate
@@ -4421,6 +4429,14 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				const stream = this.attemptApiRequest(currentItem.retryAttempt ?? 0, {
 					skipProviderRateLimit: true,
 					requestModelInfo: streamModelInfo,
+					onDispatch: (api, configuration, info) => {
+						if (api === requestApi) return
+						requestApi = api
+						requestConfiguration = configuration
+						streamModelInfo = info
+						this.cachedStreamingModel = { id: api.getModel().id, info }
+						allowProviderFallback = !!configuration.taskFallbackProfileId && !this.taskProviderFallback
+					},
 					...(allowProviderFallback && { allowProviderFallback: true }),
 					...(currentItem.quotaFallback ? { quotaFallback: true } : {}),
 				})
@@ -4776,7 +4792,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					) => {
 						const timeoutMs = DEFAULT_USAGE_COLLECTION_TIMEOUT_MS
 						const startTime = performance.now()
-						const modelId = getModelId(this.apiConfiguration)
+						const modelId = getModelId(requestConfiguration)
 
 						// Local variables to accumulate usage data without affecting the main flow
 						let bgInputTokens = currentTokens.input
@@ -4827,8 +4843,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 								}
 
 								// Capture telemetry with provider-aware cost calculation
-								const modelId = getModelId(this.apiConfiguration)
-								const apiProvider = this.apiConfiguration.apiProvider
+								const modelId = getModelId(requestConfiguration)
+								const apiProvider = requestConfiguration.apiProvider
 								const apiProtocol = getApiProtocol(
 									apiProvider && !isRetiredProvider(apiProvider) ? apiProvider : undefined,
 									modelId,
@@ -5370,6 +5386,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						{ role: "assistant", content: assistantContent },
 						reasoningMessage || undefined,
 						assistantContentFromProvider,
+						{ api: requestApi, apiConfiguration: requestConfiguration },
 					)
 
 					this.messageCounts.assistant++
@@ -5685,11 +5702,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		})()
 	}
 
-	private getCurrentProfileId(state: any): string {
-		return (
-			state?.listApiConfigMeta?.find((profile: any) => profile.name === state?.currentApiConfigName)?.id ??
-			"default"
-		)
+	private getCurrentProfileId(state: Awaited<ReturnType<ClineProvider["getState"]>> | undefined): string {
+		const name = this._taskApiConfigName ?? state?.currentApiConfigName
+		return state?.listApiConfigMeta?.find((profile) => profile.name === name)?.id ?? "default"
 	}
 
 	/**
@@ -5974,6 +5989,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	}
 
 	private async *attemptApiRequestWithActiveApi(retryAttempt: number, options: ApiRequestOptions): ApiStream {
+		const requestApi = this.api
+		const apiConfiguration = this.apiConfiguration
 		const contextSignal = this.contextSignal()
 		const state = await this.providerRef.deref()?.getState()
 
@@ -5985,7 +6002,6 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		} = state ?? {}
 		// Use task-local values, not provider state, to prevent cross-task configuration leaks.
 		const mode = await this.getTaskMode()
-		const apiConfiguration = this.apiConfiguration
 
 		// Get condensing configuration for automatic triggers.
 		const customCondensingPrompt = state?.customSupportPrompts?.CONDENSE
@@ -6016,6 +6032,16 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		// caller threaded a snapshot its options object is forwarded unchanged —
 		// same reference, and never mutated.
 		const retryOptions = options.requestModelInfo === undefined ? { ...options, requestModelInfo } : options
+		// A replacement handler must resolve its own model limits, prompt and tool policy.
+		const nextOptions = (): ApiRequestOptions =>
+			requestApi === this.api
+				? retryOptions
+				: {
+						...options,
+						requestModelInfo: undefined,
+						allowProviderFallback:
+							!!this.apiConfiguration.taskFallbackProfileId && !this.taskProviderFallback,
+					}
 		// Publish this attempt's tool-policy snapshot from the same `state` read
 		// the prompt is built from: the snapshot's fields are read off that held
 		// local at the store itself, with no await between those reads and the
@@ -6041,6 +6067,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			)
 		}
 
+		if (requestApi !== this.api) {
+			yield* this.attemptApiRequest(retryAttempt, nextOptions())
+			return
+		}
+
 		const { contextTokens } = this.getTokenUsage()
 
 		if (contextTokens) {
@@ -6049,15 +6080,15 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			const modelInfo = requestModelInfo
 
 			const maxTokens = getModelMaxOutputTokens({
-				modelId: this.api.getModel().id,
+				modelId: requestApi.getModel().id,
 				model: modelInfo,
-				settings: this.apiConfiguration,
+				settings: apiConfiguration,
 			})
 
 			// vscode-lm condenses against its static-table maxInputTokens (not the inflated live window);
 			// only it implements getCondenseContextWindow, so others fall back to the full contextWindow.
-			const contextWindow = this.api.getCondenseContextWindow?.() ?? modelInfo.contextWindow
-			const useAvailableInputForContextPercent = typeof this.api.getCondenseContextWindow === "function"
+			const contextWindow = requestApi.getCondenseContextWindow?.() ?? modelInfo.contextWindow
+			const useAvailableInputForContextPercent = typeof requestApi.getCondenseContextWindow === "function"
 
 			// Get the current profile ID using the helper method
 			const currentProfileId = this.getCurrentProfileId(state)
@@ -6069,7 +6100,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			let lastMessageTokens = 0
 			if (lastMessageContent) {
 				const tokens = await waitForContext(contextSignal, () =>
-					this.api.countTokens(
+					requestApi.countTokens(
 						Array.isArray(lastMessageContent)
 							? lastMessageContent
 							: [{ type: "text", text: lastMessageContent }],
@@ -6154,7 +6185,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					totalTokens: contextTokens,
 					maxTokens,
 					contextWindow,
-					apiHandler: this.api,
+					apiHandler: requestApi,
 					autoCondenseContext,
 					autoCondenseContextPercent,
 					systemPrompt,
@@ -6204,7 +6235,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		// For API only: merge consecutive user messages (excludes summary messages per
 		// mergeConsecutiveApiMessages implementation) without mutating stored history.
 		const mergedForApi = mergeConsecutiveApiMessages(compatibleHistory, { roles: ["user"] })
-		const messagesWithoutImages = maybeRemoveImageBlocks(mergedForApi, this.api)
+		const messagesWithoutImages = maybeRemoveImageBlocks(mergedForApi, requestApi, requestModelInfo)
 		const cleanConversationHistory = this.buildCleanConversationHistory(
 			normalizeMcpToolUseNames(
 				messagesWithoutImages as ApiMessage[],
@@ -6267,6 +6298,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		const shouldIncludeTools = allTools.length > 0
 		if (contextSignal.aborted || this.abort || this.abandoned) return
 
+		if (requestApi !== this.api) {
+			yield* this.attemptApiRequest(retryAttempt, nextOptions())
+			return
+		}
+
 		// Create an AbortController to allow cancelling the request mid-stream
 		this.currentRequestAbortController = new AbortController()
 		const abortSignal = this.currentRequestAbortController.signal
@@ -6292,7 +6328,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 		this.skipPrevResponseIdOnce = false
 
 		// The provider accepts reasoning items alongside standard messages; cast to the expected parameter type.
-		const stream = this.api.createMessage(
+		options.onDispatch?.(requestApi, apiConfiguration, requestModelInfo)
+		const stream = requestApi.createMessage(
 			systemPrompt,
 			cleanConversationHistory as unknown as Anthropic.Messages.MessageParam[],
 			metadata,
@@ -6330,8 +6367,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			})
 
 			const firstChunk = await Promise.race([firstChunkPromise, abortPromise])
-			yield firstChunk.value
 			this.isWaitingForFirstChunk = false
+			if (firstChunk.done) return
+			yield firstChunk.value
 		} catch (error) {
 			this.isWaitingForFirstChunk = false
 			if (
@@ -6351,8 +6389,13 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 			// If it's a context window error and we haven't exceeded max retries for this error type
 			if (isContextWindowExceededError && retryAttempt < MAX_CONTEXT_WINDOW_RETRIES) {
+				if (requestApi !== this.api) {
+					this.currentRequestAbortController = undefined
+					yield* this.attemptApiRequest(retryAttempt + 1, nextOptions())
+					return
+				}
 				console.warn(
-					`[Task#${this.taskId}] Context window exceeded for model ${this.api.getModel().id}. ` +
+					`[Task#${this.taskId}] Context window exceeded for model ${requestApi.getModel().id}. ` +
 						`Retry attempt ${retryAttempt + 1}/${MAX_CONTEXT_WINDOW_RETRIES}. ` +
 						`Attempting automatic truncation...`,
 				)
@@ -6361,7 +6404,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				if (!reduced)
 					throw new ContextHistorySaveError("Could not reduce the history. Review the task and try again.")
 				// Retry the request after handling the context window error
-				yield* this.attemptApiRequest(retryAttempt + 1, retryOptions)
+				yield* this.attemptApiRequest(retryAttempt + 1, nextOptions())
 				return
 			}
 
@@ -6382,7 +6425,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 				// Delegate generator output from the recursive call with
 				// incremented retry count.
-				yield* this.attemptApiRequest(retryAttempt + 1, retryOptions)
+				yield* this.attemptApiRequest(retryAttempt + 1, nextOptions())
 
 				return
 			} else {
@@ -6400,7 +6443,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				await this.say("api_req_retried")
 
 				// Delegate generator output from the recursive call.
-				yield* this.attemptApiRequest(0, retryOptions)
+				yield* this.attemptApiRequest(0, nextOptions())
 				return
 			}
 		}
@@ -6505,11 +6548,12 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 		const cleanConversationHistory: (Anthropic.Messages.MessageParam | ReasoningItemForRequest)[] = []
 		const { apiProvider } = this.apiConfiguration
+		const origin = reasoningOrigin(this.apiConfiguration)
 
 		for (const msg of messages) {
 			// Standalone reasoning: send encrypted, skip plain text
 			if (msg.type === "reasoning") {
-				if (msg.encrypted_content && canReplayEncryptedReasoning(msg, apiProvider)) {
+				if (msg.encrypted_content && canReplayEncryptedReasoning(msg, apiProvider, origin)) {
 					cleanConversationHistory.push({
 						type: "reasoning",
 						summary: msg.summary,
@@ -6520,7 +6564,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				continue
 			}
 
-			const messageContent = getContentForProvider(msg, apiProvider)
+			const messageContent = getContentForProvider(msg, apiProvider, origin)
 			// Preferred path: assistant message with embedded reasoning as first content block
 			if (msg.role === "assistant") {
 				const rawContent = messageContent
@@ -6540,7 +6584,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				if (
 					msgWithDetails.reasoning_details &&
 					Array.isArray(msgWithDetails.reasoning_details) &&
-					ownsReasoning(msg, apiProvider)
+					ownsReasoning(msg, apiProvider, origin)
 				) {
 					// Build the assistant message with reasoning_details
 					let assistantContent: Anthropic.Messages.MessageParam["content"]
@@ -6566,7 +6610,8 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				// Embedded reasoning: encrypted (send) or plain text (skip)
 				const isEncryptedReasoning =
 					first && (first as any).type === "reasoning" && typeof (first as any).encrypted_content === "string"
-				const hasEncryptedReasoning = isEncryptedReasoning && canReplayEncryptedReasoning(msg, apiProvider)
+				const hasEncryptedReasoning =
+					isEncryptedReasoning && canReplayEncryptedReasoning(msg, apiProvider, origin)
 				const isPlainTextReasoning =
 					first && (first as any).type === "reasoning" && typeof (first as any).text === "string"
 				// Encrypted reasoning without text has nothing that this provider can read.
@@ -6607,7 +6652,11 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					// so a mid-request metadata refresh cannot change what this request sends.
 					// If true, include the reasoning block in API requests
 					// If false/undefined, strip it out (stored for history only, not sent back to API)
-					const shouldPreserveForApi = isPlainTextReasoning && requestModelInfo.preserveReasoning === true
+					const shouldPreserveForApi =
+						isPlainTextReasoning &&
+						!isEncryptedReasoning &&
+						requestModelInfo.preserveReasoning === true &&
+						ownsReasoning(msg, apiProvider, origin)
 					let assistantContent: Anthropic.Messages.MessageParam["content"]
 
 					if (shouldPreserveForApi) {

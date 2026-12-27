@@ -254,12 +254,11 @@ describe("VertexHandler", () => {
 						},
 					],
 					stream: true,
-					// Tools are now always present (minimum 6 from ALWAYS_AVAILABLE_TOOLS)
-					tools: expect.any(Array),
-					tool_choice: expect.any(Object),
 				}),
 				undefined,
 			)
+			expect(mockCreate.mock.calls[0][0]).not.toHaveProperty("tools")
+			expect(mockCreate.mock.calls[0][0]).not.toHaveProperty("tool_choice")
 		})
 
 		describe("prompt cache TTL", () => {

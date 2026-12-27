@@ -21,6 +21,7 @@ import { Package } from "../../shared/package"
 import type { ApiHandlerOptions } from "../../shared/api"
 
 import { ApiStream, ApiStreamUsageChunk } from "../transform/stream"
+import { formatResponsesUserContent } from "../transform/responses-api-input"
 import { getModelParams } from "../transform/model-params"
 
 import { BaseProvider } from "./base-provider"
@@ -625,43 +626,9 @@ export class OpenAiCodexHandler extends BaseProvider implements SingleCompletion
 			}
 
 			if (message.role === "user") {
-				const content: any[] = []
-				const toolResults: any[] = []
-
-				if (typeof message.content === "string") {
-					content.push({ type: "input_text", text: message.content })
-				} else if (Array.isArray(message.content)) {
-					for (const block of message.content) {
-						if (block.type === "text") {
-							content.push({ type: "input_text", text: block.text })
-						} else if (block.type === "image") {
-							const image = block
-							if (image.source.type === "base64") {
-								const imageUrl = `data:${image.source.media_type};base64,${image.source.data}`
-								content.push({ type: "input_image", image_url: imageUrl })
-							}
-						} else if (block.type === "tool_result") {
-							const result =
-								typeof block.content === "string"
-									? block.content
-									: block.content?.map((c) => (c.type === "text" ? c.text : "")).join("") || ""
-							toolResults.push({
-								type: "function_call_output",
-								// Sanitize and truncate call_id to fit OpenAI's 64-char limit
-								call_id: sanitizeOpenAiCallId(block.tool_use_id),
-								output: result,
-							})
-						}
-					}
-				}
-
-				if (content.length > 0) {
-					formattedInput.push({ role: "user", content })
-				}
-
-				if (toolResults.length > 0) {
-					formattedInput.push(...toolResults)
-				}
+				formattedInput.push(
+					...formatResponsesUserContent(message.content, { normalizeCallId: sanitizeOpenAiCallId }),
+				)
 			} else if (message.role === "assistant") {
 				const content: any[] = []
 				const toolCalls: any[] = []

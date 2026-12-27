@@ -154,6 +154,20 @@ describe("GeminiHandler vertex credentials wiring", () => {
 		errorSpy.mockRestore()
 	})
 
+	it.each([{ vertexJsonCredentials: VALID_CREDS_JSON }, { vertexKeyFile: "key.json" }])(
+		"keeps direct Gemini on its own route when a profile has stale Vertex settings (case $#)",
+		(vertexSettings) => {
+			new GeminiHandler({ geminiApiKey: "test-key", ...vertexSettings })
+			expect(googleGenAICtor).toHaveBeenCalledWith({ apiKey: "test-key", vertexai: false })
+		},
+	)
+
+	it("ignores a direct Gemini endpoint on the Vertex route", () => {
+		const handler = new GeminiHandler({ isVertex: true, googleGeminiBaseUrl: "https://example.com" })
+		expect(handler["options"].googleGeminiBaseUrl).toBeUndefined()
+		expect(googleGenAICtor).toHaveBeenCalledWith(expect.objectContaining({ vertexai: true }))
+	})
+
 	it("passes parsed JSON credentials through to GoogleGenAI", () => {
 		new GeminiHandler({
 			apiModelId: "gemini-2.0-flash-001",

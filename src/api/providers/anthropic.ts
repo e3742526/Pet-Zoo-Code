@@ -117,10 +117,12 @@ export class AnthropicHandler extends BaseProvider implements SingleCompletionHa
 		) {
 			toolChoice = undefined
 		}
-		const nativeToolParams = {
-			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),
-			tool_choice: toolChoice,
-		}
+		const nativeToolParams = metadata?.tools?.length
+			? {
+					tools: convertOpenAIToolsToAnthropic(metadata.tools),
+					tool_choice: toolChoice,
+				}
+			: {}
 
 		// Bridge the external abort signal from request metadata into a per-request
 		// controller so the SDK call is cancelled when the owning request is aborted

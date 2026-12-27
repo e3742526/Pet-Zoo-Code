@@ -56,12 +56,12 @@
 	},
 	"api/providers/__tests__/gemini-handler.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 18
+			"count": 17
 		}
 	},
 	"api/providers/__tests__/gemini.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 33
+			"count": 32
 		}
 	},
 	"api/providers/__tests__/kenari.spec.ts": {
@@ -244,11 +244,6 @@
 			"count": 1
 		}
 	},
-	"api/providers/gemini.ts": {
-		"@typescript-eslint/no-explicit-any": {
-			"count": 3
-		}
-	},
 	"api/providers/lite-llm.ts": {
 		"@typescript-eslint/no-explicit-any": {
 			"count": 6
@@ -271,12 +266,12 @@
 	},
 	"api/providers/openai-codex.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 31
+			"count": 29
 		}
 	},
 	"api/providers/openai-native.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 27
+			"count": 25
 		}
 	},
 	"api/providers/openai.ts": {
@@ -286,7 +281,7 @@
 	},
 	"api/providers/openrouter.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 6
+			"count": 2
 		}
 	},
 	"api/providers/poe.ts": {
@@ -361,7 +356,7 @@
 	},
 	"api/transform/__tests__/openai-format.spec.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 49
+			"count": 46
 		}
 	},
 	"api/transform/__tests__/r1-format.spec.ts": {
@@ -411,7 +406,7 @@
 	},
 	"api/transform/openai-format.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 7
+			"count": 3
 		}
 	},
 	"api/transform/r1-format.ts": {
@@ -421,7 +416,7 @@
 	},
 	"api/transform/responses-api-input.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 6
+			"count": 5
 		}
 	},
 	"api/transform/responses-api-stream.ts": {
@@ -621,7 +616,7 @@
 	},
 	"core/task/Task.ts": {
 		"@typescript-eslint/no-explicit-any": {
-			"count": 17
+			"count": 15
 		}
 	},
 	"core/task/__tests__/Task.dispose.test.ts": {

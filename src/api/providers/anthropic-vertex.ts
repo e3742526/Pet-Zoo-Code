@@ -87,10 +87,16 @@ export class AnthropicVertexHandler extends BaseProvider implements SingleComple
 
 		const sanitizedMessages = prepareAnthropicMessages(messages)
 
-		const nativeToolParams = {
-			tools: convertOpenAIToolsToAnthropic(metadata?.tools ?? []),
-			tool_choice: convertOpenAIToolChoiceToAnthropic(metadata?.tool_choice, metadata?.parallelToolCalls, id),
-		}
+		const nativeToolParams = metadata?.tools?.length
+			? {
+					tools: convertOpenAIToolsToAnthropic(metadata.tools),
+					tool_choice: convertOpenAIToolChoiceToAnthropic(
+						metadata?.tool_choice,
+						metadata?.parallelToolCalls,
+						id,
+					),
+				}
+			: {}
 
 		// Bridge the external abort signal from request metadata into a per-request
 		// controller so the SDK call is cancelled when the owning request is aborted

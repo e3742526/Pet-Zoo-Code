@@ -4275,6 +4275,37 @@ describe("GPT-5 streaming event coverage (additional)", () => {
 			expect(bodyStr).not.toContain("input_image")
 		})
 
+		it("keeps a screenshot after all parallel tool outputs", () => {
+			const handler = new OpenAiNativeHandler({ apiModelId: "gpt-4.1", openAiNativeApiKey: "test-api-key" })
+			const input: unknown = handler["formatFullConversation"]("system", [
+				{
+					role: "user",
+					content: [
+						{
+							type: "tool_result",
+							tool_use_id: "capture",
+							content: [
+								{ type: "image", source: { type: "base64", media_type: "image/png", data: "YWJj" } },
+							],
+						},
+						{ type: "tool_result", tool_use_id: "inspect", content: "ready" },
+						{ type: "text", text: "Review" },
+					],
+				},
+			])
+			expect(input).toEqual([
+				{ type: "function_call_output", call_id: "capture", output: "(see following user message for image)" },
+				{ type: "function_call_output", call_id: "inspect", output: "ready" },
+				{
+					role: "user",
+					content: [
+						{ type: "input_image", image_url: "data:image/png;base64,YWJj" },
+						{ type: "input_text", text: "Review" },
+					],
+				},
+			])
+		})
+
 		it("should emit input_image for base64 images in formatFullConversation", async () => {
 			const mockFetch = vitest.fn().mockResolvedValue({
 				ok: true,

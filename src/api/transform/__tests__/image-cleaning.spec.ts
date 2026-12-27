@@ -26,6 +26,21 @@ describe("maybeRemoveImageBlocks", () => {
 		}
 	}
 
+	it.each([false, true])("handles images within tool results for supportsImages=%s", (supportsImages) => {
+		const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } } as const
+		const text = { type: "text", text: "before" } as const
+		const block = { type: "tool_result" as const, tool_use_id: "call", is_error: false, content: [text, image] }
+		const messages: ApiMessage[] = [{ role: "user", content: [block] }]
+		const cleaned = maybeRemoveImageBlocks(messages, createMockApiHandler(supportsImages))
+		expect(cleaned[0].content).toEqual([
+			{
+				...block,
+				content: [text, supportsImages ? image : { type: "text", text: "[Referenced image in conversation]" }],
+			},
+		])
+		expect(block.content[1]).toBe(image)
+	})
+
 	it("should handle empty messages array", () => {
 		const apiHandler = createMockApiHandler(true)
 		const messages: ApiMessage[] = []

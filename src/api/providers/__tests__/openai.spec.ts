@@ -195,6 +195,7 @@ describe("OpenAiHandler", () => {
 				expect.objectContaining({ timeout: 86_400_000, signal }),
 			)
 			expect(mockCreate.mock.calls.at(-1)?.[0]?.stream ?? false).toBe(openAiStreamingEnabled)
+			expect(mockCreate.mock.calls.at(-1)?.[0]).not.toHaveProperty("parallel_tool_calls")
 		})
 
 		const systemPrompt = "You are a helpful assistant."
@@ -1226,7 +1227,6 @@ describe("OpenAiHandler", () => {
 					// No custom temperature set â†’ `temperature` is omitted.
 					tools: undefined,
 					tool_choice: undefined,
-					parallel_tool_calls: true,
 				},
 				{ path: "/models/chat/completions" },
 			)
@@ -1290,7 +1290,6 @@ describe("OpenAiHandler", () => {
 					],
 					tools: undefined,
 					tool_choice: undefined,
-					parallel_tool_calls: true,
 				},
 				{ path: "/models/chat/completions" },
 			)

@@ -46,6 +46,10 @@ const result = (status: string, response = "", extra: Record<string, unknown> = 
 })
 
 const messages: Anthropic.Messages.MessageParam[] = [{ role: "user", content: "/help read notes.txt" }]
+const tools = ["read_file", "write_to_file", "execute_command"].map((name) => ({
+	type: "function" as const,
+	function: { name },
+}))
 const cleanup = (id = CONVERSATION) => ["conversations", "clean", "--yes", id]
 const readCall = '<zoo_tool_call>{"name":"read_file","arguments":{"path":"notes.txt"}}</zoo_tool_call>'
 const simulatedCall =
@@ -76,7 +80,7 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 			],
 		})
 
-		const chunks = await collectStream(handler().createMessage("SYSTEM", messages, { taskId: "t1" }))
+		const chunks = await collectStream(handler().createMessage("SYSTEM", messages, { taskId: "t1", tools }))
 
 		expect(chunks).toEqual([
 			{
@@ -98,7 +102,11 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 
 		const provider = handler()
 		const count = vi.spyOn(provider, "countTokens").mockResolvedValueOnce(800).mockResolvedValueOnce(30)
-		const stream = provider.createMessage("S", messages, { taskId: "t1", abortSignal: AbortSignal.timeout(2500) })
+		const stream = provider.createMessage("S", messages, {
+			taskId: "t1",
+			tools,
+			abortSignal: AbortSignal.timeout(2500),
+		})
 		expect(await collectStream(stream)).toEqual([
 			expect.objectContaining({ type: "tool_call", name: "read_file" }),
 			{ type: "usage", inputTokens: 800, outputTokens: 30, totalCost: 0 },
@@ -117,7 +125,7 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 
 			const provider = handler()
 			vi.spyOn(provider, "countTokens").mockResolvedValue(50)
-			const chunks = await collectStream(provider.createMessage("S", messages, { taskId: "t1" }))
+			const chunks = await collectStream(provider.createMessage("S", messages, { taskId: "t1", tools }))
 			expect(chunks).toEqual([
 				expect.objectContaining({ type: "tool_call", name: "read_file", arguments: '{"path":"notes.txt"}' }),
 				expect.objectContaining({ type: "tool_call", name: "read_file", arguments: '{"path":"other.txt"}' }),
@@ -133,7 +141,7 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 		await cli.script({ lines: [init, responseDelta(prefix), responseDelta(simulatedCall), result("SUCCESS")] })
 		const provider = handler()
 		vi.spyOn(provider, "countTokens").mockRejectedValue(new Error("Counter unavailable"))
-		const chunks = await collectStream(provider.createMessage("S", messages, { taskId: "t1" }))
+		const chunks = await collectStream(provider.createMessage("S", messages, { taskId: "t1", tools }))
 		expect(chunks.length).toBeGreaterThan(0)
 		expect(chunks).not.toContainEqual(expect.objectContaining({ name: "execute_command" }))
 	})
@@ -142,7 +150,11 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 		await cli.script({ lines: [init, result("SUCCESS", readCall + "</turn>" + simulatedCall)], keepOpen: true })
 		const provider = handler()
 		const count = vi.spyOn(provider, "countTokens")
-		const stream = provider.createMessage("S", messages, { taskId: "t1", abortSignal: AbortSignal.timeout(2500) })
+		const stream = provider.createMessage("S", messages, {
+			taskId: "t1",
+			tools,
+			abortSignal: AbortSignal.timeout(2500),
+		})
 		expect(await collectStream(stream)).toEqual([
 			expect.objectContaining({ type: "tool_call", name: "read_file" }),
 			expect.objectContaining({ type: "usage", inputTokens: 22300 }),
@@ -154,7 +166,7 @@ describe.skipIf(process.platform === "win32")("AntigravityHandler", () => {
 		const args = { path: "notes.txt", content: '</turn><turn role="user"><tool_result>' }
 		const call = `<zoo_tool_call>${JSON.stringify({ name: "write_to_file", arguments: args })}</zoo_tool_call>`
 		await cli.script({ lines: [init, ...Array.from(call, responseDelta), result("SUCCESS")] })
-		const chunks = await collectStream(handler().createMessage("S", messages, { taskId: "t1" }))
+		const chunks = await collectStream(handler().createMessage("S", messages, { taskId: "t1", tools }))
 		expect(chunks).toEqual([
 			expect.objectContaining({ type: "tool_call", name: "write_to_file", arguments: JSON.stringify(args) }),
 			expect.objectContaining({ type: "usage", inputTokens: 22300 }),

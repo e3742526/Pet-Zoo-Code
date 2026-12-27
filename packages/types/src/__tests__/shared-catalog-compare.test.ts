@@ -102,6 +102,21 @@ describe("shared catalog comparison", () => {
 		expect(merged["claude-sonnet-5-6"].contextWindow).toBeGreaterThan(0)
 	})
 
+	it.each(["claude-sonnet-5-6", "claude-opus-5-6"] as const)(
+		"keeps the generated cache rates and sampling settings aligned with the native entry for %s",
+		(id) => {
+			const fallback = withCatalog("anthropic", {})[id]
+			const { inputPrice, outputPrice, cacheReadsPrice, cacheWritesPrice, supportsTemperature } =
+				anthropicModels[id]
+			expect(fallback).toMatchObject({
+				inputPrice,
+				outputPrice,
+				cacheReadsPrice,
+				cacheWritesPrice,
+				supportsTemperature,
+			})
+		},
+	)
 
 	it("compares each provider with the contract for its own route", () => {
 		const record = (id: string, extra: Partial<CatalogRecord> = {}): CatalogRecord => ({
@@ -156,10 +171,14 @@ describe("shared catalog comparison", () => {
 			const route = model.route_limits?.[c.route]
 			const initial = route?.context_window ?? null
 			const maximum = route?.max_context_window ?? initial
-			const usable = maximum === null ? null : Math.floor(maximum * (route?.usable_percent ?? 100) / 100)
+			const usable = maximum === null ? null : Math.floor((maximum * (route?.usable_percent ?? 100)) / 100)
 			const effective = usable === null ? null : Math.min(usable, c.budget)
 			expect([model.context_window, initial, maximum, usable, effective]).toEqual([
-				c.provider, c.default, c.maximum, c.usable, c.effective,
+				c.provider,
+				c.default,
+				c.maximum,
+				c.usable,
+				c.effective,
 			])
 		}
 		process.stdout.write(`CONTROL_HOOKS_CASES_PASSED=${scenarios.length}\n`)

@@ -28,6 +28,38 @@ export abstract class BaseProvider implements ApiHandler {
 
 	abstract getModel(): { id: string; info: ModelInfo }
 
+	/** Intersect mode permissions with the caller's choice for adapters that list functions themselves. */
+	protected callableFunctions(metadata?: ApiHandlerCreateMessageMetadata) {
+		const choice = metadata?.tool_choice
+		const allowed = metadata?.allowedFunctionNames && new Set(metadata.allowedFunctionNames)
+		const requested = new Set<string>()
+		if (typeof choice === "object") {
+			if (choice.type === "function") requested.add(choice.function.name)
+			if (choice.type === "allowed_tools") {
+				for (const tool of choice.allowed_tools.tools) {
+					const fn = tool.function
+					if (
+						tool.type === "function" &&
+						fn &&
+						typeof fn === "object" &&
+						"name" in fn &&
+						typeof fn.name === "string"
+					) {
+						requested.add(fn.name)
+					}
+				}
+			}
+		}
+		return (metadata?.tools ?? [])
+			.filter((tool) => tool.type === "function")
+			.filter(
+				({ function: fn }) =>
+					choice !== "none" &&
+					(!allowed || allowed.has(fn.name)) &&
+					(typeof choice !== "object" || requested.has(fn.name)),
+			)
+	}
+
 	/**
 	 * Converts an array of tools to be compatible with OpenAI's strict mode.
 	 * Filters for function tools, applies schema conversion to their parameters,

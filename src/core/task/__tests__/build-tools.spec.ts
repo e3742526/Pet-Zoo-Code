@@ -35,6 +35,7 @@ vi.mock("@roo-code/core", () => ({
 	formatNative: vi.fn(),
 }))
 
+import { applyRouterToolPreferences } from "../../../api/providers/utils/router-tool-preferences"
 import { buildNativeToolsArrayWithRestrictions } from "../build-tools"
 
 /**
@@ -62,6 +63,35 @@ function toolNames(tools: OpenAI.Chat.ChatCompletionTool[]): string[] {
 		.filter((t): t is OpenAI.Chat.ChatCompletionFunctionTool => "function" in t && Boolean(t.function))
 		.map((t) => t.function.name)
 }
+
+describe("routed model editing tools", () => {
+	it.each([
+		["openai/gpt-5", "apply_patch"],
+		["google/gemini-3-pro", "edit"],
+		["x-ai/grok-4", "search_replace"],
+	])("advertises the %s editing tool in code mode and excludes it in ask mode", async (model, preferred) => {
+		const provider = makeProvider()
+		const modelInfo = applyRouterToolPreferences(model, { contextWindow: 128000, supportsPromptCache: false })
+		const select = async (mode: string) =>
+			toolNames(
+				(
+					await buildNativeToolsArrayWithRestrictions({
+						provider,
+						cwd: ".",
+						mode,
+						modelInfo,
+						customModes: undefined,
+						experiments: {},
+						apiConfiguration: undefined,
+					})
+				).tools,
+			)
+		const code = await select("code")
+		expect(code).toContain(preferred)
+		expect(code).not.toContain("apply_diff")
+		expect(await select("ask")).not.toContain(preferred)
+	})
+})
 
 describe("buildNativeToolsArrayWithRestrictions — Gemini includeAllToolsWithRestrictions", () => {
 	const provider = makeProvider()

@@ -45,8 +45,8 @@ export function consolidateReasoningDetails(reasoningDetails: ReasoningDetail[])
 		return []
 	}
 
-	// Group by index
-	const groupedByIndex = new Map<number, ReasoningDetail[]>()
+	// A single index can carry both visible text and an encrypted signature.
+	const groups = new Map<string, ReasoningDetail[]>()
 
 	for (const detail of reasoningDetails) {
 		// Drop corrupted encrypted reasoning blocks that would otherwise trigger:
@@ -56,17 +56,16 @@ export function consolidateReasoningDetails(reasoningDetails: ReasoningDetail[])
 			continue
 		}
 
-		const index = detail.index ?? 0
-		if (!groupedByIndex.has(index)) {
-			groupedByIndex.set(index, [])
-		}
-		groupedByIndex.get(index)!.push(detail)
+		const key = detail.type + ":" + (detail.index ?? 0)
+		const group = groups.get(key)
+		if (group) group.push(detail)
+		else groups.set(key, [detail])
 	}
 
-	// Consolidate each group
 	const consolidated: ReasoningDetail[] = []
 
-	for (const [index, details] of groupedByIndex.entries()) {
+	for (const details of groups.values()) {
+		const index = details[0].index ?? 0
 		// Concatenate all text parts
 		let concatenatedText = ""
 		let concatenatedSummary = ""
@@ -148,111 +147,40 @@ export function consolidateReasoningDetails(reasoningDetails: ReasoningDetail[])
 }
 
 /**
- * Sanitizes OpenAI messages for Gemini models by filtering reasoning_details
- * to only include entries that match the tool call IDs.
- *
- * Gemini models require thought signatures for tool calls. When switching providers
- * mid-conversation, historical tool calls may not include Gemini reasoning details,
- * which can poison the next request. This function:
- * 1. Filters reasoning_details to only include entries matching tool call IDs
- * 2. Drops tool_calls that lack any matching reasoning_details
- * 3. Removes corresponding tool result messages for dropped tool calls
- *
- * @param messages - Array of OpenAI chat completion messages
- * @param modelId - The model ID to check if sanitization is needed
- * @returns Sanitized array of messages (unchanged if not a Gemini model)
- * @see https://github.com/cline/cline/issues/8214
+ * OpenRouter Gemini signs the first call in a parallel batch. Preserve the
+ * whole batch and its results, including calls made by another model.
  */
 export function sanitizeGeminiMessages(
 	messages: OpenAI.Chat.ChatCompletionMessageParam[],
 	modelId: string,
 ): OpenAI.Chat.ChatCompletionMessageParam[] {
-	// Only sanitize for Gemini models
-	if (!modelId.includes("gemini")) {
-		return messages
-	}
+	if (!modelId.includes("gemini")) return messages
 
-	const droppedToolCallIds = new Set<string>()
-	const sanitized: OpenAI.Chat.ChatCompletionMessageParam[] = []
-
-	for (const msg of messages) {
-		if (msg.role === "assistant") {
-			const anyMsg = msg as any
-			const toolCalls = anyMsg.tool_calls as OpenAI.Chat.ChatCompletionMessageToolCall[] | undefined
-			const reasoningDetails = anyMsg.reasoning_details as ReasoningDetail[] | undefined
-
-			if (Array.isArray(toolCalls) && toolCalls.length > 0) {
-				const hasReasoningDetails = Array.isArray(reasoningDetails) && reasoningDetails.length > 0
-
-				if (!hasReasoningDetails) {
-					// No reasoning_details at all - drop all tool calls
-					for (const tc of toolCalls) {
-						if (tc?.id) {
-							droppedToolCallIds.add(tc.id)
-						}
-					}
-					// Keep any textual content, but drop the tool_calls themselves
-					if (anyMsg.content) {
-						sanitized.push({ role: "assistant", content: anyMsg.content } as any)
-					}
-					continue
-				}
-
-				// Filter reasoning_details to only include entries matching tool call IDs
-				// This prevents mismatched reasoning details from poisoning the request
-				const validToolCalls: OpenAI.Chat.ChatCompletionMessageToolCall[] = []
-				const validReasoningDetails: ReasoningDetail[] = []
-
-				for (const tc of toolCalls) {
-					// Check if there's a reasoning_detail with matching id
-					const matchingDetails = reasoningDetails.filter((d) => d.id === tc.id)
-
-					if (matchingDetails.length > 0) {
-						validToolCalls.push(tc)
-						validReasoningDetails.push(...matchingDetails)
-					} else {
-						// No matching reasoning_detail - drop this tool call
-						if (tc?.id) {
-							droppedToolCallIds.add(tc.id)
-						}
-					}
-				}
-
-				// Also include reasoning_details that don't have an id (legacy format)
-				const detailsWithoutId = reasoningDetails.filter((d) => !d.id)
-				validReasoningDetails.push(...detailsWithoutId)
-
-				// Build the sanitized message
-				const sanitizedMsg: any = {
-					role: "assistant",
-					content: anyMsg.content ?? "",
-				}
-
-				if (validReasoningDetails.length > 0) {
-					sanitizedMsg.reasoning_details = consolidateReasoningDetails(validReasoningDetails)
-				}
-
-				if (validToolCalls.length > 0) {
-					sanitizedMsg.tool_calls = validToolCalls
-				}
-
-				sanitized.push(sanitizedMsg)
-				continue
-			}
+	return messages.map((message) => {
+		if (message.role !== "assistant" || !message.tool_calls?.length) return message
+		const firstId = message.tool_calls[0].id
+		const { reasoning_details: details, ...assistant } = message as typeof message & {
+			reasoning_details?: ReasoningDetail[]
 		}
-
-		if (msg.role === "tool") {
-			const anyMsg = msg as any
-			if (anyMsg.tool_call_id && droppedToolCallIds.has(anyMsg.tool_call_id)) {
-				// Skip tool result for dropped tool call
-				continue
-			}
+		const valid = consolidateReasoningDetails(
+			(details ?? []).filter(
+				(detail) =>
+					(!detail.format || detail.format === "unknown" || detail.format === "google-gemini-v1") &&
+					(!detail.id || detail.id === firstId),
+			),
+		)
+		if (!valid.some((detail) => detail.type === "reasoning.encrypted")) {
+			// Use the OpenRouter placeholder for history without a matching signature.
+			valid.push({
+				type: "reasoning.encrypted",
+				data: "skip_thought_signature_validator",
+				id: firstId,
+				format: "google-gemini-v1",
+				index: 0,
+			})
 		}
-
-		sanitized.push(msg)
-	}
-
-	return sanitized
+		return { ...assistant, reasoning_details: valid }
+	})
 }
 
 /**

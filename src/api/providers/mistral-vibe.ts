@@ -299,6 +299,7 @@ export async function createVibeHome(
 	thinking: "high" | "off" | undefined,
 	temperature: number,
 	legacyHarness = false,
+	hasTools = false,
 ): Promise<void> {
 	const userHome = path.resolve(expandHomeDirectory(process.env.VIBE_HOME || path.join(os.homedir(), ".vibe")))
 	const source = await fs.readFile(path.join(userHome, "config.toml"), "utf8").catch(() => "")
@@ -311,7 +312,11 @@ export async function createVibeHome(
 	await fs.mkdir(path.join(directory, "prompts"), { recursive: true, mode: 0o700 })
 	await fs.writeFile(path.join(directory, "config.toml"), config, { encoding: "utf8", mode: 0o600 })
 	await fs.writeFile(path.join(directory, "prompts", `${SYSTEM_PROMPT_ID}.md`), SYSTEM_PROMPT, "utf8")
-	await fs.writeFile(path.join(directory, UNIFIED_SYSTEM_PROMPT_FILE), UNIFIED_SYSTEM_PROMPT, "utf8")
+	await fs.writeFile(
+		path.join(directory, UNIFIED_SYSTEM_PROMPT_FILE),
+		hasTools ? UNIFIED_SYSTEM_PROMPT : SYSTEM_PROMPT,
+		"utf8",
+	)
 
 	const userEnvFile = path.join(userHome, ".env")
 	try {
@@ -452,7 +457,7 @@ export class MistralVibeHandler extends CliSubscriptionHandler {
 		const outputDirectory = path.join(directory, "output")
 		const { id, info, temperature } = this.getModel()
 		const thinking = this.resolveThinkingLevel(info)
-		await createVibeHome(vibeHome, id, thinking, temperature ?? 1, useLegacyHarness)
+		await createVibeHome(vibeHome, id, thinking, temperature ?? 1, useLegacyHarness, request.hasTools)
 
 		// The prompt goes through a private file: it can be far larger than a command line allows.
 		const promptFile = path.join(directory, "prompt.md")

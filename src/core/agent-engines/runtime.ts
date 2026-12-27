@@ -27,8 +27,11 @@ export type NativeRow = NativeAgentRow & { execution?: CommandObservation }
 export type NativeOutput = {
 	started: () => Promise<void>
 	row: (row: NativeRow, append?: boolean) => void
+	/** The rows that the native session saved, oldest first. A runtime sends them before `bind`. */
+	history: (rows: NativeRow[]) => void
 	approval: (operation: string, detail: string) => Promise<boolean>
 	question: (questions: NativeAgentQuestion[]) => Promise<Record<string, string> | undefined>
+	/** Token totals. `input` includes the tokens that the provider read from or wrote to its cache. */
 	usage: (input: number, output: number) => void
 }
 

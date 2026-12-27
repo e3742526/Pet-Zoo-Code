@@ -4,6 +4,7 @@ import path from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { assertDirectClaudeProject, claudeApprovalDetail, claudeArguments, openClaude } from "../claude"
+import { NativeDisconnectedError, NativeShutdownError } from "../process"
 import { canResume, type NativeOutput } from "../runtime"
 
 // A stand-in for the Claude Code 2.1.284 executable. It speaks the stream-json control protocol and
@@ -27,6 +28,7 @@ const read = (name) => (fs.existsSync(name) ? fs.readFileSync(name, "utf8").trim
 const scenario = read("scenario")
 const log = (entry) => fs.appendFileSync("claude-log.jsonl", JSON.stringify(entry) + "\n")
 const send = (message) => process.stdout.write(JSON.stringify({ session_id: sessionId, ...message }) + "\n")
+let command
 log({ args })
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
 	const message = JSON.parse(line)
@@ -38,6 +40,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 			models: [{ value: "sonnet", resolvedModel: "claude-sonnet-5" }],
 		} } })
 	} else if (message.type === "control_request" && message.request.subtype === "interrupt") {
+		if (scenario === "command-stops") command.kill("SIGKILL")
 		send({ type: "control_response", response: { subtype: "success", request_id: message.request_id } })
 	} else if (message.type === "user") {
 		send({ type: "keep_alive" })
@@ -45,13 +48,39 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 			model: "claude-sonnet-5", permissionMode: "default", apiKeySource: "none" })
 		if (scenario === "hang") return
 		if (scenario === "garbage") return process.stdout.write("not json\n")
-		send({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } })
-		send({ type: "stream_event", parent_tool_use_id: null,
-			event: { type: "content_block_delta", delta: { type: "text_delta", text: "Checking" } } })
+		if (scenario.startsWith("command")) {
+			// Claude Code starts each command in a process group of its own.
+			command = require("node:child_process").spawn("/bin/sleep", ["30"], { detached: true, stdio: "ignore" })
+			fs.writeFileSync("command-pid", String(command.pid))
+			send({ type: "assistant", uuid: "a1", parent_tool_use_id: null, message: { content: [
+				{ type: "tool_use", id: "tool1", name: "Bash", input: { command: "sleep 30" } },
+			] } })
+			if (scenario === "command-crash") setTimeout(() => process.exit(6), 100)
+			return
+		}
+		// Claude Code sends one assistant event for each content block, before the block stops.
+		const stream = (event) => send({ type: "stream_event", parent_tool_use_id: null, event })
+		stream({ type: "message_start" })
+		stream({ type: "content_block_start", content_block: { type: "thinking" } })
+		stream({ type: "content_block_delta", delta: { type: "thinking_delta", thinking: "private" } })
+		send({ type: "assistant", uuid: "a0", parent_tool_use_id: null, message: { content: [
+			{ type: "thinking", thinking: "private" },
+		] } })
+		stream({ type: "content_block_stop" })
+		stream({ type: "content_block_start", content_block: { type: "text" } })
+		stream({ type: "content_block_delta", delta: { type: "text_delta", text: "Checking" } })
 		send({ type: "assistant", uuid: "a1", parent_tool_use_id: null, message: { content: [
 			{ type: "text", text: "Checking" },
+		] } })
+		stream({ type: "content_block_stop" })
+		stream({ type: "content_block_start", content_block: { type: "tool_use" } })
+		send({ type: "assistant", uuid: "a1b", parent_tool_use_id: null, message: { content: [
 			{ type: "tool_use", id: "tool1", name: "Bash", input: { command: "echo native" } },
 		] } })
+		stream({ type: "content_block_stop" })
+		stream({ type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null },
+			usage: { output_tokens: 8 } })
+		stream({ type: "message_stop" })
 		send({ type: "control_request", request_id: "permission-1", request: {
 			subtype: "can_use_tool", tool_name: "Bash", input: { command: "echo native" }, tool_use_id: "tool1" } })
 	} else if (message.type === "control_response" && message.response.request_id === "permission-1") {
@@ -60,7 +89,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
 			{ type: "text", text: "Checked the file." },
 			{ type: "thinking", thinking: "private" },
 		] } })
-		send({ type: "result", subtype: "success", is_error: false, usage: { input_tokens: 23, output_tokens: 8 } })
+		send({ type: "result", subtype: "success", is_error: false, usage: {
+			input_tokens: 23, cache_creation_input_tokens: 100, cache_read_input_tokens: 4000, output_tokens: 8 } })
 	}
 })
 `
@@ -106,7 +136,14 @@ describe("Claude Code stream-json adapter", () => {
 	}
 
 	function output(approval: NativeOutput["approval"]) {
-		return { approval, row: vi.fn(), usage: vi.fn(), question: vi.fn(), started: vi.fn(async () => {}) }
+		return {
+			approval,
+			row: vi.fn(),
+			history: vi.fn(),
+			usage: vi.fn(),
+			question: vi.fn(),
+			started: vi.fn(async () => {}),
+		}
 	}
 
 	it.each([true, false])("runs a new session and answers one approval (allow: %s)", async (allow) => {
@@ -120,8 +157,10 @@ describe("Claude Code stream-json adapter", () => {
 			).resolves.toBe("completed")
 			const id = bind.mock.calls[0][0]
 			expect(sink.approval).toHaveBeenCalledExactlyOnceWith("Bash", "echo native")
+			const textId: unknown = sink.row.mock.calls[0][0].id
 			expect(sink.row.mock.calls).toEqual([
-				[{ id: `${id}-1`, kind: "assistant", text: "Checking" }, true],
+				[{ id: textId, kind: "assistant", text: "Checking" }, true],
+				[{ id: textId, kind: "assistant", text: "Checking" }],
 				[
 					{
 						id: "tool1",
@@ -130,7 +169,6 @@ describe("Claude Code stream-json adapter", () => {
 						execution: { schemaVersion: 1, command: "shell", outcome: "unknown" },
 					},
 				],
-				[{ id: `${id}-1`, kind: "assistant", text: "Checking" }],
 				[
 					{
 						id: "tool1",
@@ -141,7 +179,7 @@ describe("Claude Code stream-json adapter", () => {
 				],
 				[{ id: "a2", kind: "assistant", text: "Checked the file." }],
 			])
-			expect(sink.usage).toHaveBeenCalledExactlyOnceWith(23, 8)
+			expect(sink.usage).toHaveBeenCalledExactlyOnceWith(4123, 8)
 
 			const log = await entries()
 			expect(log[0].args).toEqual(claudeArguments(route.model, id, false))
@@ -162,6 +200,31 @@ describe("Claude Code stream-json adapter", () => {
 		}
 	})
 
+	it("gives each turn of one session its own text rows", async () => {
+		const { route } = await workspace()
+		const ids: string[] = []
+		for (let turn = 0; turn < 2; turn++) {
+			// Dory starts a new process for each turn and resumes the same session.
+			const runtime = await openClaude(route, "native-session")
+			try {
+				const sink = output(vi.fn(async () => true))
+				await runtime.run("native-session", "Check this", [], sink, async () => {})
+				ids.push(sink.row.mock.calls[0][0].id)
+			} finally {
+				await runtime.close()
+			}
+		}
+		expect(new Set(ids).size).toBe(2)
+	})
+
+	it.each(["Agent", "SendMessage", "Monitor", "ScheduleWakeup", "CronCreate", "RemoteTrigger", "EnterWorktree"])(
+		"does not offer %s, which cannot work in a process that ends with the turn",
+		(tool) => {
+			const args = claudeArguments("claude-sonnet-5", "id", false)
+			expect(args[args.indexOf("--disallowedTools") + 1].split(",")).toContain(tool)
+		},
+	)
+
 	it("resumes a saved session and interrupts the turn on Stop", async () => {
 		const { route, entries } = await workspace({ scenario: "hang" })
 		const runtime = await openClaude(route, "native-session")
@@ -176,6 +239,34 @@ describe("Claude Code stream-json adapter", () => {
 			expect(log.some((entry) => entry.request?.subtype === "interrupt")).toBe(true)
 		} finally {
 			await runtime.close()
+		}
+	})
+
+	async function startCommand(scenario: string) {
+		const { route } = await workspace({ scenario })
+		const runtime = await openClaude(route)
+		const sink = output(vi.fn())
+		const turn = runtime.run(undefined, "Run it", [], sink, async () => {}).catch((error: unknown) => error)
+		await vi.waitFor(() => expect(sink.row).toHaveBeenCalledWith(expect.objectContaining({ id: "tool1" })))
+		const pid = Number(await readFile(path.join(route.cwd, "command-pid"), "utf8"))
+		return { runtime, turn, pid }
+	}
+
+	it("confirms on Stop that the running command stopped", async () => {
+		const { runtime, turn } = await startCommand("command-stops")
+		await expect(runtime.stop()).resolves.toBeUndefined()
+		await expect(turn).resolves.toBe("interrupted")
+		await expect(runtime.close()).resolves.toBeUndefined()
+	})
+
+	it.each(["command-continues", "command-crash"])("does not confirm shutdown in the case %s", async (scenario) => {
+		const { runtime, turn, pid } = await startCommand(scenario)
+		try {
+			if (scenario === "command-crash") await expect(turn).resolves.toBeInstanceOf(NativeDisconnectedError)
+			else await expect(runtime.stop()).rejects.toBeInstanceOf(NativeShutdownError)
+			await expect(runtime.close()).rejects.toBeInstanceOf(NativeShutdownError)
+		} finally {
+			process.kill(pid, "SIGKILL")
 		}
 	})
 

@@ -31,7 +31,8 @@ export function useAgentEngine(currentTaskId: string | undefined) {
 	const [result, setResult] = useState<{ key: string; availability?: NativeAgentAvailability }>()
 	const [error, setError] = useState<string>()
 	const [pending, setPending] = useState(false)
-	const [handoff, setHandoff] = useState<NativeAgentHandoff>()
+	const [review, setReview] = useState<{ sourceId: string; handoff: NativeAgentHandoff }>()
+	const handoff = review?.handoff
 	const requests = useRef(new Map<string, (result: NonNullable<ExtensionMessage["nativeAgentResult"]>) => void>())
 
 	const request = useCallback(
@@ -88,6 +89,12 @@ export function useAgentEngine(currentTaskId: string | undefined) {
 		if (!currentTaskId) discover()
 	}, [currentTaskId, discover])
 
+	// The extension host drops a handoff when its source task closes. The current task also changes
+	// while a linked task starts, so wait for that result.
+	useEffect(() => {
+		if (!pending) setReview((current) => (current?.sourceId === currentTaskId ? current : undefined))
+	}, [currentTaskId, pending])
+
 	const availability =
 		candidate && !currentTaskId && profileId && model
 			? ((result?.key === key ? result.availability : undefined) ?? {
@@ -143,7 +150,7 @@ export function useAgentEngine(currentTaskId: string | undefined) {
 		setError(undefined)
 		request({ kind: "prepare-continuation", taskId: currentTaskId, profileId, model, engine: target }, (result) => {
 			setPending(false)
-			setHandoff(result.handoff)
+			setReview(result.handoff && { sourceId: currentTaskId, handoff: result.handoff })
 			setError(result.error)
 		})
 	}
@@ -153,7 +160,7 @@ export function useAgentEngine(currentTaskId: string | undefined) {
 		request({ kind: "continue", handoffId: handoff.id, text }, ({ error }) => {
 			setPending(false)
 			setError(error)
-			if (!error) setHandoff(undefined)
+			if (!error) setReview(undefined)
 		})
 	}
 	return {
@@ -170,8 +177,14 @@ export function useAgentEngine(currentTaskId: string | undefined) {
 		prepareContinuation,
 		continueTask,
 		cancelContinuation: () => {
-			if (handoff) action({ kind: "cancel-continuation", handoffId: handoff.id })
-			setHandoff(undefined)
+			if (!handoff) return
+			setReview(undefined)
+			// The host opens a stopped Dory source again. Do not accept a message before that.
+			setPending(true)
+			request({ kind: "cancel-continuation", handoffId: handoff.id }, ({ error }) => {
+				setPending(false)
+				setError(error)
+			})
 		},
 	}
 }

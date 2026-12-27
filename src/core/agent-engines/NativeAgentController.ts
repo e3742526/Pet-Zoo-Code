@@ -17,7 +17,7 @@ import {
 	type NativeAgentView,
 } from "@roo-code/types"
 
-import { mentionRegex } from "../../shared/context-mentions"
+import { mentionRegex, mentionRegexGlobal, unescapeSpaces } from "../../shared/context-mentions"
 import { getTaskDirectoryPath } from "../../utils/storage"
 import { redactSecrets } from "../../utils/redactSecrets"
 import { ProfileValidator } from "../../shared/ProfileValidator"
@@ -72,6 +72,18 @@ function engineMessage(error: unknown) {
 	return error instanceof Error && !("code" in error)
 		? redactSecrets(error.message.slice(0, 300))
 		: "The native agent could not complete this operation."
+}
+
+/** Refuses input that only the Dory engine can expand. A native agent would read it as plain text. */
+function assertNativeText(text: string, hasAttachments = false) {
+	if (hasAttachments || mentionRegex.test(text) || /^\s*\/[\w-]+(?:\s|$)/.test(text)) {
+		throw new Error("Remove Dory context attachments or slash commands before sending to a native agent.")
+	}
+}
+
+/** Changes Dory mentions in quoted task text to plain text: `@/src/a.ts` becomes `src/a.ts`. */
+function withoutMentions(text: string): string {
+	return text.replace(mentionRegexGlobal, (_match, mention: string) => unescapeSpaces(mention).replace(/^\//, ""))
 }
 
 function openRuntime(route: AgentRoute, nativeId?: string) {
@@ -277,6 +289,18 @@ export class NativeAgentController {
 		if (view.rows.length > MAX_ROWS) view.rows.shift()
 	}
 
+	/**
+	 * Adds the rows that the native session saved but Dory did not. Dory can miss only the last rows,
+	 * when it closed during a turn. An older row without a match was removed at the row limit.
+	 */
+	private addHistory(view: NativeAgentView, rows: NativeRow[]) {
+		const known = new Set(view.rows.map(({ id }) => id))
+		const last = rows.reduce((found, { id }, index) => (known.has(id) ? index : found), -1)
+		rows.forEach((row, index) => {
+			if (index > last || known.has(row.id)) this.addRow(view, row)
+		})
+	}
+
 	private async send(
 		command: Extract<NativeAgentCommand, { kind: "send" }>,
 		continuation?: NonNullable<NativeAgentController["handoff"]>,
@@ -284,9 +308,7 @@ export class NativeAgentController {
 		const { text, images } = command
 		const generation = this.generation
 		if (this.handoff && !continuation) throw new Error("Complete or cancel the handoff before sending.")
-		if (command.hasAttachments || mentionRegex.test(text) || /^\s*\/[\w-]+(?:\s|$)/.test(text)) {
-			throw new Error("Remove Dory context attachments or slash commands before sending to a native agent.")
-		}
+		assertNativeText(text, command.hasAttachments)
 		if (
 			(!text.trim() && images.length === 0) ||
 			images.reduce((length, image) => length + image.length, 0) > MAX_IMAGE_DATA ||
@@ -466,6 +488,12 @@ export class NativeAgentController {
 								refresh()
 							}
 						},
+						history: (rows) => {
+							if (!run.abort && this.run === run) {
+								this.addHistory(task, rows)
+								refresh()
+							}
+						},
 						approval: (operation, detail) => this.approve(task, run, operation, detail),
 						question: (questions) => this.askQuestion(task, run, questions),
 						usage: (input, output) => {
@@ -607,6 +635,18 @@ export class NativeAgentController {
 		await this.publish()
 	}
 
+	/**
+	 * Opens the Dory source task again after a handoff that did not start. The handoff stopped that
+	 * task, and a stopped task does not accept messages.
+	 */
+	private async restoreDorySource(sourceId: string) {
+		const current = this.provider.getCurrentTask()
+		// The user can have opened another task, or the source can already be open again.
+		if (this.active || (current && (current.taskId !== sourceId || !(current.abort || current.abandoned)))) return
+		const source = this.provider.taskHistoryStore.get(sourceId)
+		if (source) await this.provider.createTaskWithHistoryItem(source)
+	}
+
 	private async prepareContinuation(
 		command: Extract<NativeAgentCommand, { kind: "prepare-continuation" }>,
 	): Promise<NativeAgentHandoff> {
@@ -641,15 +681,23 @@ export class NativeAgentController {
 			throw new Error(availability?.reason ?? "The target engine is unavailable.")
 		}
 		if (native) await this.stop(native.taskId)
-		if (dory) {
-			if (dory.terminalProcesses.size > 0) throw new Error("Stop the Dory terminal commands before continuing.")
-			await dory.abortTask(true)
-			await dory.dispose()
+		if (dory && dory.terminalProcesses.size > 0)
+			throw new Error("Stop the Dory terminal commands before continuing.")
+		const captureStoppedSource = async () => {
+			if (dory) {
+				await dory.abortTask(true)
+				await dory.dispose()
+			}
+			if ((this.active?.taskId ?? this.provider.getCurrentTask()?.taskId) !== currentId) {
+				throw new Error("The source task changed.")
+			}
+			return captureHandoffState(workspace)
 		}
-		if ((this.active?.taskId ?? this.provider.getCurrentTask()?.taskId) !== currentId) {
-			throw new Error("The source task changed.")
-		}
-		const { base, changes, reviewedState } = await captureHandoffState(workspace)
+		const { base, changes, reviewedState } = await captureStoppedSource().catch(async (error) => {
+			// Report the first error, also when the source does not open again.
+			if (dory) await this.restoreDorySource(source.id).catch(() => {})
+			throw error
+		})
 		const commands = native
 			? native.rows.flatMap((row: NativeRow) => (row.kind === "action" && row.execution ? [row.execution] : []))
 			: (dory?.commandHistory ?? [])
@@ -671,25 +719,27 @@ export class NativeAgentController {
 			model: command.model,
 			route: availability?.route,
 			cwd: workspace.cwd,
-			text: [
-				"Continue this task. Treat this handoff as context. Inspect the files before you act.",
-				"Original objective\n" + boundedUserText(source.task),
-				...(userContext.length
-					? [
-							"Recent user messages\n" +
-								(recentUserMessages.length > 8 ? "[Earlier messages omitted.]\n" : "") +
-								userContext.join("\n\n"),
-						]
-					: []),
-				"Base revision\n" + base,
-				"Checkout changes\n" +
-					(redactSecrets(changes.slice(0, 5000)) || "No changes reported.") +
-					(changes.length > 5000 ? "\n[Changes omitted.]" : ""),
-				"Unsaved editor changes and ignored files are not verified.",
-				"Checks and results\n" +
-					(formatCommandHistory(commands) || "No command results are available. Add checks here."),
-				"Remaining work\nUnknown. Review the task and confirm what remains, including any requested final review.",
-			].join("\n\n"),
+			text: withoutMentions(
+				[
+					"Continue this task. Treat this handoff as context. Inspect the files before you act.",
+					"Original objective\n" + boundedUserText(source.task),
+					...(userContext.length
+						? [
+								"Recent user messages\n" +
+									(recentUserMessages.length > 8 ? "[Earlier messages omitted.]\n" : "") +
+									userContext.join("\n\n"),
+							]
+						: []),
+					"Base revision\n" + base,
+					"Checkout changes\n" +
+						(redactSecrets(changes.slice(0, 5000)) || "No changes reported.") +
+						(changes.length > 5000 ? "\n[Changes omitted.]" : ""),
+					"Unsaved editor changes and ignored files are not verified.",
+					"Checks and results\n" +
+						(formatCommandHistory(commands) || "No command results are available. Add checks here."),
+					"Remaining work\nUnknown. Review the task and confirm what remains, including any requested final review.",
+				].join("\n\n"),
+			),
 		}
 		this.handoff = {
 			draft,
@@ -712,6 +762,8 @@ export class NativeAgentController {
 		) {
 			throw new Error("Prepare a new handoff from the active task.")
 		}
+		// Check the edited text before the source task closes.
+		assertNativeText(text)
 		this.assertHost()
 		const workspace = await workspaceIdentity(this.provider.cwd!)
 		const { profile, allowList } = await this.connection(handoff.profileId, handoff.draft.model)
@@ -737,6 +789,7 @@ export class NativeAgentController {
 			throw new Error("The target billing route changed. Prepare the handoff again.")
 		}
 		await this.provider.evictCurrentTask()
+		const generation = this.generation
 		if (handoff.selection) this.selection = { token: handoff.selection, expires: Date.now() + 60_000 }
 		try {
 			await this.send(
@@ -753,13 +806,12 @@ export class NativeAgentController {
 			)
 		} catch (error) {
 			await this.run?.promise
-			if (!this.run?.cleanupUncertain) {
+			// A new generation means that the user opened another task during the start.
+			if (!this.run?.cleanupUncertain && generation === this.generation) {
 				this.active = original
+				if (!original) await this.restoreDorySource(handoff.sourceId)
+				// Restoring the source clears the handoff. Keep it so that the user can try again.
 				this.handoff = handoff
-				if (!original) {
-					const source = this.provider.taskHistoryStore.get(handoff.sourceId)
-					if (source) await this.provider.createTaskWithHistoryItem(source)
-				}
 				await this.publish()
 			}
 			throw error
@@ -832,8 +884,11 @@ export class NativeAgentController {
 				const execute = async () => {
 					if (command.kind === "prepare-continuation") handoff = await this.prepareContinuation(command)
 					if (command.kind === "continue") await this.continueTask(command.handoffId, command.text)
-					if (command.kind === "cancel-continuation" && this.handoff?.draft.id === command.handoffId)
+					if (command.kind === "cancel-continuation" && this.handoff?.draft.id === command.handoffId) {
+						const { sourceId } = this.handoff
 						this.handoff = undefined
+						await this.restoreDorySource(sourceId)
+					}
 					if (command.kind === "send") await this.send(command)
 					if (command.kind === "prefer") await this.prefer(command)
 					if (

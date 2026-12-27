@@ -9,6 +9,7 @@ import {
 	checkoutRoot,
 	fingerprint,
 	installedRuntime,
+	NativeCommandProcesses,
 	nativeEnvironment,
 	NativeDisconnectedError,
 	NativeShutdownError,
@@ -19,7 +20,30 @@ import type { AgentRoute, NativeOutput, NativeRuntime } from "./runtime"
 
 /** Identity recorded by sessions that Dory started through Claude Agent SDK 0.3.284 with the same CLI. */
 const SDK_IDENTITY = "2.1.284 / SDK 0.3.284"
-const DISALLOWED_TOOLS = ["EnterPlanMode", "ExitPlanMode", "Agent", "Task"]
+/**
+ * Tools that cannot work in a process that ends with the turn, or that act outside the reviewed
+ * checkout. Dory shows no plan or subagent state. It closes Claude Code after each turn, so nothing
+ * can deliver a scheduled wakeup, a monitor event, or a message from another agent. A worktree
+ * moves the edits out of the checkout that Dory reserved and compares.
+ */
+const DISALLOWED_TOOLS = [
+	"EnterPlanMode",
+	"ExitPlanMode",
+	"Agent",
+	"Task",
+	"TaskStop",
+	"SendMessage",
+	"ListAgents",
+	"Workflow",
+	"Monitor",
+	"ScheduleWakeup",
+	"CronCreate",
+	"CronDelete",
+	"CronList",
+	"RemoteTrigger",
+	"EnterWorktree",
+	"ExitWorktree",
+]
 const statusSchema = z.object({
 	loggedIn: z.boolean(),
 	authMethod: z.string(),
@@ -63,7 +87,9 @@ const streamEventSchema = z.object({
 	parent_tool_use_id: z.string().nullish(),
 	event: z.object({
 		type: z.string(),
-		delta: z.object({ type: z.string(), text: z.string().optional() }).optional(),
+		content_block: z.object({ type: z.string() }).optional(),
+		// A `message_delta` event has a delta without a type.
+		delta: z.object({ type: z.string().optional(), text: z.string().optional() }).optional(),
 	}),
 })
 const blockSchema = z.object({
@@ -88,7 +114,14 @@ const assistantEventSchema = z.object({
 const resultEventSchema = z.object({
 	subtype: z.string(),
 	is_error: z.boolean(),
-	usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }).optional(),
+	usage: z
+		.object({
+			input_tokens: z.number(),
+			output_tokens: z.number(),
+			cache_creation_input_tokens: z.number().nullish(),
+			cache_read_input_tokens: z.number().nullish(),
+		})
+		.optional(),
 })
 const toolDetailSchema = z.object({ command: z.string().optional(), file_path: z.string().optional() })
 const imagePattern = /^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/
@@ -236,9 +269,9 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 	}
 
 	const id = nativeId ?? randomUUID()
-	const transport = new ClaudeTransport(
-		spawnNative(executable, claudeArguments(route.model, id, nativeId !== undefined), route.cwd, env),
-	)
+	const child = spawnNative(executable, claudeArguments(route.model, id, nativeId !== undefined), route.cwd, env)
+	const transport = new ClaudeTransport(child)
+	const commandProcesses = new NativeCommandProcesses(child.pid)
 	const commandsInProgress = new Map<string, { text: string; execution: ReturnType<typeof observeCommand> }>()
 	let startedBackgroundCommand = false
 	let output: NativeOutput | undefined
@@ -277,9 +310,13 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 	function close() {
 		closed ??= (async () => {
 			stopping = true
+			const observed = await commandProcesses.observe()
 			await transport.close()
-			if (commandsInProgress.size || startedBackgroundCommand) {
-				throw new NativeShutdownError("Claude Code exited with unverified command activity.")
+			if (
+				(commandsInProgress.size || startedBackgroundCommand) &&
+				!(observed && (await commandProcesses.stopped()))
+			) {
+				throw new NativeShutdownError("Dory could not confirm that the Claude Code command stopped.")
 			}
 		})()
 		return closed
@@ -340,6 +377,9 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 						content: [...(text ? [{ type: "text", text }] : []), ...images.map(imageBlock)],
 					},
 				})
+				// Each run needs its own prefix. A resumed session has the same session ID, and a
+				// repeated row ID replaces the text of an earlier turn in the transcript.
+				const runId = randomUUID()
 				let partialId: string | undefined
 				let messageNumber = 0
 				let confirmed = false
@@ -371,7 +411,14 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 						} else if (event.type === "stream_event") {
 							const stream = parsed(streamEventSchema, event)
 							if (stream.parent_tool_use_id) continue
-							if (stream.event.type === "message_start") partialId = `${id}-${++messageNumber}`
+							// Claude Code sends one assistant event for each content block. A text block after
+							// a thinking or tool block therefore starts its own row.
+							if (
+								stream.event.type === "content_block_start" &&
+								stream.event.content_block?.type === "text"
+							) {
+								partialId = `${runId}-${++messageNumber}`
+							}
 							const delta = stream.event.delta
 							if (
 								stream.event.type === "content_block_delta" &&
@@ -433,16 +480,25 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 									})
 								}
 							}
-							if (visible.length > 0)
+							if (visible.length > 0) {
 								sink.row({
 									id: partialId ?? assistant.uuid,
 									kind: "assistant",
 									text: visible.join("\n"),
 								})
-							partialId = undefined
+								partialId = undefined
+							}
 						} else if (event.type === "result") {
 							const result = parsed(resultEventSchema, event)
-							if (result.usage) sink.usage(result.usage.input_tokens, result.usage.output_tokens)
+							if (result.usage) {
+								const { usage } = result
+								sink.usage(
+									usage.input_tokens +
+										(usage.cache_creation_input_tokens ?? 0) +
+										(usage.cache_read_input_tokens ?? 0),
+									usage.output_tokens,
+								)
+							}
 							if (result.subtype === "success" && !result.is_error) return "completed"
 							throw new Error(`Claude Agent ended this turn with ${result.subtype.replaceAll("_", " ")}.`)
 						}
@@ -456,6 +512,8 @@ export async function openClaude(route: AgentRoute, nativeId?: string): Promise<
 			},
 			async stop() {
 				stopping = true
+				// The interrupt can end the shell of a command and leave its child processes.
+				await commandProcesses.observe()
 				await transport.request({ subtype: "interrupt" }, 2000).catch(() => {})
 				await close()
 			},

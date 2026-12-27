@@ -4,8 +4,15 @@ import { z } from "zod"
 import { providerIdentifiers } from "@roo-code/types"
 
 import { CodexTransport } from "./codexTransport"
-import { fingerprint, installedRuntime, nativeEnvironment, NativeShutdownError, spawnNative } from "./process"
-import type { AgentRoute, NativeRuntime } from "./runtime"
+import {
+	fingerprint,
+	installedRuntime,
+	NativeCommandProcesses,
+	nativeEnvironment,
+	NativeShutdownError,
+	spawnNative,
+} from "./process"
+import type { AgentRoute, NativeRow, NativeRuntime } from "./runtime"
 import { observeCommand } from "../commandObservation"
 import { deferred } from "./deferred"
 
@@ -23,24 +30,43 @@ const modelsSchema = z.object({
 	data: z.array(z.object({ model: z.string(), hidden: z.boolean(), inputModalities: z.array(z.string()) })),
 	nextCursor: z.string().nullish(),
 })
+// Validate only the fields that Dory reads. Item types use the same name for different content: a
+// message has a list of objects in `content`, and a reasoning item has a list of strings.
 const itemSchema = z.object({
 	id: z.string(),
 	type: z.string(),
 	text: z.string().optional(),
 	command: z.string().optional(),
 	exitCode: z.number().int().nullish().catch(undefined),
-	cwd: z.string().optional(),
 	status: z.string().optional(),
 	changes: z.array(z.object({ path: z.string() })).optional(),
 	tool: z.string().optional(),
 	server: z.string().optional(),
-	content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional(),
 })
 function commandObservation(item: z.infer<typeof itemSchema>) {
 	if (item.type !== "commandExecution") return undefined
 	if (item.status === "declined") return observeCommand(item.command, "declined")
 	const finished = item.status === "completed" || item.status === "failed"
 	return observeCommand(item.command, finished ? (item.exitCode ?? "unknown") : "unknown")
+}
+
+/** The transcript row for one Codex item. Items that Dory does not show have no row. */
+function itemRow(item: z.infer<typeof itemSchema>): NativeRow | undefined {
+	if (item.type === "agentMessage") {
+		return item.text === undefined ? undefined : { id: item.id, kind: "assistant", text: item.text }
+	}
+	if (!["commandExecution", "fileChange", "mcpToolCall", "collabAgentToolCall"].includes(item.type)) return undefined
+	const detail =
+		item.command ??
+		item.changes?.map(({ path: file }) => file).join(", ") ??
+		[item.server, item.tool].filter(Boolean).join(" ")
+	const execution = commandObservation(item)
+	return {
+		id: item.id,
+		kind: "action",
+		...(execution ? { execution } : {}),
+		text: [detail || item.type, item.status].filter(Boolean).join(" · "),
+	}
 }
 
 const turnSchema = z.object({ id: z.string(), status: z.string(), items: z.array(itemSchema).optional() })
@@ -66,6 +92,8 @@ const routedEvent = z.object({
 	reason: z.string().nullish(),
 	grantRoot: z.string().nullish(),
 	networkApprovalContext: z.unknown().optional(),
+	fromModel: z.string().optional(),
+	toModel: z.string().optional(),
 	tokenUsage: z.object({ total: z.object({ inputTokens: z.number(), outputTokens: z.number() }) }).optional(),
 })
 
@@ -76,28 +104,30 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 		env.CODEX_HOME = path.join(route.storage, "native-codex-api", fingerprint(route.profileId))
 		await mkdir(env.CODEX_HOME, { recursive: true, mode: 0o700 })
 	}
-	const rpc = new CodexTransport(
-		spawnNative(
-			executable,
-			[
-				"app-server",
-				"--stdio",
-				"-c",
-				'model_provider="openai"',
-				"-c",
-				"analytics.enabled=false",
-				"-c",
-				"sandbox_workspace_write.network_access=false",
-				"-c",
-				'shell_environment_policy.inherit="none"',
-				...(route.apiKey
-					? ["-c", 'cli_auth_credentials_store="ephemeral"', "-c", 'forced_login_method="api"']
-					: []),
-			],
-			route.cwd,
-			env,
-		),
+	const child = spawnNative(
+		executable,
+		[
+			"app-server",
+			"--stdio",
+			"-c",
+			'model_provider="openai"',
+			"-c",
+			"analytics.enabled=false",
+			"-c",
+			"sandbox_workspace_write.network_access=false",
+			"-c",
+			// "core" passes PATH, HOME, and the locale. "none" has no PATH, so the model cannot
+			// run git, node, or cat by name. "all" would pass credentials from the environment.
+			'shell_environment_policy.inherit="core"',
+			...(route.apiKey
+				? ["-c", 'cli_auth_credentials_store="ephemeral"', "-c", 'forced_login_method="api"']
+				: []),
+		],
+		route.cwd,
+		env,
 	)
+	const rpc = new CodexTransport(child)
+	const commandProcesses = new NativeCommandProcesses(child.pid)
 	try {
 		await rpc.request("initialize", {
 			clientInfo: { name: "dory_code", title: "Dory Code", version: "1" },
@@ -119,19 +149,21 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 		if (route.apiKey) {
 			await rpc.request("account/login/start", { type: "apiKey", apiKey: route.apiKey })
 		}
-		const { account } = accountSchema.parse(await rpc.request("account/read", { refreshToken: false }))
-		let accountScope: string
-		if (route.route === "subscription" && account?.type === "chatgpt" && account.email) {
-			const scope = z
-				.object({ accountId: z.string().nullable() })
-				.parse(await rpc.request("account/rateLimits/read", {})).accountId
-			if (!scope) throw new Error("Codex did not identify the signed-in workspace. Check Codex sign-in.")
-			accountScope = fingerprint(account.email, scope)
-		} else if (route.route === "api-key" && route.apiKey && account?.type === "apiKey") {
-			accountScope = fingerprint(route.profileId, route.apiKey)
-		} else {
+		const readAccountScope = async () => {
+			const { account } = accountSchema.parse(await rpc.request("account/read", { refreshToken: false }))
+			if (route.route === "subscription" && account?.type === "chatgpt" && account.email) {
+				const scope = z
+					.object({ accountId: z.string().nullable() })
+					.parse(await rpc.request("account/rateLimits/read", {})).accountId
+				if (!scope) throw new Error("Codex did not identify the signed-in workspace. Check Codex sign-in.")
+				return fingerprint(account.email, scope)
+			}
+			if (route.route === "api-key" && route.apiKey && account?.type === "apiKey") {
+				return fingerprint(route.profileId, route.apiKey)
+			}
 			throw new Error("Sign in with the selected billing route in Codex settings.")
 		}
+		const accountScope = await readAccountScope()
 		let catalogModel: z.infer<typeof modelsSchema>["data"][number] | undefined
 		let cursor: string | null | undefined
 		for (let page = 0; page < 5; page++) {
@@ -148,6 +180,19 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 		let finishStoppedTurn: (() => void) | undefined
 		const requests = new Set<string | number>()
 		const commandsInProgress = new Set<string>()
+		const changedFiles = new Map<string, string>()
+		let closed: Promise<void> | undefined
+
+		function close() {
+			closed ??= (async () => {
+				const observed = await commandProcesses.observe()
+				await rpc.close()
+				if (commandsInProgress.size && !(observed && (await commandProcesses.stopped()))) {
+					throw new NativeShutdownError("Dory could not confirm that the Codex command stopped.")
+				}
+			})()
+			return closed
+		}
 
 		return {
 			identity: { accountScope, version, images: catalogModel.inputModalities.includes("image") },
@@ -175,34 +220,8 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 					throw new Error("Codex returned a different session, model, or workspace.")
 				}
 				threadId = created.thread.id
-				await bind(threadId)
-				const projectItem = (item: z.infer<typeof itemSchema>) => {
-					if (item.type === "commandExecution") {
-						if (item.status === "inProgress") commandsInProgress.add(item.id)
-						else if (item.status) commandsInProgress.delete(item.id)
-					}
-					if (item.type === "agentMessage" && item.text !== undefined) {
-						output.row({ id: item.id, kind: "assistant", text: item.text })
-					} else if (
-						item.type === "commandExecution" ||
-						item.type === "fileChange" ||
-						item.type === "mcpToolCall" ||
-						item.type === "collabAgentToolCall"
-					) {
-						const detail =
-							item.command ??
-							item.changes?.map(({ path: file }) => file).join(", ") ??
-							[item.server, item.tool].filter(Boolean).join(" ")
-						const execution = commandObservation(item)
-						output.row({
-							id: item.id,
-							kind: "action",
-							...(execution ? { execution } : {}),
-							text: [detail || item.type, item.status].filter(Boolean).join(" · "),
-						})
-					}
-				}
 				if (nativeId) {
+					// Read the saved items before `bind` adds the new user message, so they stay above it.
 					let historyCursor: string | null | undefined
 					const pages: z.infer<typeof turnSchema>[][] = []
 					for (let page = 0; page < 4; page++) {
@@ -218,8 +237,24 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 						historyCursor = history.nextCursor
 						if (!historyCursor) break
 					}
-					for (const turn of pages.flat().reverse()) turn.items?.forEach(projectItem)
-					commandsInProgress.clear()
+					const items = pages
+						.flat()
+						.reverse()
+						.flatMap((turn) => turn.items ?? [])
+					output.history(items.map(itemRow).filter((row) => row !== undefined))
+				}
+				if (stopped) return "interrupted"
+				await bind(threadId)
+				const projectItem = (item: z.infer<typeof itemSchema>) => {
+					if (item.type === "commandExecution") {
+						if (item.status === "inProgress") commandsInProgress.add(item.id)
+						else if (item.status) commandsInProgress.delete(item.id)
+					}
+					if (item.type === "fileChange" && item.changes) {
+						changedFiles.set(item.id, item.changes.map(({ path: file }) => file).join("\n"))
+					}
+					const row = itemRow(item)
+					if (row) output.row(row)
 				}
 				if (stopped) return "interrupted"
 				const terminal = deferred<"completed" | "interrupted">()
@@ -238,7 +273,16 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 					}
 					const event = routedEvent.safeParse(params)
 					if (method === "account/updated") {
-						terminal.reject(new Error("The Codex account changed. Run setup again before resuming."))
+						// Codex also sends this notice when only its workspace routing becomes ready.
+						// Read the account again, and stop only if it is a different one.
+						void readAccountScope()
+							.catch(() => undefined)
+							.then((scope) => {
+								if (scope !== accountScope)
+									terminal.reject(
+										new Error("The Codex account changed. Run setup again before resuming."),
+									)
+							})
 						return
 					}
 					if (!event.success || event.data.threadId !== threadId) {
@@ -255,7 +299,8 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 					if (id !== undefined) {
 						const command =
 							method === "item/commandExecution/requestApproval" &&
-							data.kind === "command" &&
+							// Older servers do not send the kind. Then the request is for a command.
+							(data.kind ?? "command") === "command" &&
 							!data.networkApprovalContext &&
 							data.command
 						const file = method === "item/fileChange/requestApproval" && !data.grantRoot
@@ -267,9 +312,10 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 							rpc.reply(id, { decision: "decline" })
 							return
 						}
-						const detail = command
-							? [data.command, data.cwd].filter(Boolean).join("\n")
-							: (data.reason ?? "Apply this change")
+						const target = command
+							? [data.command, data.cwd]
+							: [data.itemId ? changedFiles.get(data.itemId) : undefined]
+						const detail = [...target, data.reason].filter(Boolean).join("\n") || "Apply this change"
 						void output.approval(command ? "Run command" : "Change files", detail).then(
 							(allow) => rpc.reply(id, { decision: allow && !stopped ? "accept" : "decline" }),
 							() => rpc.reply(id, { decision: "decline" }),
@@ -284,6 +330,14 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 						case "item/started":
 						case "item/completed":
 							if (data.item) projectItem(data.item)
+							break
+						case "model/rerouted":
+							if (data.fromModel && data.toModel)
+								output.row({
+									id: `reroute-${eventTurn}-${data.toModel}`,
+									kind: "notice",
+									text: `Codex changed the model for this turn from ${data.fromModel} to ${data.toModel}.`,
+								})
 							break
 						case "thread/tokenUsage/updated":
 							if (data.tokenUsage)
@@ -324,22 +378,19 @@ export async function openCodex(route: AgentRoute): Promise<NativeRuntime> {
 			stop() {
 				stopped = true
 				interrupt ??= (async () => {
+					// The interrupt can end the shell of a command and leave its child processes.
+					await commandProcesses.observe()
 					if (threadId && turnId)
 						await rpc.request("turn/interrupt", { threadId, turnId }, 2500).catch(() => {})
 					try {
-						await rpc.close()
+						await close()
 					} finally {
 						finishStoppedTurn?.()
 					}
 				})()
 				return interrupt
 			},
-			async close() {
-				await rpc.close()
-				if (commandsInProgress.size) {
-					throw new NativeShutdownError("Codex exited while a command was still active.")
-				}
-			},
+			close,
 		}
 	} catch (error) {
 		await rpc.close()

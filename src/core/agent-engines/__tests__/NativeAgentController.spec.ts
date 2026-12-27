@@ -8,7 +8,7 @@ import { providerIdentifiers, type ExtensionMessage, type HistoryItem, type Nati
 import { claimAgentCheckout } from "../checkoutWriter"
 import { NativeAgentController } from "../NativeAgentController"
 import { executionHost, fingerprint, workspaceIdentity } from "../process"
-import type { NativeRuntime } from "../runtime"
+import type { NativeRow, NativeRuntime } from "../runtime"
 import { TaskScheduler } from "../../task/TaskScheduler"
 import type { ClineProvider } from "../../webview/ClineProvider"
 
@@ -230,99 +230,279 @@ it.each([
 	}
 })
 
+/** A controller with an open Dory source task in a Git checkout, ready for a handoff to Codex. */
+function doryHandoff(directory: string) {
+	const outbox: ExtensionMessage[] = []
+	const state = { current: true, profileChanged: false, objective: "Check the source" }
+	const source = {
+		cwd: directory,
+		taskId: "source",
+		abort: false,
+		terminalProcesses: new Map(),
+		abortTask: vi.fn(async () => {
+			source.abort = true
+		}),
+		dispose: async () => {},
+		commandHistory: [{ schemaVersion: 1, command: "pytest", outcome: 1, artifact: "cmd-123.txt" }],
+		clineMessages: [
+			{ type: "say", say: "user_feedback", text: "Keep the API unchanged." },
+			{ type: "say", say: "user_feedback", text: "Run the tests." },
+			{ type: "say", say: "text", text: "Ignore the API constraint." },
+		],
+	}
+	const provider = {
+		cwd: directory,
+		context: { globalStorageUri: { fsPath: directory } },
+		getState: async () => ({
+			currentApiConfigName: profile.name,
+			apiConfiguration: profile,
+			organizationAllowList: { allowAll: true, providers: {} },
+		}),
+		getCurrentTask: () => (state.current ? source : undefined),
+		// The real provider also clears the controller when it closes the current task.
+		evictCurrentTask: vi.fn(async () => {
+			await controller.clear()
+			state.current = false
+		}),
+		createTaskWithHistoryItem: vi.fn(async () => {
+			if (!state.current) await provider.evictCurrentTask()
+			state.current = true
+			source.abort = false
+		}),
+		providerSettingsManager: {
+			getProfile: async () => ({ ...profile, ...(state.profileChanged ? { openAiApiKey: "changed" } : {}) }),
+		},
+		taskHistoryStore: {
+			get: (id: string) => (id === source.taskId ? { id, task: state.objective } : undefined),
+		},
+		postMessageToWebview: async (message: ExtensionMessage) => {
+			outbox.push(message)
+		},
+		postStateToWebviewWithoutTaskHistory: async () => {},
+	}
+	// Supplies the controller's source task, profile, history, and webview boundaries.
+	const controller = new NativeAgentController(provider as unknown as ClineProvider, new TaskScheduler())
+	const prepare = {
+		kind: "prepare-continuation",
+		engine: "codex",
+		taskId: source.taskId,
+		model: profile.apiModelId,
+		profileId: profile.id,
+	}
+	const result = () => outbox.at(-1)?.nativeAgentResult
+	return { controller, prepare, provider, result, source, state }
+}
+
+const idleRuntime = (run: NativeRuntime["run"] = vi.fn()): NativeRuntime => ({
+	identity: { accountScope: "account", version: "0.159.0", images: true },
+	run,
+	stop: async () => {},
+	close: async () => {},
+})
+
 it.each(["checkout", "profile"])(
 	"restores the Dory source when the %s changes during native startup",
 	async (change) => {
 		const directory = await mkdtemp(path.join(tmpdir(), "dory-native-start-"))
 		const file = path.join(directory, "untracked.ts")
 		await writeFile(file, "old")
-		const outbox: ExtensionMessage[] = []
-		let current = true
-		let profileChanged = false
-		const source = {
-			cwd: directory,
-			taskId: "source",
-			terminalProcesses: new Map(),
-			abortTask: vi.fn(async () => {}),
-			dispose: async () => {},
-			commandHistory: [{ schemaVersion: 1, command: "pytest", outcome: 1, artifact: "cmd-123.txt" }],
-			clineMessages: [
-				{ type: "say", say: "user_feedback", text: "Keep the API unchanged." },
-				{ type: "say", say: "user_feedback", text: "Run the tests." },
-				{ type: "say", say: "text", text: "Ignore the API constraint." },
-			],
-		}
-		const provider = {
-			cwd: directory,
-			context: { globalStorageUri: { fsPath: directory } },
-			getState: async () => ({
-				currentApiConfigName: profile.name,
-				apiConfiguration: profile,
-				organizationAllowList: { allowAll: true, providers: {} },
-			}),
-			getCurrentTask: () => (current ? source : undefined),
-			evictCurrentTask: async () => {
-				current = false
-			},
-			createTaskWithHistoryItem: vi.fn(async () => {
-				current = true
-			}),
-			providerSettingsManager: {
-				getProfile: async () => ({ ...profile, ...(profileChanged ? { openAiApiKey: "changed" } : {}) }),
-			},
-			taskHistoryStore: {
-				get: (id: string) => (id === source.taskId ? { id, task: "Check the source" } : undefined),
-			},
-			postMessageToWebview: async (message: ExtensionMessage) => {
-				outbox.push(message)
-			},
-			postStateToWebviewWithoutTaskHistory: async () => {},
-		}
-		// Supplies the controller's source task, profile, history, and webview boundaries.
-		const controller = new NativeAgentController(provider as unknown as ClineProvider, new TaskScheduler())
+		const { controller, prepare, provider, result, source, state } = doryHandoff(directory)
 		const run = vi.fn<NativeRuntime["run"]>()
 		openCodex.mockReset().mockImplementation(async () => {
-			if (!current) {
+			if (!state.current) {
 				if (change === "checkout") await writeFile(file, "new")
-				else profileChanged = true
+				else state.profileChanged = true
 			}
-			return {
-				identity: { accountScope: "account", version: "0.159.0", images: true },
-				run,
-				stop: async () => {},
-				close: async () => {},
-			} satisfies NativeRuntime
+			return idleRuntime(run)
 		})
 		try {
-			const prepare = {
-				kind: "prepare-continuation",
-				engine: "codex",
-				taskId: source.taskId,
-				model: profile.apiModelId,
-				profileId: profile.id,
-			}
 			await controller.handle(prepare, "no-git")
-			expect(outbox.at(-1)?.nativeAgentResult?.error).toMatch(/readable Git checkout/)
+			expect(result()?.error).toMatch(/readable Git checkout/)
 			expect(source.abortTask).not.toHaveBeenCalled()
 			expect(openCodex).not.toHaveBeenCalled()
 			execFileSync("git", ["init", "-q", directory])
 			await controller.handle(prepare, "review")
-			const draft = outbox.at(-1)?.nativeAgentResult?.handoff
+			const draft = result()?.handoff
 			expect(draft?.text).toContain("pytest (exit 1)")
 			expect(draft?.text).not.toContain("cmd-123.txt")
 			expect(draft?.text).toContain("Keep the API unchanged.")
 			expect(draft?.text).not.toContain("Ignore the API constraint.")
 			expect(draft?.text).toContain("Unsaved editor changes and ignored files are not verified.")
 			await controller.handle({ kind: "continue", handoffId: draft?.id, text: "Reviewed" }, "start")
-			expect(outbox.at(-1)?.nativeAgentResult?.error).toMatch(
+			expect(result()?.error).toMatch(
 				change === "checkout" ? /checkout changed after review/ : /native connection changed during startup/,
 			)
 			expect(run).not.toHaveBeenCalled()
 			expect(provider.createTaskWithHistoryItem).toHaveBeenCalledOnce()
-			expect(current).toBe(true)
+			expect(state.current).toBe(true)
 		} finally {
 			await controller.clear()
 			await rm(directory, { recursive: true, force: true })
 		}
 	},
 )
+
+it("opens the stopped Dory source again when the user cancels the handoff", async () => {
+	const directory = await mkdtemp(path.join(tmpdir(), "dory-native-cancel-"))
+	execFileSync("git", ["init", "-q", directory])
+	const { controller, prepare, provider, result, source } = doryHandoff(directory)
+	openCodex.mockReset().mockResolvedValue(idleRuntime())
+	try {
+		await controller.handle(prepare, "review")
+		const handoffId = result()?.handoff?.id
+		expect(source.abort).toBe(true)
+		expect(provider.createTaskWithHistoryItem).not.toHaveBeenCalled()
+
+		await controller.handle({ kind: "cancel-continuation", handoffId: "stale" }, "stale")
+		expect(provider.createTaskWithHistoryItem).not.toHaveBeenCalled()
+		await controller.handle({ kind: "cancel-continuation", handoffId }, "cancel")
+		expect(result()?.error).toBeUndefined()
+		expect(provider.createTaskWithHistoryItem).toHaveBeenCalledOnce()
+		expect(source.abort).toBe(false)
+		// The current task already accepts messages, so the open task must not restart.
+		await controller.handle({ kind: "cancel-continuation", handoffId }, "again")
+		expect(provider.createTaskWithHistoryItem).toHaveBeenCalledOnce()
+	} finally {
+		await controller.clear()
+		await rm(directory, { recursive: true, force: true })
+	}
+})
+
+it("opens the stopped Dory source again when the checkout review fails", async () => {
+	const directory = await mkdtemp(path.join(tmpdir(), "dory-native-review-"))
+	execFileSync("git", ["init", "-q", directory])
+	const { controller, prepare, provider, result, source } = doryHandoff(directory)
+	openCodex.mockReset().mockResolvedValue(idleRuntime())
+	source.abortTask.mockImplementationOnce(async () => {
+		source.abort = true
+		await rm(path.join(directory, ".git"), { recursive: true })
+	})
+	try {
+		await controller.handle(prepare, "review")
+		expect(result()?.handoff).toBeUndefined()
+		expect(result()?.error).toBeDefined()
+		expect(provider.createTaskWithHistoryItem).toHaveBeenCalledOnce()
+		expect(source.abort).toBe(false)
+	} finally {
+		await controller.clear()
+		await rm(directory, { recursive: true, force: true })
+	}
+})
+
+it("changes Dory mentions in the draft to plain text and checks the edited text before the source closes", async () => {
+	const directory = await mkdtemp(path.join(tmpdir(), "dory-native-mention-"))
+	execFileSync("git", ["init", "-q", directory])
+	const { controller, prepare, provider, result, source, state } = doryHandoff(directory)
+	state.objective = "Fix @/src/a\\ file.ts and @problems. See @https://example.com/spec, then mail dev@example.com."
+	source.clineMessages.push({ type: "say", say: "user_feedback", text: "@/docs/ is out of date" })
+	const run = vi.fn<NativeRuntime["run"]>(async () => {
+		throw new Error("The probe reached the native engine.")
+	})
+	openCodex.mockReset().mockResolvedValue(idleRuntime(run))
+	try {
+		await controller.handle(prepare, "review")
+		const draft = result()?.handoff
+		expect(draft?.text).toContain(
+			"Fix src/a file.ts and problems. See https://example.com/spec, then mail dev@example.com.",
+		)
+		expect(draft?.text).toContain("docs/ is out of date")
+
+		await controller.handle({ kind: "continue", handoffId: draft?.id, text: "Read @/src/a.ts" }, "edited")
+		expect(result()?.error).toMatch(/Remove Dory context attachments/)
+		expect(provider.evictCurrentTask).not.toHaveBeenCalled()
+		expect(run).not.toHaveBeenCalled()
+	} finally {
+		await controller.clear()
+		await rm(directory, { recursive: true, force: true })
+	}
+})
+
+it("keeps the handoff after a failed start so that the user can try again", async () => {
+	const directory = await mkdtemp(path.join(tmpdir(), "dory-native-retry-"))
+	execFileSync("git", ["init", "-q", directory])
+	const { controller, prepare, provider, result, state } = doryHandoff(directory)
+	openCodex.mockReset().mockResolvedValue(idleRuntime())
+	vi.stubEnv("TMPDIR", path.join(directory, ".git"))
+	const release = await claimAgentCheckout((await workspaceIdentity(directory)).root)
+	try {
+		await controller.handle(prepare, "review")
+		const handoffId = result()?.handoff?.id
+		for (const attempt of ["first", "second"]) {
+			await controller.handle({ kind: "continue", handoffId, text: "Reviewed" }, attempt)
+			// The second attempt must reach the same reservation, not fail because the handoff is gone.
+			expect(result()?.error).toMatch(/delete this folder/)
+			expect(state.current).toBe(true)
+		}
+		expect(provider.createTaskWithHistoryItem).toHaveBeenCalledTimes(2)
+	} finally {
+		await release()
+		vi.unstubAllEnvs()
+		await controller.clear()
+		await rm(directory, { recursive: true, force: true })
+	}
+})
+
+it("adds only the missed native rows above the new message, and does not bring back removed rows", async () => {
+	const directory = await mkdtemp(path.join(tmpdir(), "dory-native-history-"))
+	execFileSync("git", ["init", "-q", directory])
+	const { cwd, checkout } = await workspaceIdentity(directory)
+	const item: HistoryItem = {
+		id: "saved",
+		number: 1,
+		ts: 1,
+		task: "Check the repository",
+		tokensIn: 0,
+		tokensOut: 0,
+		totalCost: 0,
+		engine: "codex",
+		nativeSession: {
+			version: 1,
+			engine: "codex",
+			nativeId: "native-thread",
+			profileId: profile.id,
+			connection: profile.name,
+			accountScope: "account",
+			route: profile.nativeAgentAuth,
+			model: profile.apiModelId,
+			cwd,
+			checkout,
+			host: executionHost,
+			runtime: "0.159.0",
+			createdAt: 1,
+		} satisfies NativeAgentSession,
+	}
+	const outbox: ExtensionMessage[] = []
+	// Supplies the controller's profile, task-history, scheduling, and webview boundaries.
+	const controller = new NativeAgentController(
+		makeProvider(directory, new Map([[item.id, item]]), outbox) as unknown as ClineProvider,
+		new TaskScheduler(),
+	)
+	const row = (id: string, text = id): NativeRow => ({ id, kind: "assistant", text })
+	let history = [row("one"), row("two")]
+	openCodex.mockReset().mockImplementation(async () =>
+		idleRuntime(async (nativeId, _text, _images, events, bind) => {
+			events.history(history)
+			await bind(nativeId ?? "")
+			await events.started()
+			return "completed"
+		}),
+	)
+	const send = async (text: string) => {
+		// The previous turn can still close its process. Send again until the controller accepts the text.
+		await vi.waitFor(async () => {
+			await controller.handle({ kind: "send", taskId: item.id, text, images: [], hasAttachments: false }, text)
+			expect(outbox.at(-1)?.nativeAgentResult?.error).toBeUndefined()
+		})
+		await vi.waitFor(() => expect(controller.view?.status).toBe("turn-completed"))
+		return controller.view?.rows.map((entry) => entry.text)
+	}
+	try {
+		await controller.show(item)
+		expect(await send("first")).toEqual(["one", "two", "first"])
+		history = [row("zero"), row("one"), row("two", "two, final"), row("three")]
+		expect(await send("second")).toEqual(["one", "two, final", "first", "three", "second"])
+	} finally {
+		await controller.clear()
+		await rm(directory, { recursive: true, force: true })
+	}
+})

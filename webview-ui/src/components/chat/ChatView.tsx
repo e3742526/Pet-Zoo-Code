@@ -1487,13 +1487,14 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 	}, [handleKeyDown])
 
 	const sendFromComposer = () => {
-		if (agent.handoff) return
+		// A handoff stops the current task. A message sent before the result would be lost.
+		if (agent.handoff || (currentTaskId && agent.pending)) return
 		const text = draft.getText()
 		if (!useNativeEngine) {
 			handleSendMessage(text, selectedImages)
 			return
 		}
-		if (nativeBusy || agent.handoff || (!text.trim() && !selectedImages.length)) return
+		if (nativeBusy || (!text.trim() && !selectedImages.length)) return
 		const images = selectedImages
 		agent.send(text, images, mentionRegex.test(text), () => {
 			if (draft.getText() === text) draft.clear()

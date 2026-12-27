@@ -52,7 +52,8 @@ export function runtimeVersion(name: NativeCLI, output: string): string {
 	if (!version || (name === "claude" && version !== "2.1.284" && Number(version.split(".")[2]) < 358)) {
 		const supported =
 			name === "codex" ? "Codex 0.180.x or 0.159.0" : "Claude Code 2.1.358 or later in 2.1, or 2.1.284"
-		throw new Error(`Use ${supported}. Check the CLI on the extension host PATH.`)
+		const detected = output.match(/\b\d+\.\d+\.\d+(?:-[\w.-]+)?\b/)?.[0] ?? "an unknown version"
+		throw new Error(`Use ${supported}. Dory detected ${detected}. Check the CLI on the extension host PATH.`)
 	}
 	return version
 }
@@ -99,12 +100,17 @@ export function spawnNative(
 export class NativeShutdownError extends Error {}
 export class NativeDisconnectedError extends Error {}
 
+/** Signals the process group. Returns false when the group does not exist. */
 function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
 	try {
 		process.kill(-pid, signal)
 		return true
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ESRCH") return false
+		const { code } = error as NodeJS.ErrnoException
+		if (code === "ESRCH") return false
+		// macOS also gives EPERM while the group has only exited processes that are not removed yet.
+		// The group still exists, so the caller must check it again.
+		if (code === "EPERM") return true
 		throw new NativeShutdownError("Dory could not verify that the native process group stopped.")
 	}
 }
@@ -113,11 +119,73 @@ export async function closeNativeProcess(child: ChildProcessWithoutNullStreams):
 	if (!child.pid) return
 	const pid = child.pid
 	if (!signalGroup(pid, "SIGTERM")) return
-	for (let attempt = 0; attempt < 12; attempt++) {
+	for (let attempt = 0; attempt < 40; attempt++) {
 		await delay(50)
 		if (!signalGroup(pid, attempt === 3 ? "SIGKILL" : 0)) return
 	}
 	throw new NativeShutdownError("The native process group is still active. Check the checkout before continuing.")
+}
+
+/** The processes on this computer, without those that exited and wait for their parent to read the result. */
+async function runningProcesses() {
+	const columns = ["pid=", "ppid=", "pgid=", "stat="].flatMap((column) => ["-o", column])
+	const { stdout } = await run("ps", ["-A", ...columns], {
+		env: nativeEnvironment(),
+		timeout: 2000,
+		maxBuffer: 4 * 1024 * 1024,
+	})
+	return stdout
+		.trim()
+		.split("\n")
+		.map((line) => line.trim().split(/\s+/))
+		.filter(([, , , state]) => state && !state.startsWith("Z"))
+		.map(([pid, parent, group]) => ({ pid: Number(pid), parent: Number(parent), group: Number(group) }))
+}
+
+/**
+ * Finds the commands that a native CLI started, and confirms that they stopped. A CLI can start a
+ * command in a process group of its own. `closeNativeProcess` does not signal that group.
+ *
+ * A command that detached itself before `observe` has a different parent and a different group, so
+ * this check does not find it.
+ */
+export class NativeCommandProcesses {
+	private readonly pids = new Set<number>()
+	private readonly groups = new Set<number>()
+
+	constructor(private readonly root: number | undefined) {}
+
+	/**
+	 * Records the processes below the CLI. Returns false when the CLI is not running, because the
+	 * system then no longer shows which processes it started.
+	 */
+	async observe(): Promise<boolean> {
+		const running = await runningProcesses().catch(() => [])
+		if (!running.some(({ pid }) => pid === this.root)) return false
+		const found = new Set([this.root])
+		// A parent can have a higher ID than its child, so repeat until there is no new process.
+		for (let size = 0; size !== found.size;) {
+			size = found.size
+			for (const { pid, parent, group } of running) {
+				if (found.has(pid) || !found.has(parent)) continue
+				found.add(pid)
+				this.pids.add(pid)
+				this.groups.add(group)
+			}
+		}
+		return true
+	}
+
+	/** Waits for each recorded process, and for later members of its group, to stop. */
+	async stopped(): Promise<boolean> {
+		for (let attempt = 0; attempt < 40; attempt++) {
+			if (attempt > 0) await delay(50)
+			const running = await runningProcesses().catch(() => undefined)
+			if (!running) return false
+			if (!running.some(({ pid, group }) => this.pids.has(pid) || this.groups.has(group))) return true
+		}
+		return false
+	}
 }
 
 function workspaceGit(cwd: string, args: string[]) {

@@ -58,12 +58,14 @@ const Announcement = ({ hideAnnouncement }: AnnouncementProps) => {
 				}
 			}}>
 			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>{t("chat:announcement.title", { version: Package.version })}</DialogTitle>
+				<DialogHeader className="px-5 sm:pl-0">
+					<DialogTitle className="leading-tight">
+						{t("chat:announcement.title", { version: Package.version })}
+					</DialogTitle>
 				</DialogHeader>
 				<div>
 					<div className="mb-4">
-						<p className="mb-3">{t("chat:announcement.release.heading")}</p>
+						<p className="mb-3">{t("chat:announcement.release.heading", { version: Package.version })}</p>
 						<ul className="list-none p-0 text-sm space-y-1.5">
 							<li>{t("chat:announcement.release.highlight1")}</li>
 							<li>{t("chat:announcement.release.highlight2")}</li>

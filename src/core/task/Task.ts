@@ -2431,6 +2431,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			return false
 		}
 		if (this.askOwner === askOwner) this.queuedAskPoll = pollQueuedAsk
+		const completionAsk = type === "completion_result" && this.runState.phase === "running"
+		if (completionAsk) this.markAskStarted({ tag: "completion", askTs })
+		let accepted = false
 		try {
 			await pWaitFor(pollQueuedAsk, { interval: 100 })
 
@@ -2477,9 +2480,14 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				this.emit(RooCodeEventName.TaskActive, this.taskId)
 			}
 
+			accepted = result.response === "yesButtonClicked"
 			this.emit(RooCodeEventName.TaskAskResponded)
 			return result
 		} finally {
+			if (completionAsk) {
+				this.markAskSettled(askTs)
+				if (accepted) this.markCompletionAccepted(askTs)
+			}
 			if (this.queuedAskPoll === pollQueuedAsk) this.queuedAskPoll = undefined
 			if (this.askOwner === askOwner) this.askOwner = undefined
 			if (this.queuedAnswerOwner === askOwner) this.queuedAnswerOwner = undefined
@@ -4139,8 +4147,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 			// as he can.
 
 			if (didEndLoop) {
-				// For now a task never 'completes'. This will only happen if
-				// the user hits max requests and denies resetting the count.
+				// Accepted completion and terminal failures both release the scheduler permit.
 				break
 			} else {
 				nextUserContent = [{ type: "text", text: formatResponse.noToolsUsed() }]
@@ -5458,6 +5465,9 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 							`[RooCode#recursivelyMakeRooRequests] task ${this.taskId}.${this.instanceId} aborted`,
 						)
 					}
+
+					// Accepted completion ends the run even when earlier tools produced results.
+					if (this.runState.phase === "completed") return true
 
 					// If the model did not tool use, then we need to tell it to
 					// either use a tool or attempt_completion.

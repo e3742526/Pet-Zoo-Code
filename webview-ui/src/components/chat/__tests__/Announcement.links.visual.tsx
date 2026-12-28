@@ -13,6 +13,12 @@ test("renders emoji-led announcement highlights without list markers", async ({ 
 	})
 
 	await expect(dialog).toHaveScreenshot("announcement-emoji-highlights-dark.png")
+
+	await page.setViewportSize({ width: 300, height: 720 })
+	const title = await dialog.getByRole("heading").boundingBox()
+	const close = await dialog.getByRole("button", { name: "Close" }).boundingBox()
+	if (!title || !close) throw new Error("The release title and close button must be visible.")
+	expect(title.x + title.width).toBeLessThanOrEqual(close.x)
 })
 
 test("announcement links open exactly once through the extension host", async ({ mount, page }) => {

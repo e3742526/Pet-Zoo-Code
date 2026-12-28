@@ -1,3 +1,5 @@
+import { initialRunState, nextRunState, type RunEvent, type RunState } from "../src/core/task/run-state/runState"
+
 type TaskKind = "standalone" | "delegated"
 type HistoryPhase = "idle" | "writing" | "failed" | "durable" | "exhausted"
 type RetryPhase = "idle" | "waiting" | "ready"
@@ -281,6 +283,28 @@ function runModelCheck(): number {
 	return visited.size
 }
 
+// Acceptance ends dispatch even if the history acknowledgement is still pending.
+// Feedback on the same ask must leave the next request available.
+function checkCompletionContinuation(): void {
+	const advance = (state: RunState, event: RunEvent): RunState => {
+		const transition = nextRunState(state, event)
+		if ("rejected" in transition) throw new Error(`Unexpected rejection of ${event.tag}`)
+		return transition.ok
+	}
+	const running = advance(initialRunState, { tag: "initialized" })
+	const asked = advance(running, { tag: "askStarted", ask: { tag: "completion", askTs: 1 } })
+	const settled = advance(asked, { tag: "askSettled", askTs: 1 })
+	const completed = advance(settled, { tag: "completionAccepted", askTs: 1 })
+	if (completed.phase !== "completed" || "ok" in nextRunState(completed, { tag: "streamStarted" })) {
+		throw new Error("Accepted completion allowed a new request")
+	}
+	const following = advance(settled, { tag: "streamStarted" })
+	if ("ok" in nextRunState(following, { tag: "completionAccepted", askTs: 1 })) {
+		throw new Error("A stale completion stopped the feedback turn")
+	}
+}
+
+checkCompletionContinuation()
 const checkedStates = runModelCheck()
 const invariantCount = Object.keys(stateInvariants).length + Object.keys(transitionInvariants).length
 console.log(

@@ -136,7 +136,11 @@ async function presentAssistantMessageBlock(
 	// during an awaited operation can request another pass.
 	cline.pendingWork = null
 
-	if (cline.currentStreamingContentIndex >= cline.assistantMessageContent.length) {
+	// An accepted completion closes dispatch, including blocks queued while the ask was open.
+	if (
+		cline.runState?.phase === "completed" ||
+		cline.currentStreamingContentIndex >= cline.assistantMessageContent.length
+	) {
 		// This may happen if the last content block was completed before
 		// streaming could finish. If streaming is finished, and we're out of
 		// bounds then this means we already  presented/executed the last

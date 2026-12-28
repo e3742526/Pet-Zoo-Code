@@ -1296,6 +1296,64 @@ describe("Cline", () => {
 			expect(readiness()).toBe(true)
 		})
 
+		it.each([true, false])(
+			"stops the request loop only for accepted completion (accepted %s)",
+			async (accepted) => {
+				const task = new Task({
+					provider: mockProvider,
+					apiConfiguration: mockApiConfig,
+					task: "finish",
+					startTask: false,
+				})
+				task.markInitialized()
+				const access = getTaskTestAccess(task)
+				vi.spyOn(task.diffViewProvider, "reset").mockResolvedValue(undefined)
+				vi.spyOn(access, "safeEnsureModelFetched").mockResolvedValue(stubModelInfo)
+				vi.spyOn(access, "saveApiConversationHistory").mockResolvedValue(true)
+				const completed = vi.fn()
+				task.on(RooCodeEventName.TaskCompleted, completed)
+				const read = vi.spyOn(readFileTool, "handle").mockImplementation(async (_task, _block, callbacks) => {
+					callbacks.pushToolResult("read")
+				})
+				const attempt = vi
+					.spyOn(task, "attemptApiRequest")
+					.mockImplementationOnce(() => {
+						access.requestPolicySnapshot = { disabledTools: [], customModes: [], modelInfo: stubModelInfo }
+						return asyncStreamFrom<ApiStreamChunk>([
+							{
+								type: "tool_call",
+								id: "finish",
+								name: "attempt_completion",
+								arguments: '{"result":"Done"}',
+							},
+							{ type: "tool_call", id: "later", name: "read_file", arguments: '{"path":"notes.md"}' },
+						])
+					})
+					.mockImplementation(() => {
+						throw new Error("next request")
+					})
+				const { default: poll } = await vi.importActual<typeof import("p-wait-for")>("p-wait-for")
+				vi.mocked(pWaitFor).mockImplementation((condition) => poll(condition, { interval: 1, timeout: 2_000 }))
+				try {
+					const turn = task.recursivelyMakeClineRequests([{ type: "text", text: "finish" }])
+					await poll(() => task.clineMessages.some((message) => message.ask === "completion_result"), {
+						interval: 1,
+						timeout: 1_000,
+					})
+					if (accepted) task.handleWebviewAskResponse("yesButtonClicked")
+					else task.handleWebviewAskResponse("messageResponse", "Check the notes.")
+					const ended = await turn
+					expect(completed).toHaveBeenCalledTimes(accepted ? 1 : 0)
+					expect(read).toHaveBeenCalledTimes(accepted ? 0 : 1)
+					expect(attempt).toHaveBeenCalledTimes(accepted ? 1 : 2)
+					if (accepted) expect(ended).toBe(true)
+				} finally {
+					read.mockRestore()
+					vi.mocked(pWaitFor).mockImplementation(async () => {})
+				}
+			},
+		)
+
 		it("continues after a complete read_file result when the readiness flag update is lost", async () => {
 			const task = new Task({
 				provider: mockProvider,

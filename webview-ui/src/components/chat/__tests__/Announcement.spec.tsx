@@ -1,5 +1,4 @@
-import React from "react"
-
+import TranslationProvider from "@/i18n/TranslationContext"
 import { fireEvent, render, screen } from "@/utils/test-utils"
 import { EXTERNAL_LINKS } from "@/constants/externalLinks"
 import { vscode } from "@/utils/vscode"
@@ -14,48 +13,24 @@ vi.mock("@src/utils/vscode", () => ({
 
 vi.mock("@roo/package", () => ({
 	Package: {
-		version: "3.98.2",
+		version: "4.5.6",
 	},
 }))
 
-vi.mock("react-i18next", () => ({
-	Trans: ({ i18nKey, components }: { i18nKey: string; components?: Record<string, React.ReactElement> }) => {
-		if (i18nKey === "chat:announcement.support" && components?.githubLink) {
-			return React.cloneElement(components.githubLink, undefined, "GitHub")
-		}
-
-		return <span>{i18nKey}</span>
-	},
-}))
-
-vi.mock("@src/i18n/TranslationContext", () => ({
-	useAppTranslation: () => ({
-		t: (key: string, options?: { version?: string }) => {
-			const translations: Record<string, string> = {
-				"chat:announcement.release.heading": "What is new in Zoo Code v3.98.2",
-				"chat:announcement.release.highlight1":
-					"🔌 Models: Use Gemini 3.8 Flash and the new Gemini 4 Carbon, Hydrogen, and Neon models. Set xhigh thinking on Gemini.",
-				"chat:announcement.release.highlight2":
-					"🌐 Responses API: Turn on Responses API support for OpenAI Compatible providers. Reasoning with tool use works on endpoints that require it.",
-				"chat:announcement.release.highlight3":
-					"🔧 Fixes: Vertex Gemini requests no longer end on a model turn. Gemini thought signatures stay intact through LiteLLM. Ollama tasks condense at the configured context limit.",
-			}
-
-			if (key === "chat:announcement.title") {
-				return `Zoo Code ${options?.version ?? ""} Released`
-			}
-
-			return translations[key] ?? key
-		},
-	}),
-}))
+function renderAnnouncement(hideAnnouncement = vi.fn()) {
+	return render(
+		<TranslationProvider>
+			<Announcement hideAnnouncement={hideAnnouncement} />
+		</TranslationProvider>,
+	)
+}
 
 describe("Announcement", () => {
 	it("renders the announcement title and highlights", () => {
-		render(<Announcement hideAnnouncement={vi.fn()} />)
+		renderAnnouncement()
 
-		expect(screen.getByText("Zoo Code 3.98.2 Released")).toBeInTheDocument()
-		expect(screen.getByText("What is new in Zoo Code v3.98.2")).toBeInTheDocument()
+		expect(screen.getByText("Dory Code 4.5.6 Released")).toBeInTheDocument()
+		expect(screen.getByText("What is new in Dory Code v4.5.6")).toBeInTheDocument()
 		expect(
 			screen.getByText(
 				"🔌 Models: Use Gemini 3.8 Flash and the new Gemini 4 Carbon, Hydrogen, and Neon models. Set xhigh thinking on Gemini.",
@@ -74,20 +49,22 @@ describe("Announcement", () => {
 	})
 
 	it("omits the Zoo Pass promotion", () => {
-		render(<Announcement hideAnnouncement={vi.fn()} />)
+		renderAnnouncement()
 
 		expect(screen.getAllByRole("listitem")).toHaveLength(3)
 		expect(screen.queryByText(/Zoo Pass/)).not.toBeInTheDocument()
 	})
 
-	it("links support users to the Zoo Code GitHub repository", () => {
-		render(<Announcement hideAnnouncement={vi.fn()} />)
+	it("identifies the GitHub link as the upstream project", () => {
+		renderAnnouncement()
 
+		expect(screen.getByRole("dialog")).toHaveTextContent("View the upstream project on GitHub.")
+		expect(screen.getByRole("dialog")).not.toHaveTextContent("Zoo Code")
 		expect(screen.getByRole("link", { name: "GitHub" })).toHaveAttribute("href", EXTERNAL_LINKS.GITHUB_REPO)
 	})
 
 	it("posts each announcement link to the extension host exactly once", () => {
-		render(<Announcement hideAnnouncement={vi.fn()} />)
+		renderAnnouncement()
 
 		fireEvent.click(screen.getByRole("link", { name: "GitHub" }))
 		fireEvent.click(screen.getByRole("link", { name: "X" }))
@@ -118,7 +95,9 @@ describe("Announcement", () => {
 			render(
 				<div>
 					<a href="#control">control</a>
-					<Announcement hideAnnouncement={vi.fn()} />
+					<TranslationProvider>
+						<Announcement hideAnnouncement={vi.fn()} />
+					</TranslationProvider>
 				</div>,
 			)
 
@@ -134,7 +113,7 @@ describe("Announcement", () => {
 
 	it("hides the announcement when the dialog closes", () => {
 		const hideAnnouncement = vi.fn()
-		render(<Announcement hideAnnouncement={hideAnnouncement} />)
+		renderAnnouncement(hideAnnouncement)
 
 		fireEvent.keyDown(document.body, { key: "Escape" })
 

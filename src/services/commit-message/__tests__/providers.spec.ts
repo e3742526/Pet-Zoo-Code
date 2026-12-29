@@ -6,6 +6,7 @@ import { draftCommitMessage, type CommitProfile } from "../providers"
 
 vi.mock("vscode", () => ({
 	workspace: { getConfiguration: () => ({ inspect: () => undefined }) },
+	lm: { selectChatModels: () => Promise.resolve([{}]) },
 }))
 vi.mock("../../../integrations/openai-codex/oauth", () => ({
 	openAiCodexOAuthManager: { isAuthenticated: () => Promise.resolve(true) },
@@ -145,4 +146,35 @@ it("stops after cancellation without issuing another request", async () => {
 	await expect(draft({ signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" })
 	expect(complete).toHaveBeenCalledTimes(1)
 	expect(dory).not.toHaveBeenCalled()
+})
+
+it("reports the model of each attempt, and no model for the Dory wrapper", async () => {
+	complete.mockImplementation(async (settings, _prompt, _options, onModel) => {
+		onModel?.(settings.apiProvider === anthropic ? "example-model" : "")
+		throw new Error("Unavailable")
+	})
+	dory.mockImplementation(doryResponse(1))
+	const onModel = vi.fn()
+
+	await draft({ selection: "profile:key", onModel })
+	expect(onModel.mock.calls).toEqual([["example-model"]])
+
+	onModel.mockClear()
+	await draft({ selection: "dory:codex", onModel })
+	expect(onModel.mock.calls).toEqual([[undefined]])
+})
+
+it("reports a VS Code model without its vendor", async () => {
+	complete.mockImplementation(async (_settings, _prompt, _options, onModel) => {
+		onModel?.("copilot/example-family")
+		return MESSAGE
+	})
+	const onModel = vi.fn()
+	const settings = {
+		apiProvider: providerIdentifiers.vscodeLm,
+		vsCodeLmModelSelector: { vendor: "copilot", family: "example-family" },
+	}
+
+	await draft({ selection: "profile:lm", profiles: [{ id: "lm", settings }], onModel })
+	expect(onModel.mock.calls).toEqual([["example-family"]])
 })

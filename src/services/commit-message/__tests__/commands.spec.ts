@@ -7,16 +7,16 @@ import { createCommitMessageCommands } from "../commands"
 import { prepareCommitIndex, readStagedCommitDiff } from "../git"
 import { DEFAULT_COMMIT_PROVIDER, draftCommitMessage } from "../providers"
 
-const { getConfiguration, getExtension, showWarningMessage, showErrorMessage, showQuickPick, dispose } = vi.hoisted(
-	() => ({
+const { getConfiguration, getExtension, showWarningMessage, showErrorMessage, showQuickPick, dispose, report } =
+	vi.hoisted(() => ({
 		getConfiguration: vi.fn(),
 		getExtension: vi.fn(),
 		showWarningMessage: vi.fn(),
 		showErrorMessage: vi.fn(),
 		showQuickPick: vi.fn(),
 		dispose: vi.fn(),
-	}),
-)
+		report: vi.fn(),
+	}))
 const token: vscode.CancellationToken = {
 	isCancellationRequested: false,
 	onCancellationRequested: vi.fn(() => ({ dispose })),
@@ -36,7 +36,7 @@ vi.mock("vscode", () => ({
 		withProgress: <T>(
 			_opts: vscode.ProgressOptions,
 			task: (progress: vscode.Progress<unknown>, token: vscode.CancellationToken) => Promise<T>,
-		) => task({ report: vi.fn() }, token),
+		) => task({ report }, token),
 	},
 	ConfigurationTarget: { Global: 1 },
 	ProgressLocation: { Notification: 15 },
@@ -105,6 +105,19 @@ it("drafts into the repository identified by Source Control and honors its setti
 	expect(first.inputBox.value).toBe("")
 	expect(second.inputBox.value).toBe(message)
 	expect(dispose).toHaveBeenCalledOnce()
+})
+
+it("shows the model in the progress notification", async () => {
+	vi.mocked(draftCommitMessage).mockImplementation(async ({ onModel }) => {
+		onModel?.("example-model")
+		onModel?.(undefined)
+		return message
+	})
+	setRepositories([repo()])
+
+	await commands.generateCommitMessage()
+
+	expect(report.mock.calls).toEqual([[{ message: "example-model" }], [{ message: "model not reported" }]])
 })
 
 it.each(["input", "index"])("keeps the commit input when the %s changes during generation", async (changed) => {

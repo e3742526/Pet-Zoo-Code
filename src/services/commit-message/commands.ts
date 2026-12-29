@@ -123,7 +123,7 @@ async function draftInRepository(
 	const autoStage: AutoStage = stageSetting === "always" || stageSetting === "never" ? stageSetting : "if-empty"
 	await vscode.window.withProgress(
 		{ location: vscode.ProgressLocation.Notification, title: "Drafting commit message", cancellable: true },
-		async (_progress, token) => {
+		async (progress, token) => {
 			const controller = new AbortController()
 			const { signal } = controller
 			if (token.isCancellationRequested) controller.abort()
@@ -171,6 +171,7 @@ async function draftInRepository(
 					cwd,
 					signal,
 					beforeDory: checkIndex,
+					onModel: (model) => progress.report({ message: model ?? "model not reported" }),
 					log: (message) => output.appendLine(`[Commit message] ${message}`),
 				})
 				signal.throwIfAborted()

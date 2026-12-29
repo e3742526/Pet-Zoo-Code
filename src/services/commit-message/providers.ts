@@ -127,6 +127,12 @@ async function isSignedIn(settings: ProviderSettings): Promise<boolean> {
 	}
 }
 
+/** Returns the model name only. A VS Code model selector ID also names the vendor, so read the selector instead. */
+function getModelName({ apiProvider, vsCodeLmModelSelector }: ProviderSettings, modelId: string) {
+	if (apiProvider !== vscodeLm && apiProvider !== githubCopilot) return modelId || undefined
+	return vsCodeLmModelSelector?.family ?? vsCodeLmModelSelector?.id
+}
+
 const doryResult = z.object({ success: z.literal(true), stdout: z.string() })
 
 /**
@@ -169,6 +175,8 @@ interface DraftOptions {
 	cwd: string
 	signal: AbortSignal
 	beforeDory: () => Promise<boolean>
+	/** Called before each attempt. The value is undefined when the model is not known. */
+	onModel?: (model: string | undefined) => void
 	log: (message: string) => void
 }
 
@@ -177,7 +185,7 @@ interface DraftOptions {
  * falls through to the next route. Caller cancellation stops the loop at once.
  */
 export async function draftCommitMessage(options: DraftOptions): Promise<string | undefined> {
-	const { selection, profiles, allowList, patch, cwd, signal, beforeDory, log } = options
+	const { selection, profiles, allowList, patch, cwd, signal, beforeDory, onModel, log } = options
 	const prompt = buildCommitMessagePrompt(patch)
 	for (const route of getRoutes(selection, profiles, allowList)) {
 		signal.throwIfAborted()
@@ -190,6 +198,8 @@ export async function draftCommitMessage(options: DraftOptions): Promise<string 
 			const attemptSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
 			let raw: string | undefined
 			if (route.kind === "dory") {
+				// The Dory CLI does not report which model it uses.
+				onModel?.(undefined)
 				raw = await draftWithDory(route.provider, cwd, attemptSignal)
 			} else {
 				if (
@@ -200,7 +210,9 @@ export async function draftCommitMessage(options: DraftOptions): Promise<string 
 				}
 				attemptSignal.throwIfAborted()
 				raw = await settleOnAbort(
-					singleCompletionHandler(route.settings, prompt, { abortSignal: attemptSignal, timeoutMs }),
+					singleCompletionHandler(route.settings, prompt, { abortSignal: attemptSignal, timeoutMs }, (id) =>
+						onModel?.(getModelName(route.settings, id)),
+					),
 					attemptSignal,
 					"commit draft",
 				)

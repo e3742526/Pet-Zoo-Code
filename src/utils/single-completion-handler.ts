@@ -10,6 +10,7 @@ export async function singleCompletionHandler(
 	apiConfiguration: ProviderSettings,
 	promptText: string,
 	options?: CompletePromptOptions,
+	onModel?: (modelId: string) => void,
 ): Promise<string> {
 	if (!promptText) {
 		throw new Error("No prompt text provided")
@@ -25,6 +26,8 @@ export async function singleCompletionHandler(
 		if (!("completePrompt" in handler)) {
 			throw new Error("The selected API provider does not support prompt enhancement")
 		}
+
+		onModel?.(handler.getModel().id)
 
 		return await (handler as SingleCompletionHandler).completePrompt(promptText, options)
 	} finally {
